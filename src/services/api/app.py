@@ -8,6 +8,7 @@ from fastapi.responses import FileResponse
 from pathlib import Path
 
 from src.services.api.routes.collector import router as collector_router
+from src.services.api.routes.system import router as system_router
 from src.services.api.websocket import websocket_endpoint, redis_pubsub_listener
 import asyncio
 
@@ -29,6 +30,7 @@ app.add_middleware(
 
 # 注册路由
 app.include_router(collector_router, prefix="/api")
+app.include_router(system_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws/status")(websocket_endpoint)
@@ -66,8 +68,34 @@ async def startup_event():
     """应用启动时执行"""
     print("🚀 Speculator API 服务启动")
     
+    # 注册 API 服务心跳
+    import redis
+    from datetime import datetime
+    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    heartbeat_key = "system:heartbeat:api"
+    redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
+    print("✅ API 服务心跳已注册")
+    
+    # 启动定期心跳任务
+    asyncio.create_task(heartbeat_task())
+    
     # 启动 Redis 发布订阅监听器
     asyncio.create_task(redis_pubsub_listener())
+
+
+async def heartbeat_task():
+    """定期更新 API 服务心跳"""
+    import redis
+    from datetime import datetime
+    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    heartbeat_key = "system:heartbeat:api"
+    
+    while True:
+        await asyncio.sleep(10)  # 每 10 秒更新一次心跳
+        try:
+            redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
+        except Exception as e:
+            print(f"❌ 心跳更新失败：{e}")
 
 
 # 关闭事件

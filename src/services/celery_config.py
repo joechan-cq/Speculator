@@ -65,6 +65,34 @@ celery_app.conf.update(
 celery_app.autodiscover_tasks(['src.services.tasks'])
 
 
+# Celery Worker 启动时注册心跳
+from celery.signals import worker_ready
+import threading
+
+@worker_ready.connect
+def worker_ready_handler(**kwargs):
+    """Worker 就绪时执行"""
+    import redis
+    from datetime import datetime
+    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    heartbeat_key = "system:heartbeat:celery"
+    redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
+    print("✅ Celery Worker 心跳已注册")
+    
+    # 启动后台线程定期更新心跳
+    def update_heartbeat():
+        import time
+        while True:
+            time.sleep(10)
+            try:
+                redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
+            except Exception as e:
+                print(f"❌ Celery 心跳更新失败：{e}")
+    
+    heartbeat_thread = threading.Thread(target=update_heartbeat, daemon=True)
+    heartbeat_thread.start()
+
+
 def get_celery_app():
     """获取 Celery 应用实例"""
     return celery_app

@@ -5,19 +5,19 @@ const routes = [
   {
     path: '/',
     component: Layout,
-    redirect: '/collector',
+    redirect: '/monitor',
     children: [
+      {
+        path: '/monitor',
+        name: 'Monitor',
+        component: () => import('@/views/monitor/index.vue'),
+        meta: { title: '系统状态', icon: 'Monitor' }
+      },
       {
         path: '/collector',
         name: 'Collector',
         component: () => import('@/views/collector/index.vue'),
         meta: { title: '新闻采集', icon: 'Document' }
-      },
-      {
-        path: '/monitor',
-        name: 'Monitor',
-        component: () => import('@/views/monitor/index.vue'),
-        meta: { title: '系统监控', icon: 'Monitor' }
       },
       {
         path: '/logs',
