@@ -8,7 +8,10 @@
 src/executor/mobile_control/
 ├── __init__.py              # 模块入口
 ├── scrcpy_client.py         # Scrcpy 核心客户端
-└── device_controller.py     # 设备控制器（高级封装）
+├── device_controller.py     # 设备控制器（高级封装）
+└── tests/                   # 测试文件目录
+    ├── __init__.py
+    └── test_connection.py   # 设备连接测试
 ```
 
 ## 依赖安装

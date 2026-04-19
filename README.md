@@ -4,95 +4,32 @@
 
 ## 🚀 快速开始
 
-### 1. 克隆项目
+**完整安装和运行指南，请参考：[QUICKSTART.md](QUICKSTART.md)**
+
+### 简要步骤
 
 ```bash
+# 1. 克隆项目
 git clone <项目地址>
 cd Speculator
-```
 
-### 2. 安装 Python 依赖
-
-```bash
+# 2. 安装依赖
 pip install -r requirements.txt
-```
 
-### 3. 克隆 Kronos 模型代码
-
-```bash
+# 3. 克隆 Kronos 模型（可选，用于 K 线预测）
 git clone https://github.com/NEO-Quasar/Kronos.git Kronos
+
+# 4. 启动 Web 管理界面（需要 Redis）
+brew services start redis  # macOS
+./scripts/start.sh         # 启动后端服务
+cd frontend && npm install && npm run dev  # 启动前端
 ```
 
-**注意**：Kronos 目录已被添加到 .gitignore，不会被提交到版本控制。
+访问：
+- **前端**: http://localhost:3000
+- **API 文档**: http://localhost:8000/docs
 
-### 4. 安装 Kronos 模型依赖
-
-```bash
-pip install -r requirements_predictor.txt
-```
-
-### 5. 配置 Android 设备控制（可选）
-
-如需使用自动化交易功能，需要安装 ADB 并配置 Android 设备：
-
-**安装 ADB：**
-
-- macOS: `brew install adb`
-- Windows: 下载 [platform-tools](https://developer.android.com/studio/releases/platform-tools)
-- Linux: `sudo apt install adb`
-
-**配置设备：**
-
-```bash
-# 开启手机 USB 调试模式
-# 连接手机到电脑
-# 授权 USB 调试
-
-# 查看设备
-adb devices
-
-# 无线连接（可选）
-adb connect <设备 IP>:5555
-```
-
-### 5. 测试设备连接（可选）
-
-如需使用自动化交易功能，测试 Android 设备连接：
-
-```bash
-python src/executor/mobile_control/test_connection.py
-```
-
-### 6. 开始使用
-
-```python
-# 获取股票数据
-from src.market_data import MarketData
-
-md = MarketData()
-price = md.get_price("600519")
-print(f"贵州茅台当前价格：{price}")
-
-# K 线预测（需要先克隆 Kronos 并安装依赖）
-from src.predictor import KlinePredictor
-
-predictor = KlinePredictor()
-# 使用模拟数据测试
-result = predictor.predict_mock(pred_len=30)
-print(result.df)
-```
-
-### 7. 配置（可选）
-
-如需修改配置，编辑 `config/config.yaml` 文件：
-
-```bash
-# 编辑配置文件
-vim config/config.yaml
-```
-
-配置项包括：数据库路径、日志级别、缓存设置、模型参数等。
-详细说明请参考 [config/README.md](config/README.md)
+**详细步骤**：包括 Redis 安装、各服务启动、前端配置等，请查看 [QUICKSTART.md](QUICKSTART.md)
 
 ## 📋 核心功能
 
@@ -103,43 +40,7 @@ vim config/config.yaml
 5. **系统监控** - 实时监控系统状态和日志
 6. **Web 管理界面** - 可视化的系统管理和监控界面
 
-## 🌐 Web 管理界面
-
-### 启动服务
-
-**1. 启动 Redis（必需）**
-
-```bash
-# macOS
-brew services start redis
-
-# Linux
-sudo systemctl start redis
-```
-
-**2. 启动 API 服务**
-
-```bash
-python -m uvicorn src.services.api.app:app --reload --host 0.0.0.0 --port 8000
-```
-
-**3. 启动 Celery Worker**
-
-```bash
-celery -A src.services.celery_config worker --loglevel=info
-```
-
-**4. 启动前端（开发环境）**
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-访问：http://localhost:3000
-
-### 功能特性
+### 功能演示
 
 - ✅ **新闻采集管理** - 启动/停止采集、配置股票列表、查看实时状态
 - ✅ **WebSocket 实时推送** - 服务状态自动更新
@@ -147,7 +48,7 @@ npm run dev
 - 🚧 **系统监控** - CPU、内存、任务队列监控（开发中）
 - 🚧 **日志查看** - 实时日志流（开发中）
 
-详细文档：[frontend/README.md](frontend/README.md)
+**使用方式**：启动服务后访问 http://localhost:3000
 
 ## � 第三方资源
 

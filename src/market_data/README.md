@@ -9,7 +9,10 @@ src/market_data/
 ├── __init__.py              # 模块入口
 ├── market_data.py           # 核心数据服务
 ├── stock.py                 # 股票对象封装
-└── data_source.py           # 数据源管理
+├── data_source.py           # 数据源管理
+└── tests/                   # 测试文件目录
+    ├── __init__.py
+    └── test_market_data.py  # 数据服务测试
 ```
 
 ## 依赖安装

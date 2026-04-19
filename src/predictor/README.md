@@ -8,7 +8,11 @@
 src/predictor/
 ├── __init__.py              # 模块入口
 ├── kronos_predictor.py      # Kronos 预测器封装
-└── models.py                # 预测结果数据模型
+├── models.py                # 预测结果数据模型
+└── tests/                   # 测试文件目录
+    ├── __init__.py
+    ├── test_predictor.py    # 预测器测试
+    └── test_predictor_simple.py  # 简化测试
 ```
 
 ## 依赖安装
