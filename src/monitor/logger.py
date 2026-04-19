@@ -1,0 +1,161 @@
+"""
+统一日志配置模块
+提供统一的日志记录功能
+"""
+import logging
+import os
+from pathlib import Path
+from datetime import datetime
+from logging.handlers import TimedRotatingFileHandler
+
+
+# 日志根目录（项目根目录下）
+LOG_ROOT = Path("logs")
+
+# 确保日志目录存在
+LOG_ROOT.mkdir(parents=True, exist_ok=True)
+
+
+class Logger:
+    """统一日志记录器"""
+    
+    # 日志级别映射
+    LEVELS = {
+        'debug': logging.DEBUG,
+        'info': logging.INFO,
+        'warning': logging.WARNING,
+        'error': logging.ERROR,
+        'critical': logging.CRITICAL
+    }
+    
+    def __init__(self, module_name: str, level: str = 'info', 
+                 log_to_file: bool = True, log_to_console: bool = True):
+        """
+        初始化日志记录器
+        
+        Args:
+            module_name: 模块名称（如：collector, market_data）
+            level: 日志级别（debug/info/warning/error/critical）
+            log_to_file: 是否记录到文件
+            log_to_console: 是否输出到控制台
+        """
+        self.module_name = module_name
+        self.logger = logging.getLogger(module_name)
+        self.logger.setLevel(self.LEVELS.get(level.lower(), logging.INFO))
+        
+        # 避免重复添加 handler
+        if self.logger.handlers:
+            return
+        
+        # 日志格式
+        formatter = logging.Formatter(
+            fmt='[%(asctime)s.%(msecs)03d] [%(levelname)s] [%(name)s] - %(message)s',
+            datefmt='%Y-%m-%d %H:%M:%S'
+        )
+        
+        # 控制台 handler
+        if log_to_console:
+            console_handler = logging.StreamHandler()
+            console_handler.setLevel(self.LEVELS.get(level.lower(), logging.INFO))
+            console_handler.setFormatter(formatter)
+            self.logger.addHandler(console_handler)
+        
+        # 文件 handler
+        if log_to_file:
+            # 创建模块日志目录
+            module_log_dir = LOG_ROOT / module_name
+            module_log_dir.mkdir(parents=True, exist_ok=True)
+            
+            # 日志文件路径
+            log_file = module_log_dir / f"{module_name}.log"
+            
+            # 按时间轮转的 FileHandler（每天一个文件）
+            file_handler = TimedRotatingFileHandler(
+                filename=log_file,
+                when='D',
+                interval=1,
+                backupCount=30,  # 保留 30 天
+                encoding='utf-8'
+            )
+            file_handler.setLevel(self.LEVELS.get(level.lower(), logging.INFO))
+            file_handler.setFormatter(formatter)
+            self.logger.addHandler(file_handler)
+    
+    def debug(self, msg: str):
+        """调试日志"""
+        self.logger.debug(msg)
+    
+    def info(self, msg: str):
+        """信息日志"""
+        self.logger.info(msg)
+    
+    def warning(self, msg: str):
+        """警告日志"""
+        self.logger.warning(msg)
+    
+    def error(self, msg: str, exc_info: bool = False):
+        """错误日志"""
+        self.logger.error(msg, exc_info=exc_info)
+    
+    def critical(self, msg: str, exc_info: bool = False):
+        """严重错误日志"""
+        self.logger.critical(msg, exc_info=exc_info)
+    
+    def exception(self, msg: str):
+        """异常日志（自动包含堆栈信息）"""
+        self.logger.exception(msg)
+
+
+# ===== 快捷函数 =====
+
+def get_logger(module_name: str, level: str = 'info') -> Logger:
+    """
+    获取日志记录器
+    
+    Args:
+        module_name: 模块名称
+        level: 日志级别
+        
+    Returns:
+        Logger: 日志记录器实例
+    """
+    return Logger(module_name, level)
+
+
+def get_collector_logger(level: str = 'info') -> Logger:
+    """获取新闻采集模块日志记录器"""
+    return get_logger('collector', level)
+
+
+def get_market_data_logger(level: str = 'info') -> Logger:
+    """获取行情数据模块日志记录器"""
+    return get_logger('market_data', level)
+
+
+def get_storage_logger(level: str = 'info') -> Logger:
+    """获取存储模块日志记录器"""
+    return get_logger('storage', level)
+
+
+def get_mobile_control_logger(level: str = 'info') -> Logger:
+    """获取移动端控制模块日志记录器"""
+    return get_logger('mobile_control', level)
+
+
+def get_system_logger(level: str = 'info') -> Logger:
+    """获取系统日志记录器"""
+    return get_logger('system', level)
+
+
+def get_predictor_logger(level: str = 'info') -> Logger:
+    """获取预测模块日志记录器"""
+    return get_logger('predictor', level)
+
+
+# 模块级别的快捷 logger
+collector_logger = get_collector_logger()
+market_data_logger = get_market_data_logger()
+storage_logger = get_storage_logger()
+mobile_control_logger = get_mobile_control_logger()
+system_logger = get_system_logger()
+predictor_logger = get_predictor_logger()

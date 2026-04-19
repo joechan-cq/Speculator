@@ -1,0 +1,16 @@
+# Mobile Control Module Dependencies
+
+# ADB 设备管理
+adbutils>=1.2.0
+
+# 图像处理
+Pillow>=10.0.0
+numpy>=1.24.0
+opencv-python>=4.8.0
+
+# 视频解码（可选，用于实时视频流处理）
+# ffmpeg-python>=0.2.0
+
+# 注意：需要安装 scrcpy 服务端
+# 1. 下载 scrcpy: https://github.com/Genymobile/scrcpy
+# 2. 将 scrcpy-server.jar 推送到设备 /data/local/tmp/ 目录
