@@ -95,7 +95,7 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 如果需要使用 K 线预测功能：
 
 ```bash
-git clone https://github.com/NEO-Quasar/Kronos.git Kronos
+git clone https://github.com/shiyu-coder/Kronos.git
 pip install -r requirements_predictor.txt
 ```
 

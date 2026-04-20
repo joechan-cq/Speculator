@@ -25,7 +25,7 @@ pandas>=2.0.0
 # ffmpeg-python>=0.2.0
 
 # 后续模块依赖（预留）
-requests>=2.31.0  # HTTP 请求
+# requests 不指定版本，让 pip 自动解析兼容版本
 sqlalchemy>=2.0.0 # 数据库 ORM
 
 # 配置管理
