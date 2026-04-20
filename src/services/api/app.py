@@ -9,6 +9,9 @@ from pathlib import Path
 
 from src.services.api.routes.collector import router as collector_router
 from src.services.api.routes.system import router as system_router
+from src.services.api.routes.collector_tasks import router as collector_tasks_router
+from src.services.api.routes.tasks import router as tasks_router
+from src.services.api.routes.data_viewer import router as data_viewer_router
 from src.services.api.websocket import websocket_endpoint, redis_pubsub_listener
 import asyncio
 
@@ -31,6 +34,9 @@ app.add_middleware(
 # 注册路由
 app.include_router(collector_router, prefix="/api")
 app.include_router(system_router, prefix="/api")
+app.include_router(collector_tasks_router, prefix="/api")
+app.include_router(tasks_router, prefix="/api")
+app.include_router(data_viewer_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws/status")(websocket_endpoint)
@@ -67,6 +73,14 @@ async def health_check():
 async def startup_event():
     """应用启动时执行"""
     print("🚀 Speculator API 服务启动")
+    
+    # 初始化任务
+    from src.services.tasks.init_tasks import initialize_tasks
+    initialize_tasks()
+    
+    # 启动任务调度器
+    from src.services.tasks.scheduler import scheduler
+    await scheduler.start()
     
     # 注册 API 服务心跳
     import redis
@@ -107,6 +121,10 @@ async def heartbeat_task():
 async def shutdown_event():
     """应用关闭时执行"""
     print("🛑 Speculator API 服务关闭")
+    
+    # 停止任务调度器
+    from src.services.tasks.scheduler import scheduler
+    await scheduler.stop()
 
 
 def main():

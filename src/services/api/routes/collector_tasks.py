@@ -1,0 +1,281 @@
+"""
+采集任务配置 API 路由
+"""
+from fastapi import APIRouter, HTTPException, Body
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field
+
+from src.collector.task_config_service import TaskConfigService
+from src.collector.task_scheduler import run_task_by_config, get_task_status
+from config import get_config
+
+config = get_config()
+
+router = APIRouter(prefix="/collector-tasks", tags=["采集任务管理"])
+
+
+# Pydantic 模型
+class TaskCreateRequest(BaseModel):
+    """创建任务请求"""
+    name: str = Field(..., description="任务名称", min_length=1, max_length=100)
+    task_type: str = Field(..., description="任务类型：stock/sector/market")
+    description: Optional[str] = Field(None, description="任务描述", max_length=500)
+    target_code: Optional[str] = Field(None, description="目标代码（股票代码/板块名称）")
+    target_name: Optional[str] = Field(None, description="目标名称")
+    collection_interval: int = Field(3600, description="采集间隔（秒）", ge=60)
+    retry_times: int = Field(3, description="重试次数", ge=0)
+    retry_interval: int = Field(60, description="重试间隔（秒）", ge=10)
+    extra_params: Optional[Dict[str, Any]] = Field(default_factory=dict, description="扩展参数")
+
+
+class TaskUpdateRequest(BaseModel):
+    """更新任务请求"""
+    name: Optional[str] = Field(None, description="任务名称", min_length=1, max_length=100)
+    description: Optional[str] = Field(None, description="任务描述", max_length=500)
+    target_code: Optional[str] = Field(None, description="目标代码")
+    target_name: Optional[str] = Field(None, description="目标名称")
+    collection_interval: Optional[int] = Field(None, description="采集间隔（秒）", ge=60)
+    retry_times: Optional[int] = Field(None, description="重试次数", ge=0)
+    retry_interval: Optional[int] = Field(None, description="重试间隔（秒）", ge=10)
+    enabled: Optional[bool] = Field(None, description="是否启用")
+    extra_params: Optional[Dict[str, Any]] = Field(None, description="扩展参数")
+
+
+@router.get("/list", response_model=List[Dict[str, Any]])
+async def get_all_tasks(enabled_only: bool = False):
+    """
+    获取所有采集任务配置
+    
+    Args:
+        enabled_only: 是否只获取启用的任务
+        
+    Returns:
+        List[Dict]: 任务配置列表
+    """
+    with TaskConfigService() as service:
+        tasks = service.get_all_tasks(enabled_only)
+        # 添加实时状态
+        result = []
+        for task in tasks:
+            task_dict = task.to_dict()
+            status = get_task_status(task.id)
+            task_dict['current_status'] = status
+            result.append(task_dict)
+        return result
+
+
+@router.get("/{task_id}", response_model=Dict[str, Any])
+async def get_task(task_id: int):
+    """
+    获取单个任务配置
+    
+    Args:
+        task_id: 任务 ID
+        
+    Returns:
+        Dict: 任务配置信息
+    """
+    with TaskConfigService() as service:
+        task = service.get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        task_dict = task.to_dict()
+        status = get_task_status(task.id)
+        task_dict['current_status'] = status
+        return task_dict
+
+
+@router.post("/create", response_model=Dict[str, Any])
+async def create_task(request: TaskCreateRequest):
+    """
+    创建采集任务
+    
+    Args:
+        request: 创建任务请求
+        
+    Returns:
+        Dict: 创建的任务信息
+    """
+    # 验证参数
+    if request.task_type == 'stock' and not request.target_code:
+        raise HTTPException(status_code=400, detail="个股任务需要提供股票代码")
+    elif request.task_type == 'sector' and not request.target_name:
+        raise HTTPException(status_code=400, detail="板块任务需要提供板块名称")
+    elif request.task_type == 'market':
+        # 市场任务不需要额外参数
+        request.target_code = 'all'
+        request.target_name = '市场'
+    
+    task_data = {
+        'name': request.name,
+        'task_type': request.task_type,
+        'description': request.description,
+        'target_code': request.target_code,
+        'target_name': request.target_name,
+        'collection_interval': request.collection_interval,
+        'retry_times': request.retry_times,
+        'retry_interval': request.retry_interval,
+        'extra_params': request.extra_params,
+        'enabled': True,
+        'is_running': False
+    }
+    
+    with TaskConfigService() as service:
+        task = service.create_task(task_data)
+        return {'success': True, 'task': task.to_dict()}
+
+
+@router.put("/{task_id}/update", response_model=Dict[str, Any])
+async def update_task(task_id: int, request: TaskUpdateRequest):
+    """
+    更新任务配置
+    
+    Args:
+        task_id: 任务 ID
+        request: 更新请求
+        
+    Returns:
+        Dict: 更新结果
+    """
+    update_data = request.dict(exclude_unset=True)
+    
+    with TaskConfigService() as service:
+        task = service.update_task(task_id, update_data)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        return {'success': True, 'task': task.to_dict()}
+
+
+@router.delete("/{task_id}/delete")
+async def delete_task(task_id: int):
+    """
+    删除任务配置
+    
+    Args:
+        task_id: 任务 ID
+        
+    Returns:
+        Dict: 删除结果
+    """
+    with TaskConfigService() as service:
+        success = service.delete_task(task_id)
+        if not success:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        return {'success': True, 'message': '任务已删除'}
+
+
+@router.post("/{task_id}/enable")
+async def enable_task(task_id: int):
+    """启用任务"""
+    with TaskConfigService() as service:
+        task = service.enable_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        return {'success': True, 'task': task.to_dict()}
+
+
+@router.post("/{task_id}/disable")
+async def disable_task(task_id: int):
+    """禁用任务"""
+    with TaskConfigService() as service:
+        task = service.disable_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        return {'success': True, 'task': task.to_dict()}
+
+
+@router.post("/{task_id}/toggle-enable")
+async def toggle_enable_task(task_id: int):
+    """切换任务启用/禁用状态"""
+    with TaskConfigService() as service:
+        task = service.get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        # 切换状态
+        new_enabled = not task.enabled
+        task = service.update_task(task_id, {'enabled': new_enabled})
+        return {'success': True, 'task': task.to_dict()}
+
+
+@router.post("/{task_id}/run")
+async def run_task(task_id: int):
+    """
+    立即执行任务
+    
+    Args:
+        task_id: 任务 ID
+        
+    Returns:
+        Dict: 执行结果
+    """
+    with TaskConfigService() as service:
+        task = service.get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        # 检查是否已启用
+        if not task.enabled:
+            raise HTTPException(status_code=400, detail="任务已禁用，请先启用")
+        
+        # 执行任务
+        run_task_by_config(task)
+        
+        return {
+            'success': True, 
+            'message': '任务已提交执行',
+            'task': task.to_dict()
+        }
+
+
+@router.post("/{task_id}/stop")
+async def stop_task(task_id: int):
+    """
+    停止任务
+    
+    Args:
+        task_id: 任务 ID
+        
+    Returns:
+        Dict: 停止结果
+    """
+    with TaskConfigService() as service:
+        task = service.get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        service.stop_task(task_id)
+        
+        return {'success': True, 'task': task.to_dict()}
+
+
+@router.get("/stats/summary")
+async def get_stats_summary():
+    """
+    获取任务统计摘要
+    
+    Returns:
+        Dict: 统计信息
+    """
+    with TaskConfigService() as service:
+        all_tasks = service.get_all_tasks()
+        running_tasks = service.get_running_tasks()
+        
+        total_news = sum(task.total_news for task in all_tasks)
+        total_runs = sum(task.total_runs for task in all_tasks)
+        success_runs = sum(task.success_runs for task in all_tasks)
+        failed_runs = sum(task.failed_runs for task in all_tasks)
+        
+        return {
+            'total_tasks': len(all_tasks),
+            'running_tasks': len(running_tasks),
+            'enabled_tasks': len([t for t in all_tasks if t.enabled]),
+            'total_news': total_news,
+            'total_runs': total_runs,
+            'success_runs': success_runs,
+            'failed_runs': failed_runs,
+            'success_rate': round(success_runs / total_runs * 100, 2) if total_runs > 0 else 0
+        }

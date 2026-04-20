@@ -20,6 +20,12 @@ const routes = [
         meta: { title: '新闻采集', icon: 'Document' }
       },
       {
+        path: '/data-viewer',
+        name: 'DataViewer',
+        component: () => import('@/views/data-viewer/index.vue'),
+        meta: { title: '数据查看', icon: 'DataLine' }
+      },
+      {
         path: '/logs',
         name: 'Logs',
         component: () => import('@/views/logs/index.vue'),

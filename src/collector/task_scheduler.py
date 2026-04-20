@@ -1,0 +1,297 @@
+"""
+采集任务调度器
+支持三种类型的采集任务：个股、板块、市场
+"""
+from datetime import datetime
+from celery import shared_task
+from celery.utils.log import get_task_logger
+import redis
+import json
+
+from src.collector.collector import NewsCollector
+from src.collector.task_config_service import TaskConfigService
+from config import get_config
+
+logger = get_task_logger(__name__)
+config = get_config()
+
+# Redis 连接（用于状态存储）
+redis_client = redis.Redis(
+    host='localhost',
+    port=config.ports.redis,
+    db=2,
+    decode_responses=True
+)
+
+
+@shared_task(bind=True, max_retries=3)
+def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = None):
+    """
+    执行个股新闻采集任务
+    
+    Args:
+        task_id: 任务配置 ID
+        stock_code: 股票代码
+        stock_name: 股票名称（可选）
+    """
+    try:
+        logger.info(f"开始执行个股采集任务：{task_id} - {stock_code}")
+        
+        # 更新任务状态
+        update_task_status(task_id, 'running')
+        
+        # 执行采集
+        collector = NewsCollector(db_path=config.database.path)
+        result = collector.collect_stock_news(stock_code, stock_name)
+        
+        # 更新统计
+        with TaskConfigService() as service:
+            service.update_task_stats(task_id, success=True, news_count=result.get('inserted', 0))
+        
+        # 更新任务状态
+        update_task_status(
+            task_id, 
+            'success', 
+            news_count=result.get('inserted', 0),
+            total=result.get('total', 0)
+        )
+        
+        logger.info(f"个股采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
+        
+        return {
+            'status': 'success',
+            'task_id': task_id,
+            'news_count': result.get('inserted', 0),
+            'timestamp': datetime.now().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"个股采集任务失败：{task_id} - {str(e)}")
+        
+        # 更新统计
+        with TaskConfigService() as service:
+            service.update_task_stats(task_id, success=False)
+        
+        # 更新任务状态
+        update_task_status(task_id, 'failed', error=str(e))
+        
+        # 重试
+        retry_count = self.request.retries
+        if retry_count < self.max_retries:
+            countdown = 60 * (retry_count + 1)  # 指数退避
+            raise self.retry(exc=e, countdown=countdown)
+        else:
+            # 标记任务为禁用
+            with TaskConfigService() as service:
+                service.disable_task(task_id)
+
+
+@shared_task(bind=True, max_retries=3)
+def execute_sector_task(self, task_id: int, sector_name: str):
+    """
+    执行板块新闻采集任务
+    
+    Args:
+        task_id: 任务配置 ID
+        sector_name: 板块名称
+    """
+    try:
+        logger.info(f"开始执行板块采集任务：{task_id} - {sector_name}")
+        
+        # 更新任务状态
+        update_task_status(task_id, 'running')
+        
+        # 执行采集
+        collector = NewsCollector(db_path=config.database.path)
+        result = collector.collect_sector_news(sector_name)
+        
+        # 更新统计
+        with TaskConfigService() as service:
+            service.update_task_stats(task_id, success=True, news_count=result.get('inserted', 0))
+        
+        # 更新任务状态
+        update_task_status(
+            task_id, 
+            'success', 
+            news_count=result.get('inserted', 0),
+            total=result.get('total', 0)
+        )
+        
+        logger.info(f"板块采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
+        
+        return {
+            'status': 'success',
+            'task_id': task_id,
+            'news_count': result.get('inserted', 0),
+            'timestamp': datetime.now().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"板块采集任务失败：{task_id} - {str(e)}")
+        
+        # 更新统计
+        with TaskConfigService() as service:
+            service.update_task_stats(task_id, success=False)
+        
+        # 更新任务状态
+        update_task_status(task_id, 'failed', error=str(e))
+        
+        # 重试
+        retry_count = self.request.retries
+        if retry_count < self.max_retries:
+            countdown = 60 * (retry_count + 1)
+            raise self.retry(exc=e, countdown=countdown)
+        else:
+            with TaskConfigService() as service:
+                service.disable_task(task_id)
+
+
+@shared_task(bind=True, max_retries=3)
+def execute_market_task(self, task_id: int):
+    """
+    执行市场新闻采集任务
+    
+    Args:
+        task_id: 任务配置 ID
+    """
+    try:
+        logger.info(f"开始执行市场采集任务：{task_id}")
+        
+        # 更新任务状态
+        update_task_status(task_id, 'running')
+        
+        # 执行采集
+        collector = NewsCollector(db_path=config.database.path)
+        result = collector.collect_market_news()
+        
+        # 更新统计
+        with TaskConfigService() as service:
+            service.update_task_stats(task_id, success=True, news_count=result.get('inserted', 0))
+        
+        # 更新任务状态
+        update_task_status(
+            task_id, 
+            'success', 
+            news_count=result.get('inserted', 0),
+            total=result.get('total', 0)
+        )
+        
+        logger.info(f"市场采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
+        
+        return {
+            'status': 'success',
+            'task_id': task_id,
+            'news_count': result.get('inserted', 0),
+            'timestamp': datetime.now().isoformat()
+        }
+        
+    except Exception as e:
+        logger.error(f"市场采集任务失败：{task_id} - {str(e)}")
+        
+        # 更新统计
+        with TaskConfigService() as service:
+            service.update_task_stats(task_id, success=False)
+        
+        # 更新任务状态
+        update_task_status(task_id, 'failed', error=str(e))
+        
+        # 重试
+        retry_count = self.request.retries
+        if retry_count < self.max_retries:
+            countdown = 60 * (retry_count + 1)
+            raise self.retry(exc=e, countdown=countdown)
+        else:
+            with TaskConfigService() as service:
+                service.disable_task(task_id)
+
+
+def run_task_by_config(task_config):
+    """
+    根据任务配置执行任务
+    
+    Args:
+        task_config: 任务配置对象
+    """
+    from src.services.celery_config import celery_app
+    
+    task_type = task_config.task_type
+    task_id = task_config.id
+    
+    try:
+        # 标记为运行中
+        with TaskConfigService() as service:
+            service.start_task(task_id)
+        
+        # 根据类型执行不同的任务
+        if task_type == 'stock':
+            task = execute_stock_task.delay(
+                task_id, 
+                task_config.target_code,
+                task_config.target_name
+            )
+        elif task_type == 'sector':
+            task = execute_sector_task.delay(
+                task_id,
+                task_config.target_name  # 板块名称存储在 target_name
+            )
+        elif task_type == 'market':
+            task = execute_market_task.delay(task_id)
+        else:
+            logger.error(f"未知的任务类型：{task_type}")
+            return
+        
+        logger.info(f"任务已提交：{task_id} - {task.id}")
+        
+    except Exception as e:
+        logger.error(f"提交任务失败：{task_id} - {str(e)}")
+        with TaskConfigService() as service:
+            service.stop_task(task_id)
+
+
+def update_task_status(task_id: int, status: str, **kwargs):
+    """
+    更新任务状态到 Redis
+    
+    Args:
+        task_id: 任务配置 ID
+        status: 状态 (running/success/failed)
+        **kwargs: 其他状态信息
+    """
+    status_data = {
+        'config_id': task_id,
+        'status': status,
+        'updated_at': datetime.now().isoformat(),
+        **kwargs
+    }
+    
+    # 存储到 Redis
+    key = f"task:config:status:{task_id}"
+    redis_client.setex(
+        key, 
+        7200,  # 2 小时后过期
+        json.dumps(status_data, ensure_ascii=False)
+    )
+    
+    # 发布状态更新事件
+    redis_client.publish(
+        'task_config_status_updates',
+        json.dumps(status_data, ensure_ascii=False)
+    )
+
+
+def get_task_status(task_id: int) -> dict:
+    """
+    获取任务状态
+    
+    Args:
+        task_id: 任务配置 ID
+        
+    Returns:
+        dict: 任务状态信息
+    """
+    key = f"task:config:status:{task_id}"
+    data = redis_client.get(key)
+    
+    if data:
+        return json.loads(data)
+    return {'status': 'unknown', 'config_id': task_id}

@@ -1,102 +1,75 @@
 """
-新闻数据模型
+任务配置模型
 """
-import hashlib
-import json
-from dataclasses import dataclass, asdict
-from datetime import datetime
-from typing import Optional, List
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, JSON
+from sqlalchemy.sql import func
+from src.storage.base import Base
 
 
-@dataclass
-class NewsItem:
-    """新闻条目"""
+class TaskConfig(Base):
+    """采集任务配置表"""
+    __tablename__ = 'task_configs'
     
-    # 基础信息
-    title: str                          # 新闻标题
-    content: str                        # 新闻内容
-    source: str                         # 文章来源
-    url: str                            # 新闻链接
-    publish_time: datetime              # 发布时间
+    id = Column(Integer, primary_key=True, autoincrement=True)
     
-    # 分类信息
-    news_type: str                      # 新闻类型：stock/sector/market
-    target_code: str                    # 目标代码
-    target_name: str                    # 目标名称
-    keywords: List[str] = None          # 关键词列表
+    # 任务基本信息
+    name = Column(String(100), nullable=False, comment='任务名称')
+    task_type = Column(String(20), nullable=False, comment='任务类型：stock/sector/market')
+    description = Column(String(500), comment='任务描述')
     
-    # 预留字段（暂时为空）
-    summary: Optional[str] = None       # 摘要
-    tags: Optional[List[str]] = None    # 标签
-    sentiment_score: Optional[float] = None
-    sentiment_label: Optional[str] = None
-    importance_score: int = 0
+    # 任务参数
+    target_code = Column(String(100), comment='目标代码（股票代码/板块名称）')
+    target_name = Column(String(100), comment='目标名称')
     
-    # 系统字段
-    raw_data: Optional[dict] = None     # 原始数据
-    checksum: Optional[str] = None      # 数据指纹
+    # 采集参数
+    collection_interval = Column(Integer, default=3600, comment='采集间隔（秒）')
+    retry_times = Column(Integer, default=3, comment='重试次数')
+    retry_interval = Column(Integer, default=60, comment='重试间隔（秒）')
     
-    def __post_init__(self):
-        """初始化后处理"""
-        if self.keywords is None:
-            self.keywords = []
-        if self.tags is None:
-            self.tags = []
-        
-        # 自动生成 checksum
-        if self.checksum is None:
-            self.checksum = self._generate_checksum()
+    # 任务状态
+    enabled = Column(Boolean, default=True, comment='是否启用')
+    is_running = Column(Boolean, default=False, comment='是否正在运行')
     
-    def _generate_checksum(self) -> str:
-        """生成数据指纹"""
-        content = f"{self.title}{self.content}{self.url}"
-        return hashlib.sha256(content.encode('utf-8')).hexdigest()
+    # 调度信息
+    last_run = Column(DateTime, comment='最后运行时间')
+    next_run = Column(DateTime, comment='下次运行时间')
+    schedule_id = Column(String(100), comment='定时任务 ID（Celery Beat）')
     
-    def to_dict(self) -> dict:
+    # 统计信息
+    total_runs = Column(Integer, default=0, comment='总运行次数')
+    success_runs = Column(Integer, default=0, comment='成功次数')
+    failed_runs = Column(Integer, default=0, comment='失败次数')
+    total_news = Column(Integer, default=0, comment='采集新闻总数')
+    
+    # 元数据
+    created_at = Column(DateTime, server_default=func.now(), comment='创建时间')
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), comment='更新时间')
+    created_by = Column(String(50), comment='创建者')
+    
+    # 扩展字段（JSON 格式存储额外参数）
+    extra_params = Column(JSON, default=dict, comment='扩展参数')
+    
+    def to_dict(self):
         """转换为字典"""
-        data = asdict(self)
-        # 处理 datetime 对象
-        if isinstance(self.publish_time, datetime):
-            data['publish_time'] = self.publish_time.isoformat()
-        return data
-    
-    @classmethod
-    def from_akshare(cls, row: dict, news_type: str, target_code: str, target_name: str) -> 'NewsItem':
-        """
-        从 AKShare 数据创建 NewsItem
-        
-        Args:
-            row: AKShare 返回的单条数据
-            news_type: 新闻类型
-            target_code: 目标代码
-            target_name: 目标名称
-            
-        Returns:
-            NewsItem: 新闻对象
-        """
-        # 提取关键词
-        keywords_str = row.get('关键词', '')
-        keywords = [keywords_str] if keywords_str else []
-        
-        # 处理发布时间
-        publish_time = row.get('发布时间')
-        if isinstance(publish_time, str):
-            try:
-                publish_time = datetime.fromisoformat(publish_time)
-            except:
-                publish_time = datetime.now()
-        elif publish_time is None:
-            publish_time = datetime.now()
-        
-        return cls(
-            title=row.get('新闻标题', ''),
-            content=row.get('新闻内容', ''),
-            source=row.get('文章来源', ''),
-            url=row.get('新闻链接', ''),
-            publish_time=publish_time,
-            news_type=news_type,
-            target_code=target_code,
-            target_name=target_name,
-            keywords=keywords,
-            raw_data=row
-        )
+        return {
+            'id': self.id,
+            'name': self.name,
+            'task_type': self.task_type,
+            'description': self.description,
+            'target_code': self.target_code,
+            'target_name': self.target_name,
+            'collection_interval': self.collection_interval,
+            'retry_times': self.retry_times,
+            'retry_interval': self.retry_interval,
+            'enabled': self.enabled,
+            'is_running': self.is_running,
+            'last_run': self.last_run.isoformat() if self.last_run else None,
+            'next_run': self.next_run.isoformat() if self.next_run else None,
+            'total_runs': self.total_runs,
+            'success_runs': self.success_runs,
+            'failed_runs': self.failed_runs,
+            'total_news': self.total_news,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'extra_params': self.extra_params or {}
+        }

@@ -9,6 +9,7 @@
       
       <el-menu
         :default-active="activeMenu"
+        :collapse="!sidebarOpened"
         router
         background-color="#304156"
         text-color="#bfcbd9"
@@ -20,7 +21,7 @@
           :index="route.path"
         >
           <el-icon><component :is="route.meta.icon" /></el-icon>
-          <span>{{ route.meta.title }}</span>
+          <template #title>{{ route.meta.title }}</template>
         </el-menu-item>
       </el-menu>
     </el-aside>

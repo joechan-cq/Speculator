@@ -4,5 +4,6 @@
 """
 from .database import Database
 from .news_schema import get_schema, init_database
+from .base import Base
 
-__all__ = ['Database', 'get_schema', 'init_database']
+__all__ = ['Database', 'get_schema', 'init_database', 'Base']

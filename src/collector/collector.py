@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import List, Optional
 from src.storage import Database
 from .storage import NewsStorage
-from .models import NewsItem
+from .news_models import NewsItem
 from src.monitor import get_collector_logger
 
 # 获取日志记录器
