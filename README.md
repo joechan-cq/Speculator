@@ -17,7 +17,7 @@ cd Speculator
 pip install -r requirements.txt
 
 # 3. 克隆 Kronos 模型（可选，用于 K 线预测）
-git clone https://github.com/NEO-Quasar/Kronos.git Kronos
+git clone https://github.com/shiyu-coder/Kronos.git
 
 # 4. 启动 Web 管理界面（需要 Redis）
 brew services start redis  # macOS
