@@ -218,9 +218,6 @@
                   </template>
                 </el-table-column>
               </el-table>
-
-              <!-- 空状态 -->
-              <el-empty v-if="taskList.length === 0" description="暂无任务" />
             </div>
           </div>
         </el-card>

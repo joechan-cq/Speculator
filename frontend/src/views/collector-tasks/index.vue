@@ -3,127 +3,202 @@
     <el-card class="box-card">
       <template #header>
         <div class="card-header">
-          <span class="title">采集任务管理</span>
-          <el-button type="primary" @click="showCreateDialog">
-            <el-icon><Plus /></el-icon>
-            新建任务
-          </el-button>
+          <span class="title">任务管理</span>
+          <div class="header-actions">
+            <el-tag :type="serviceRunning ? 'success' : 'info'" size="large">
+              <el-icon><component :is="serviceRunning ? 'VideoPlay' : 'VideoPause'" /></el-icon>
+              {{ serviceRunning ? '服务运行中' : '服务已停止' }}
+            </el-tag>
+          </div>
         </div>
       </template>
 
-      <!-- 统计摘要 -->
-      <div class="stats-summary" v-if="statsSummary">
-        <el-row :gutter="20">
+      <!-- 服务监控卡片 -->
+      <div class="service-monitor" v-if="serviceRunning">
+        <el-row :gutter="20" class="status-cards">
           <el-col :span="6">
-            <div class="stat-item">
-              <div class="stat-label">总任务数</div>
-              <div class="stat-value">{{ statsSummary.total_tasks }}</div>
-            </div>
+            <el-statistic title="运行时长" :value="uptime">
+              <template #suffix>
+                <el-icon><Timer /></el-icon>
+              </template>
+            </el-statistic>
           </el-col>
           <el-col :span="6">
-            <div class="stat-item">
-              <div class="stat-label">运行中</div>
-              <div class="stat-value running">{{ statsSummary.running_tasks }}</div>
-            </div>
+            <el-statistic title="采集次数" :value="serviceStatus.total_runs">
+              <template #suffix>
+                <el-icon><Document /></el-icon>
+              </template>
+            </el-statistic>
           </el-col>
           <el-col :span="6">
-            <div class="stat-item">
-              <div class="stat-label">采集新闻数</div>
-              <div class="stat-value">{{ statsSummary.total_news }}</div>
-            </div>
+            <el-statistic title="采集新闻数" :value="serviceStatus.total_news">
+              <template #suffix>
+                <el-icon><DataLine /></el-icon>
+              </template>
+            </el-statistic>
           </el-col>
           <el-col :span="6">
-            <div class="stat-item">
-              <div class="stat-label">成功率</div>
-              <div class="stat-value" :style="{ color: getSuccessRateColor(statsSummary.success_rate) }">
-                {{ statsSummary.success_rate }}%
-              </div>
-            </div>
+            <el-statistic title="错误次数" :value="serviceStatus.total_errors">
+              <template #suffix>
+                <el-icon><Warning /></el-icon>
+              </template>
+            </el-statistic>
           </el-col>
         </el-row>
+        <div class="control-buttons">
+          <el-button type="danger" size="small" @click="handleStopService">
+            <el-icon><VideoPause /></el-icon>
+            停止服务
+          </el-button>
+        </div>
+      </div>
+      <div class="service-monitor stopped" v-else>
+        <el-alert
+          title="采集服务已停止"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="stop-hint"
+        >
+          点击下面的按钮启动采集服务，系统将按照任务配置自动执行新闻采集。
+          <el-button type="primary" size="small" @click="handleStartService" style="margin-left: 12px;">
+            <el-icon><VideoPlay /></el-icon>
+            启动服务
+          </el-button>
+        </el-alert>
       </div>
 
-      <!-- 任务列表 -->
-      <el-table :data="tasks" v-loading="loading" style="width: 100%" stripe>
-        <el-table-column prop="name" label="任务名称" min-width="150" />
-        <el-table-column prop="task_type" label="类型" width="100">
-          <template #default="{ row }">
-            <el-tag :type="getTypeTag(row.task_type)">
-              {{ getTypeLabel(row.task_type) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="target_name" label="目标" min-width="150" />
-        <el-table-column prop="collection_interval" label="采集间隔" width="120">
-          <template #default="{ row }">
-            {{ formatInterval(row.collection_interval) }}
-          </template>
-        </el-table-column>
-        <el-table-column label="状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="row.enabled ? 'success' : 'info'">
-              {{ row.enabled ? '已启用' : '已禁用' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="运行状态" width="100">
-          <template #default="{ row }">
-            <el-tag :type="row.is_running ? 'warning' : 'info'" size="small">
-              {{ row.is_running ? '运行中' : '未运行' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="统计" width="150">
-          <template #default="{ row }">
-            <div class="stats-cell">
-              <span>运行：{{ row.total_runs }}</span>
-              <span>新闻：{{ row.total_news }}</span>
+      <!-- 标签页 -->
+      <el-tabs v-model="activeTab" class="task-tabs">
+        <el-tab-pane label="新闻采集任务" name="collector">
+          <div class="tab-content">
+            <!-- 统计摘要 -->
+            <div class="stats-summary" v-if="statsSummary">
+              <el-row :gutter="20">
+                <el-col :span="6">
+                  <div class="stat-item">
+                    <div class="stat-label">总任务数</div>
+                    <div class="stat-value">{{ statsSummary.total_tasks }}</div>
+                  </div>
+                </el-col>
+                <el-col :span="6">
+                  <div class="stat-item">
+                    <div class="stat-label">运行中</div>
+                    <div class="stat-value running">{{ statsSummary.running_tasks }}</div>
+                  </div>
+                </el-col>
+                <el-col :span="6">
+                  <div class="stat-item">
+                    <div class="stat-label">采集新闻数</div>
+                    <div class="stat-value">{{ statsSummary.total_news }}</div>
+                  </div>
+                </el-col>
+                <el-col :span="6">
+                  <div class="stat-item">
+                    <div class="stat-label">成功率</div>
+                    <div class="stat-value" :style="{ color: getSuccessRateColor(statsSummary.success_rate) }">
+                      {{ statsSummary.success_rate }}%
+                    </div>
+                  </div>
+                </el-col>
+              </el-row>
             </div>
-          </template>
-        </el-table-column>
-        <el-table-column label="最后运行" width="180">
-          <template #default="{ row }">
-            {{ row.last_run ? formatDateTime(row.last_run) : '从未' }}
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="280" fixed="right">
-          <template #default="{ row }">
-            <div class="action-buttons">
-              <el-button 
-                size="small" 
-                type="success"
-                @click="runTask(row)"
-                :disabled="!row.enabled || row.is_running"
-              >
-                <el-icon><VideoPlay /></el-icon>
-                执行
-              </el-button>
-              <el-button 
-                size="small"
-                @click="editTask(row)"
-              >
-                <el-icon><Edit /></el-icon>
-                编辑
-              </el-button>
-              <el-button 
-                size="small" 
-                :type="row.enabled ? 'warning' : 'success'"
-                @click="toggleEnable(row)"
-              >
-                {{ row.enabled ? '禁用' : '启用' }}
-              </el-button>
-              <el-button 
-                size="small" 
-                type="danger"
-                @click="deleteTask(row)"
-              >
-                <el-icon><Delete /></el-icon>
-                删除
-              </el-button>
+
+            <!-- 任务列表 -->
+            <div :class="{ 'table-disabled': !serviceRunning }">
+              <el-table :data="tasks" v-loading="loading" :style="{ opacity: !serviceRunning ? 0.5 : 1 }" style="width: 100%" stripe>
+                <el-table-column prop="name" label="任务名称" min-width="150" />
+                <el-table-column prop="task_type" label="类型" width="100">
+                  <template #default="{ row }">
+                    <el-tag :type="getTypeTag(row.task_type)">
+                      {{ getTypeLabel(row.task_type) }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="target_name" label="目标" min-width="150" />
+                <el-table-column prop="collection_interval" label="采集间隔" width="120">
+                  <template #default="{ row }">
+                    {{ formatInterval(row.collection_interval) }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="状态" width="100">
+                  <template #default="{ row }">
+                    <el-tag :type="row.enabled ? 'success' : 'info'" :effect="!serviceRunning ? 'plain' : 'dark'">
+                      {{ row.enabled && serviceRunning ? '已启用' : '已禁用' }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="运行状态" width="100">
+                  <template #default="{ row }">
+                    <el-tag :type="row.is_running && serviceRunning ? 'warning' : 'info'" size="small">
+                      {{ row.is_running && serviceRunning ? '运行中' : '未运行' }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="统计" width="150">
+                  <template #default="{ row }">
+                    <div class="stats-cell">
+                      <span>运行：{{ row.total_runs }}</span>
+                      <span>新闻：{{ row.total_news }}</span>
+                    </div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="最后运行" width="180">
+                  <template #default="{ row }">
+                    {{ row.last_run ? formatDateTime(row.last_run) : '从未' }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="280" fixed="right">
+                  <template #default="{ row }">
+                    <div class="action-buttons">
+                      <el-button 
+                        size="small" 
+                        type="success"
+                        @click="runTask(row)"
+                        :disabled="!row.enabled || row.is_running || !serviceRunning"
+                      >
+                        <el-icon><VideoPlay /></el-icon>
+                        执行
+                      </el-button>
+                      <el-button 
+                        size="small"
+                        @click="editTask(row)"
+                        :disabled="!serviceRunning"
+                      >
+                        <el-icon><Edit /></el-icon>
+                        编辑
+                      </el-button>
+                      <el-button 
+                        size="small" 
+                        :type="row.enabled ? 'warning' : 'success'"
+                        @click="toggleEnable(row)"
+                        :disabled="!serviceRunning"
+                      >
+                        {{ row.enabled ? '禁用' : '启用' }}
+                      </el-button>
+                      <el-button 
+                        size="small" 
+                        type="danger"
+                        @click="deleteTask(row)"
+                        :disabled="!serviceRunning"
+                      >
+                        <el-icon><Delete /></el-icon>
+                        删除
+                      </el-button>
+                    </div>
+                  </template>
+                </el-table-column>
+              </el-table>
             </div>
-          </template>
-        </el-table-column>
-      </el-table>
+          </div>
+        </el-tab-pane>
+
+        <el-tab-pane label="其他任务" name="other">
+          <div class="tab-content">
+            <el-empty description="其他类型任务开发中..." />
+          </div>
+        </el-tab-pane>
+      </el-tabs>
     </el-card>
 
     <!-- 创建/编辑任务对话框 -->
@@ -199,7 +274,7 @@
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Delete, VideoPlay } from '@element-plus/icons-vue'
+import { Plus, Edit, Delete, VideoPlay, VideoPause, Timer, Document, DataLine, Warning } from '@element-plus/icons-vue'
 import axios from 'axios'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8188'
@@ -210,6 +285,19 @@ const submitting = ref(false)
 const dialogVisible = ref(false)
 const isEdit = ref(false)
 const taskFormRef = ref(null)
+
+// 服务状态
+const serviceRunning = ref(false)
+const serviceStatus = ref({
+  total_runs: 0,
+  total_news: 0,
+  total_errors: 0
+})
+const uptime = ref(0)
+const uptimeTimer = ref(null)
+
+// 标签页
+const activeTab = ref('collector')
 
 // 任务列表
 const tasks = ref([])
@@ -283,6 +371,83 @@ const loadStatsSummary = async () => {
     statsSummary.value = response.data
   } catch (error) {
     console.error('加载统计摘要失败:', error)
+  }
+}
+
+// 加载服务状态
+const loadServiceStatus = async () => {
+  try {
+    const response = await axios.get(`${API_BASE}/api/collector/status`)
+    serviceRunning.value = response.data.status === 'running'
+    serviceStatus.value = response.data.status || { total_runs: 0, total_news: 0, total_errors: 0 }
+    
+    if (serviceRunning.value && response.data.start_time) {
+      const startTime = new Date(response.data.start_time).getTime()
+      const updateUptime = () => {
+        const now = Date.now()
+        uptime.value = Math.floor((now - startTime) / 1000)
+      }
+      updateUptime()
+      
+      if (uptimeTimer.value) clearInterval(uptimeTimer.value)
+      uptimeTimer.value = setInterval(updateUptime, 1000)
+    } else {
+      uptime.value = 0
+      if (uptimeTimer.value) {
+        clearInterval(uptimeTimer.value)
+        uptimeTimer.value = null
+      }
+    }
+  } catch (error) {
+    console.error('加载服务状态失败:', error)
+  }
+}
+
+// 启动服务
+const handleStartService = async () => {
+  try {
+    // 从已启用的任务中提取股票代码
+    const enabledTasks = tasks.value.filter(task => task.enabled)
+    
+    // 提取股票代码（从 target_code 字段）
+    const stockCodes = enabledTasks
+      .filter(task => task.task_type === 'stock' && task.target_code)
+      .map(task => task.target_code)
+    
+    // 如果没有个股任务，使用默认值
+    if (stockCodes.length === 0) {
+      stockCodes.push('000001') // 默认使用上证指数
+    }
+    
+    await axios.post(`${API_BASE}/api/collector/start`, {
+      stock_codes: stockCodes,
+      immediate: false
+    })
+    ElMessage.success('采集服务已启动')
+    loadServiceStatus()
+  } catch (error) {
+    console.error('启动服务失败:', error)
+    ElMessage.error(error.response?.data?.detail || '启动服务失败')
+  }
+}
+
+// 停止服务
+const handleStopService = async () => {
+  try {
+    await ElMessageBox.confirm('确定要停止采集服务吗？', '确认停止', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    await axios.post(`${API_BASE}/api/collector/stop`)
+    ElMessage.success('采集服务已停止')
+    loadServiceStatus()
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('停止服务失败:', error)
+      ElMessage.error(error.response?.data?.detail || '停止服务失败')
+    }
   }
 }
 
@@ -473,6 +638,7 @@ const getSuccessRateColor = (rate) => {
 // 生命周期
 onMounted(() => {
   loadTasks()
+  loadServiceStatus()
 })
 </script>
 
@@ -490,6 +656,48 @@ onMounted(() => {
     font-size: 18px;
     font-weight: bold;
   }
+  
+  .header-actions {
+    display: flex;
+    align-items: center;
+  }
+}
+
+.service-monitor {
+  margin-bottom: 20px;
+  padding: 20px;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  border-radius: 8px;
+  color: white;
+  
+  &.stopped {
+    background: #fdf6ec;
+    border: 1px solid #faecd8;
+    
+    .stop-hint {
+      background: transparent;
+      border: none;
+      color: #e6a23c;
+      
+      :deep(.el-alert__title) {
+        font-size: 16px;
+        font-weight: bold;
+      }
+    }
+  }
+  
+  .status-cards {
+    margin-bottom: 16px;
+    
+    :deep(.el-statistic) {
+      --el-statistic-content-color: white;
+      --el-statistic-title-color: rgba(255, 255, 255, 0.8);
+    }
+  }
+  
+  .control-buttons {
+    text-align: right;
+  }
 }
 
 .stats-summary {
@@ -497,24 +705,49 @@ onMounted(() => {
   padding: 15px;
   background: #f5f7fa;
   border-radius: 4px;
+}
+
+.task-tabs {
+  margin-top: 20px;
   
-  .stat-item {
-    text-align: center;
+  .tab-content {
+    position: relative;
+    min-height: 400px;
+  }
+  
+  .table-disabled {
+    position: relative;
+  }
+  
+  .service-stop-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 10;
     
-    .stat-label {
-      font-size: 14px;
-      color: #909399;
-      margin-bottom: 8px;
+    .overlay-alert {
+      margin-bottom: 16px;
     }
+  }
+}
+
+.stat-item {
+  text-align: center;
+  
+  .stat-label {
+    font-size: 14px;
+    color: #909399;
+    margin-bottom: 8px;
+  }
+  
+  .stat-value {
+    font-size: 24px;
+    font-weight: bold;
+    color: #303133;
     
-    .stat-value {
-      font-size: 24px;
-      font-weight: bold;
-      color: #303133;
-      
-      &.running {
-        color: #67C23A;
-      }
+    &.running {
+      color: #67C23A;
     }
   }
 }

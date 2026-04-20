@@ -79,6 +79,11 @@ class NewsCollectorService(BaseService):
                 'schedule_enabled': True
             })
             
+            # 重新加载所有启用的采集任务到注册表
+            from src.services.tasks.init_tasks import initialize_tasks
+            initialize_tasks()
+            print("✅ 已重新加载采集任务到注册表")
+            
             # 如果立即执行，触发一次采集
             if immediate:
                 self._trigger_collection(stock_codes)
@@ -125,6 +130,22 @@ class NewsCollectorService(BaseService):
             
             # 移除定时任务
             self._unregister_schedule()
+            
+            # 清除任务注册表中的所有采集任务
+            from src.services.tasks.registry import task_registry
+            from src.services.tasks.news_task import NewsCollectionTask
+            
+            # 获取所有采集任务的 ID
+            task_ids_to_remove = [
+                task.task_id for task in task_registry.get_all_tasks()
+                if isinstance(task, NewsCollectionTask)
+            ]
+            
+            # 从注册表中移除
+            for task_id in task_ids_to_remove:
+                task_registry.unregister(task_id)
+            
+            print(f"✅ 已从任务注册表中移除 {len(task_ids_to_remove)} 个采集任务")
             
             return {
                 'success': True,

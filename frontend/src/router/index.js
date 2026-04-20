@@ -14,10 +14,10 @@ const routes = [
         meta: { title: '系统状态', icon: 'Monitor' }
       },
       {
-        path: '/collector',
-        name: 'Collector',
-        component: () => import('@/views/collector/index.vue'),
-        meta: { title: '新闻采集', icon: 'Document' }
+        path: '/collector-tasks',
+        name: 'CollectorTasks',
+        component: () => import('@/views/collector-tasks/index.vue'),
+        meta: { title: '任务管理', icon: 'Setting' }
       },
       {
         path: '/data-viewer',
