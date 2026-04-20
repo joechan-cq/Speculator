@@ -18,8 +18,8 @@ config = get_config()
 # Celery 配置
 celery_app = Celery(
     'speculator',
-    broker='redis://localhost:6379/0',  # 使用 Redis 作为消息代理
-    backend='redis://localhost:6379/1',  # 使用 Redis 存储任务结果
+    broker=f'redis://localhost:{config.ports.redis}/0',  # 使用 Redis 作为消息代理
+    backend=f'redis://localhost:{config.ports.redis}/1',  # 使用 Redis 存储任务结果
     include=['src.services.tasks.collector_tasks']
 )
 
@@ -74,7 +74,7 @@ def worker_ready_handler(**kwargs):
     """Worker 就绪时执行"""
     import redis
     from datetime import datetime
-    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
     heartbeat_key = "system:heartbeat:celery"
     redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
     print("✅ Celery Worker 心跳已注册")

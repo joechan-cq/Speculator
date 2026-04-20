@@ -75,6 +75,49 @@ config/
 | `delay_between_requests` | `1` | 请求间隔时间（秒） |
 | `max_retries` | `3` | 失败后最大重试次数 |
 
+### **ports - 服务端口配置**
+
+| 配置项 | 默认值 | 说明 |
+|--------|--------|------|
+| `frontend` | `3088` | Frontend 开发服务器端口 |
+| `api` | `8188` | API Service 端口 |
+| `flower` | `5556` | Flower 监控端口（Celery Web UI） |
+| `redis` | `6379` | Redis 端口（固定，不建议修改） |
+
+## 📦 前端环境变量配置
+
+前端工程使用 `.env` 文件配置端口和 API 地址：
+
+```
+frontend/
+├── .env              # 环境变量（不提交到 Git）
+├── .env.example      # 环境变量示例
+└── vite.config.js    # Vite 配置文件
+```
+
+### 环境变量说明
+
+| 变量名 | 默认值 | 说明 |
+|--------|--------|------|
+| `VITE_APP_PORT` | `3088` | 前端开发服务器端口 |
+| `VITE_API_BASE_URL` | `http://localhost:8188` | API 服务地址 |
+| `VITE_WS_BASE_URL` | `ws://localhost:8188` | WebSocket 服务地址 |
+
+### 使用方式
+
+1. 复制示例文件：
+   ```bash
+   cd frontend
+   cp .env.example .env
+   ```
+
+2. 修改 `.env` 文件中的配置（如需要）
+
+3. 启动前端开发服务器：
+   ```bash
+   npm run dev
+   ```
+
 ## 🔧 使用方式
 
 ### 加载配置

@@ -101,3 +101,14 @@ collector:
   delay_between_requests: 1
   # 失败后最大重试次数
   max_retries: 3
+
+# ==================== 服务端口配置 ====================
+ports:
+  # Frontend 开发服务器端口
+  frontend: 3088
+  # API Service 端口
+  api: 8188
+  # Flower 监控端口（Celery Web UI）
+  flower: 5556
+  # Redis 端口（固定，不建议修改）
+  redis: 6379

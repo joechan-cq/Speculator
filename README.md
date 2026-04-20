@@ -21,13 +21,14 @@ git clone https://github.com/NEO-Quasar/Kronos.git Kronos
 
 # 4. 启动 Web 管理界面（需要 Redis）
 brew services start redis  # macOS
-./scripts/start.sh         # 启动后端服务
-cd frontend && npm install && npm run dev  # 启动前端
+
+# 方式 1：一键启动所有服务（推荐）
+./scripts/start-all.sh
 ```
 
 访问：
-- **前端**: http://localhost:3000
-- **API 文档**: http://localhost:8000/docs
+- **前端**: http://localhost:3088
+- **API 文档**: http://localhost:8188/docs
 
 **详细步骤**：包括 Redis 安装、各服务启动、前端配置等，请查看 [QUICKSTART.md](QUICKSTART.md)
 
@@ -48,7 +49,7 @@ cd frontend && npm install && npm run dev  # 启动前端
 - 🚧 **系统监控** - CPU、内存、任务队列监控（开发中）
 - 🚧 **日志查看** - 实时日志流（开发中）
 
-**使用方式**：启动服务后访问 http://localhost:3000
+**使用方式**：启动服务后访问 http://localhost:3088
 
 ## � 第三方资源
 

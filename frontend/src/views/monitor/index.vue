@@ -30,8 +30,13 @@
                 <el-icon :size="40" :color="getRedisColor()"><Connection /></el-icon>
                 <div class="status-text">
                   <div class="status-label">Redis</div>
-                  <div class="status-value" :style="{ color: getRedisColor() }">
-                    {{ redisStatus.status === 'running' ? '运行中' : redisStatus.status }}
+                  <div class="status-text-group">
+                    <div class="status-value" :style="{ color: getRedisColor() }">
+                      {{ redisStatus.status === 'running' ? '运行中' : redisStatus.status }}
+                    </div>
+                    <div class="status-sub" v-if="redisStatus.status === 'running'">
+                      端口：{{ redisStatus.port }}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -48,7 +53,7 @@
                       {{ apiStatus.status === 'running' ? '运行中' : apiStatus.status }}
                     </div>
                     <div class="status-sub" v-if="apiStatus.status === 'running'">
-                      PID: {{ apiStatus.pid }} | {{ apiStatus.uptime }}
+                      端口：{{ apiStatus.port }} | PID: {{ apiStatus.pid }} | {{ apiStatus.uptime }}
                     </div>
                   </div>
                 </div>
@@ -70,7 +75,7 @@
                       {{ celeryStatus.status === 'running' ? '工作中' : celeryStatus.status }}
                     </div>
                     <div class="status-sub" v-if="celeryStatus.status === 'running'">
-                      PID: {{ celeryStatus.pid }} | {{ celeryStatus.uptime }}
+                      Redis 端口：{{ redisStatus.port }} | PID: {{ celeryStatus.pid }} | {{ celeryStatus.uptime }}
                     </div>
                   </div>
                 </div>
@@ -253,7 +258,8 @@ import {
 } from '@element-plus/icons-vue'
 import axios from 'axios'
 
-const API_BASE = 'http://localhost:8000'
+// 从环境变量获取 API 基础 URL
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8188'
 
 // 加载状态
 const loading = ref(false)

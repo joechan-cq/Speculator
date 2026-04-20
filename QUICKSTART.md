@@ -156,8 +156,8 @@ npm run dev
 ```
 
 **访问地址：**
-- 前端：http://localhost:3000
-- API 文档：http://localhost:8000/docs
+- 前端：http://localhost:3088
+- API 文档：http://localhost:8188/docs
 
 ---
 
@@ -177,7 +177,7 @@ celery -A src.services.celery_config worker --loglevel=info
 
 **终端 3 - 启动 FastAPI：**
 ```bash
-python -m uvicorn src.services.api.app:app --reload --host 0.0.0.0 --port 8000
+python -m uvicorn src.services.api.app:app --reload --host 0.0.0.0 --port 8188
 ```
 
 **终端 4 - 启动前端（可选）：**
@@ -201,7 +201,7 @@ docker-compose up -d
 
 ### 1. 访问新闻采集页面
 
-打开浏览器访问：http://localhost:3000/collector
+打开浏览器访问：http://localhost:3088/collector
 
 ### 2. 启动新闻采集
 
@@ -246,7 +246,7 @@ docker-compose up -d
 ### 获取服务状态
 
 ```bash
-curl http://localhost:8000/api/collector/status
+curl http://localhost:8188/api/collector/status
 ```
 
 **返回示例：**
@@ -270,7 +270,7 @@ curl http://localhost:8000/api/collector/status
 ### 启动采集
 
 ```bash
-curl -X POST http://localhost:8000/api/collector/start \
+curl -X POST http://localhost:8188/api/collector/start \
   -H "Content-Type: application/json" \
   -d '{
     "stock_codes": ["600519", "300750"],
@@ -281,13 +281,13 @@ curl -X POST http://localhost:8000/api/collector/start \
 ### 停止采集
 
 ```bash
-curl -X POST http://localhost:8000/api/collector/stop
+curl -X POST http://localhost:8188/api/collector/stop
 ```
 
 ### 立即采集
 
 ```bash
-curl -X POST http://localhost:8000/api/collector/collect-now \
+curl -X POST http://localhost:8188/api/collector/collect-now \
   -H "Content-Type: application/json" \
   -d '{
     "stock_codes": ["600519"]
@@ -297,7 +297,7 @@ curl -X POST http://localhost:8000/api/collector/collect-now \
 ### 更新配置
 
 ```bash
-curl -X PUT http://localhost:8000/api/collector/config \
+curl -X PUT http://localhost:8188/api/collector/config \
   -H "Content-Type: application/json" \
   -d '{
     "batch_size": 20,
@@ -309,7 +309,7 @@ curl -X PUT http://localhost:8000/api/collector/config \
 ### 查看任务状态
 
 ```bash
-curl http://localhost:8000/api/collector/task/<task_id>
+curl http://localhost:8188/api/collector/task/<task_id>
 ```
 
 ---
@@ -328,7 +328,7 @@ pip install flower
 celery -A src.services.celery_config flower --port=5555
 ```
 
-**访问：** http://localhost:5555
+**访问：** http://localhost:5556
 
 **可以看到：**
 - 任务执行队列
@@ -371,134 +371,6 @@ brew services stop redis  # macOS
 # 或
 sudo systemctl stop redis  # Linux
 ```
-
----
-
-## ⚠️ 常见问题
-
-### Q1: Redis 连接失败
-
-**错误信息:**
-```
-redis.exceptions.ConnectionError: Error connecting to localhost:6379
-```
-
-**解决:**
-```bash
-# 检查 Redis 是否运行
-redis-cli ping
-
-# 如果没有返回 PONG，启动 Redis
-brew services start redis  # macOS
-# 或
-sudo systemctl start redis  # Linux
-
-# Windows 用户检查 Redis 服务是否运行
-```
-
----
-
-### Q2: 端口被占用
-
-**错误信息:**
-```
-OSError: [Errno 48] Address already in use
-```
-
-**解决:**
-```bash
-# 查看占用 8000 端口的进程
-lsof -i :8000
-
-# 杀死进程
-kill -9 <PID>
-
-# 或者修改端口
-python -m uvicorn src.services.api.app:app --reload --port 8001
-```
-
----
-
-### Q3: 前端页面空白
-
-**检查:**
-1. 后端 API 服务是否运行（http://localhost:8000）
-2. 浏览器控制台是否有错误（F12 -> Console）
-3. 网络请求是否成功（F12 -> Network）
-
-**解决:**
-```bash
-# 重启前端
-cd frontend
-npm run dev
-
-# 清除缓存
-rm -rf node_modules package-lock.json
-npm install
-npm run dev
-```
-
----
-
-### Q4: Celery Worker 不执行任务
-
-**检查:**
-```bash
-# 查看 Worker 日志
-celery -A src.services.celery_config worker --loglevel=debug
-```
-
-**可能原因:**
-- Redis 连接失败
-- Worker 未正确启动
-- 任务路由配置错误
-
-**解决:**
-```bash
-# 重启 Worker
-pkill -f "celery.*worker"
-celery -A src.services.celery_config worker --loglevel=info
-```
-
----
-
-### Q5: npm install 失败
-
-**错误信息:**
-```
-npm ERR! network timeout
-```
-
-**解决:**
-```bash
-# 使用淘宝镜像
-npm config set registry https://registry.npmmirror.com
-npm install
-```
-
----
-
-### Q6: Python 依赖安装失败
-
-**错误信息:**
-```
-Could not find a version that satisfies the requirement
-```
-
-**解决:**
-```bash
-# 升级 pip
-pip install --upgrade pip
-
-# 使用国内镜像
-pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
-
-# 或使用 conda
-conda create -n speculator python=3.10
-conda activate speculator
-pip install -r requirements.txt
-```
-
 ---
 
 ## 📚 更多文档

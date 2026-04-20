@@ -103,6 +103,15 @@ class CollectorConfig:
     max_retries: int = 3
 
 
+@dataclass
+class PortsConfig:
+    """服务端口配置"""
+    frontend: int = 3088
+    api: int = 8188
+    flower: int = 5556
+    redis: int = 6379
+
+
 class Config:
     """配置管理器"""
     
@@ -134,6 +143,7 @@ class Config:
         self.predictor = self._load_predictor_config()
         self.mobile_control = self._load_mobile_control_config()
         self.collector = self._load_collector_config()
+        self.ports = self._load_ports_config()
     
     def _get_nested(self, keys: list, default=None):
         """获取嵌套配置值"""
@@ -225,6 +235,15 @@ class Config:
             batch_size=self._get_nested(['collector', 'batch_size'], 10),
             delay_between_requests=self._get_nested(['collector', 'delay_between_requests'], 1),
             max_retries=self._get_nested(['collector', 'max_retries'], 3)
+        )
+    
+    def _load_ports_config(self) -> PortsConfig:
+        """加载端口配置"""
+        return PortsConfig(
+            frontend=self._get_nested(['ports', 'frontend'], 3088),
+            api=self._get_nested(['ports', 'api'], 8188),
+            flower=self._get_nested(['ports', 'flower'], 5556),
+            redis=self._get_nested(['ports', 'redis'], 6379)
         )
     
     def reload(self):

@@ -56,9 +56,9 @@ npm install
 npm run dev
 ```
 
-访问：http://localhost:3000
+访问：http://localhost:3088
 
-开发服务器会自动代理 API 请求到后端（http://localhost:8000）
+开发服务器会自动代理 API 请求到后端（http://localhost:8188）
 
 ### 构建生产版本
 
@@ -251,13 +251,13 @@ server {
     }
     
     location /api {
-        proxy_pass http://localhost:8000;
+        proxy_pass http://localhost:8188;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
     }
     
     location /ws {
-        proxy_pass http://localhost:8000;
+        proxy_pass http://localhost:8188;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
@@ -267,7 +267,7 @@ server {
 
 ## ⚠️ 注意事项
 
-1. **开发环境需要后端服务运行** - 启动前端前确保 API 服务在 8000 端口运行
+1. **开发环境需要后端服务运行** - 启动前端前确保 API 服务在 8188 端口运行
 2. **跨域问题** - 开发环境使用 Vite 代理解决，生产环境需要配置 CORS
 3. **WebSocket 连接** - 确保防火墙允许 WebSocket 连接
 

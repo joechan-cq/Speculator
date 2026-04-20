@@ -71,7 +71,9 @@ async def startup_event():
     # 注册 API 服务心跳
     import redis
     from datetime import datetime
-    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    from config import get_config
+    config = get_config()
+    redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
     heartbeat_key = "system:heartbeat:api"
     redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
     print("✅ API 服务心跳已注册")
@@ -87,7 +89,9 @@ async def heartbeat_task():
     """定期更新 API 服务心跳"""
     import redis
     from datetime import datetime
-    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+    from config import get_config
+    config = get_config()
+    redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
     heartbeat_key = "system:heartbeat:api"
     
     while True:
@@ -108,11 +112,15 @@ async def shutdown_event():
 def main():
     """主函数，用于直接运行"""
     import uvicorn
+    from config import get_config
+    
+    config = get_config()
+    port = config.ports.api
     
     uvicorn.run(
         "src.services.api.app:app",
         host="0.0.0.0",
-        port=8000,
+        port=port,
         reload=True
     )
 

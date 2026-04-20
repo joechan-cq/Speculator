@@ -67,7 +67,7 @@ python -m src.services.api.app
 或使用 uvicorn：
 
 ```bash
-uvicorn src.services.api.app:app --reload --host 0.0.0.0 --port 8000
+uvicorn src.services.api.app:app --reload --host 0.0.0.0 --port 8188
 ```
 
 ### 方式 2：使用启动脚本
@@ -101,13 +101,13 @@ make start-worker
 ### 获取服务状态
 
 ```bash
-curl http://localhost:8000/api/collector/status
+curl http://localhost:8188/api/collector/status
 ```
 
 ### 启动新闻采集
 
 ```bash
-curl -X POST http://localhost:8000/api/collector/start \
+curl -X POST http://localhost:8188/api/collector/start \
   -H "Content-Type: application/json" \
   -d '{"stock_codes": ["600519", "300750"], "immediate": true}'
 ```
@@ -115,13 +115,13 @@ curl -X POST http://localhost:8000/api/collector/start \
 ### 停止新闻采集
 
 ```bash
-curl -X POST http://localhost:8000/api/collector/stop
+curl -X POST http://localhost:8188/api/collector/stop
 ```
 
 ### 立即采集
 
 ```bash
-curl -X POST http://localhost:8000/api/collector/collect-now \
+curl -X POST http://localhost:8188/api/collector/collect-now \
   -H "Content-Type: application/json" \
   -d '{"stock_codes": ["600519"]}'
 ```
@@ -129,7 +129,7 @@ curl -X POST http://localhost:8000/api/collector/collect-now \
 ### 更新配置
 
 ```bash
-curl -X PUT http://localhost:8000/api/collector/config \
+curl -X PUT http://localhost:8188/api/collector/config \
   -H "Content-Type: application/json" \
   -d '{
     "batch_size": 20,
@@ -143,7 +143,7 @@ curl -X PUT http://localhost:8000/api/collector/config \
 前端可以通过 WebSocket 实时接收服务状态更新：
 
 ```javascript
-const ws = new WebSocket('ws://localhost:8000/ws/status')
+const ws = new WebSocket('ws://localhost:8188/ws/status')
 
 ws.onmessage = (event) => {
   const data = JSON.parse(event.data)
@@ -160,8 +160,8 @@ setInterval(() => {
 
 FastAPI 自动生成交互式 API 文档：
 
-- **Swagger UI**: http://localhost:8000/docs
-- **ReDoc**: http://localhost:8000/redoc
+- **Swagger UI**: http://localhost:8188/docs
+- **ReDoc**: http://localhost:8188/redoc
 
 ## 📝 服务状态管理
 
@@ -255,33 +255,5 @@ app.include_router(predictor_router, prefix="/api")
 
 1. **Redis 是必需的** - 服务状态和任务队列都依赖 Redis
 2. **Celery Worker 需要单独运行** - API 服务不会自动执行任务
-3. **端口占用** - 默认使用 8000 端口，如有冲突请修改
+3. **端口占用** - 默认使用 8188 端口，如有冲突请修改
 4. **生产环境** - 需要配置合适的 Worker 数量和 Redis 连接池
-
-## 🐛 常见问题
-
-### Q: Redis 连接失败
-
-```
-redis.exceptions.ConnectionError: Error connecting to localhost:6379
-```
-
-**解决**: 确保 Redis 服务已启动
-```bash
-# macOS
-brew services start redis
-
-# Linux
-sudo systemctl start redis
-```
-
-### Q: Celery Worker 不执行任务
-
-**解决**: 检查 Worker 是否正确启动
-```bash
-celery -A src.services.celery_config worker --loglevel=debug
-```
-
-### Q: WebSocket 连接断开
-
-**解决**: 检查防火墙设置，确保 8000 端口开放

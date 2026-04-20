@@ -11,11 +11,15 @@ import signal
 import psutil
 import time
 from datetime import datetime
+from config import get_config
 
 router = APIRouter()
 
+# 配置管理器
+config = get_config()
+
 # Redis 客户端
-redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=True)
+redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
 
 # 心跳记录存储
 HEARTBEAT_KEY = "system:heartbeat:{}"
@@ -88,9 +92,11 @@ def get_api_service_status() -> Dict[str, Any]:
             uptime = uptime.split('.')[0]  # 去掉微秒
             
             status['pid'] = current_pid
+            status['port'] = config.ports.api
             status['uptime'] = uptime
         except Exception:
             status['pid'] = current_pid
+            status['port'] = config.ports.api
             status['uptime'] = None
     
     return status
@@ -129,7 +135,7 @@ def get_redis_status() -> Dict[str, Any]:
             'name': 'Redis',
             'status': 'running',
             'pid': None,
-            'port': 6379,
+            'port': config.ports.redis,
             'uptime': info.get('uptime_in_seconds', 0),
             'version': info.get('redis_version', 'unknown'),
             'error': None
@@ -139,7 +145,7 @@ def get_redis_status() -> Dict[str, Any]:
             'name': 'Redis',
             'status': 'stopped',
             'pid': None,
-            'port': 6379,
+            'port': config.ports.redis,
             'uptime': None,
             'error': str(e)
         }
@@ -192,18 +198,19 @@ async def stop_service(service: str) -> Dict[str, Any]:
             
             # 找到并终止当前 API 进程（除了自己）
             current_pid = os.getpid()
+            api_port = config.ports.api
             for proc in psutil.process_iter(['pid', 'name', 'cmdline']):
                 try:
                     cmdline = ' '.join(proc.info['cmdline']) if proc.info['cmdline'] else ''
-                    if 'uvicorn' in cmdline.lower() and '8000' in cmdline and proc.pid != current_pid:
+                    if 'uvicorn' in cmdline.lower() and str(api_port) in cmdline and proc.pid != current_pid:
                         proc.terminate()
                         return {'success': True, 'message': 'API 服务已停止'}
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
             
-            # 如果没有找到其他 uvicorn 进程，尝试杀死所有 8000 端口的进程
+            # 如果没有找到其他 uvicorn 进程，尝试杀死指定端口的进程
             import subprocess
-            subprocess.run(['lsof', '-ti:8000', '|', 'xargs', 'kill', '-9'], shell=True)
+            subprocess.run(['lsof', f'-ti:{api_port}', '|', 'xargs', 'kill', '-9'], shell=True)
             return {'success': True, 'message': 'API 服务已停止'}
         
         elif service == 'celery':
@@ -241,7 +248,7 @@ async def start_service(service: str) -> Dict[str, Any]:
                 'python', '-m', 'uvicorn', 
                 'src.services.api.app:app',
                 '--host', '0.0.0.0',
-                '--port', '8000'
+                '--port', str(config.ports.api)
             ]
             
             # 在后台启动进程
