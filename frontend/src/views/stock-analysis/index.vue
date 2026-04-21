@@ -111,26 +111,29 @@
           </el-descriptions>
         </div>
 
-        <!-- K 线图表 -->
-        <div class="kline-chart" ref="chartRef"></div>
+        <!-- 图表和表格左右布局 -->
+        <div class="result-content">
+          <!-- K 线图表 -->
+          <div class="kline-chart" ref="chartRef"></div>
 
-        <!-- 预测数据表格 -->
-        <div class="prediction-table">
-          <el-table :data="displayData" stripe style="width: 100%" max-height="400">
-            <el-table-column prop="date" label="日期" width="120" />
-            <el-table-column prop="open" label="开盘" width="80" />
-            <el-table-column prop="high" label="最高" width="80" />
-            <el-table-column prop="low" label="最低" width="80" />
-            <el-table-column prop="close" label="收盘" width="80" />
-            <el-table-column prop="volume" label="成交量" width="100" />
-            <el-table-column label="类型" width="80">
-              <template #default="scope">
-                <el-tag :type="scope.row.is_prediction ? 'success' : 'info'" size="small">
-                  {{ scope.row.is_prediction ? '预测' : '历史' }}
-                </el-tag>
-              </template>
-            </el-table-column>
-          </el-table>
+          <!-- 预测数据表格 -->
+          <div class="prediction-table">
+            <el-table :data="displayData" stripe style="width: 100%" max-height="500">
+              <el-table-column prop="date" label="日期" width="120" />
+              <el-table-column prop="open" label="开盘" width="80" />
+              <el-table-column prop="high" label="最高" width="80" />
+              <el-table-column prop="low" label="最低" width="80" />
+              <el-table-column prop="close" label="收盘" width="80" />
+              <el-table-column prop="volume" label="成交量" width="100" />
+              <el-table-column label="类型" width="80">
+                <template #default="scope">
+                  <el-tag :type="scope.row.is_prediction ? 'success' : 'info'" size="small">
+                    {{ scope.row.is_prediction ? '预测' : '历史' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
         </div>
       </div>
 
@@ -190,13 +193,15 @@ const chartRef = ref(null)
 // 图表实例
 let chartInstance = null
 
-// 显示数据（历史 + 预测）
+// 显示数据（历史 + 预测），按日期倒序
 const displayData = computed(() => {
   if (!predictionResult.value) return []
-  return [
+  const allData = [
     ...predictionResult.value.historical_data,
     ...predictionResult.value.prediction_data
   ]
+  // 按日期倒序排序
+  return allData.sort((a, b) => new Date(b.date) - new Date(a.date))
 })
 
 /**
@@ -417,9 +422,13 @@ const renderChart = () => {
   chartInstance.setOption(option)
 
   // 响应式调整
-  window.addEventListener('resize', () => {
+  const resizeObserver = new ResizeObserver(() => {
     chartInstance && chartInstance.resize()
   })
+  resizeObserver.observe(chartRef.value)
+  
+  // 保存 observer 引用以便清理
+  chartRef.value._resizeObserver = resizeObserver
 }
 
 /**
@@ -448,6 +457,10 @@ onUnmounted(() => {
   if (chartInstance) {
     chartInstance.dispose()
     chartInstance = null
+  }
+  if (chartRef.value && chartRef.value._resizeObserver) {
+    chartRef.value._resizeObserver.disconnect()
+    chartRef.value._resizeObserver = null
   }
 })
 </script>
@@ -546,13 +559,39 @@ onUnmounted(() => {
     margin-bottom: 20px;
   }
   
-  .kline-chart {
-    width: 100%;
-    height: 500px;
-    margin-bottom: 20px;
-    border: 1px solid #e4e7ed;
-    border-radius: 4px;
-    padding: 20px;
+  .result-content {
+    display: flex;
+    gap: 20px;
+    
+    .kline-chart {
+      flex: 1;
+      min-width: 0;
+      height: 500px;
+      border: 1px solid #e4e7ed;
+      border-radius: 4px;
+      padding: 20px;
+    }
+    
+    .prediction-table {
+      flex: 0 0 450px;
+      min-width: 0;
+    }
+  }
+  
+  @media (max-width: 1200px) {
+    .result-content {
+      flex-direction: column;
+      
+      .kline-chart {
+        width: 100%;
+        height: 400px;
+      }
+      
+      .prediction-table {
+        flex: 1;
+        width: 100%;
+      }
+    }
   }
   
   .prediction-table {
