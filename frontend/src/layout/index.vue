@@ -4,7 +4,7 @@
     <el-aside :width="sidebarWidth" class="sidebar">
       <div class="logo">
         <el-icon><TrendCharts /></el-icon>
-        <span>Speculator</span>
+        <span v-show="sidebarOpened">Speculator</span>
       </div>
       
       <el-menu
@@ -100,6 +100,8 @@ const toggleSidebar = () => {
   font-weight: bold;
   color: #fff;
   gap: 10px;
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .logo .el-icon {
