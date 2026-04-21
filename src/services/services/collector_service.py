@@ -1,54 +1,22 @@
 """
-新闻采集服务
-负责新闻采集的任务调度、状态管理和配置管理
+新闻采集服务（API 适配层）
+负责衔接前端 API 和下层 collector 模块
 """
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import List, Optional, Dict, Any
-from celery.schedules import crontab
-import redis
-import json
 
 from .base_service import BaseService
-from src.services.celery_config import celery_app
-from src.services.tasks.collector_tasks import collect_all_stocks, get_task_status
-from config import get_config
-
-config = get_config()
+from src.collector.task_config_service import TaskConfigService
+from src.services.tasks.init_tasks import initialize_tasks
+from src.services.tasks.registry import task_registry
+from src.services.tasks.news_task import NewsCollectionTask
 
 
 class NewsCollectorService(BaseService):
-    """新闻采集服务"""
+    """新闻采集服务（API 适配层）"""
     
     def __init__(self):
         super().__init__('collector')
-        self._schedule_key = "service:collector:schedule"
-        self._stats_key = "service:collector:stats"
-        
-        # 初始化状态
-        self._init_status()
-    
-    def _init_status(self):
-        """初始化服务状态"""
-        status = self._get_status()
-        if status.get('status') == 'unknown':
-            self._save_status({
-                'service': 'collector',
-                'status': 'stopped',
-                'started_at': None,
-                'last_run': None,
-                'next_run': None,
-                'total_runs': 0,
-                'total_errors': 0,
-                'last_error': None,
-                'schedule_enabled': False,
-                'schedule_interval': config.collector.delay_between_requests,
-                'stock_codes': [],
-                'config': {
-                    'batch_size': config.collector.batch_size,
-                    'delay_between_requests': config.collector.delay_between_requests,
-                    'max_retries': config.collector.max_retries
-                }
-            })
     
     def start(self, stock_codes: List[str], immediate: bool = False) -> Dict[str, Any]:
         """
@@ -62,34 +30,29 @@ class NewsCollectorService(BaseService):
             操作结果
         """
         try:
+            # 检查服务状态
             status = self._get_status()
-            
             if status.get('status') == 'running':
                 return {
                     'success': False,
                     'message': '服务已在运行中'
                 }
             
-            # 更新状态
+            # 更新服务状态
             self._save_status({
-                **status,
+                'service': 'collector',
                 'status': 'running',
                 'started_at': datetime.now().isoformat(),
-                'stock_codes': stock_codes,
-                'schedule_enabled': True
+                'stock_codes': stock_codes
             })
             
-            # 重新加载所有启用的采集任务到注册表
-            from src.services.tasks.init_tasks import initialize_tasks
+            # 调用下层模块：初始化任务
             initialize_tasks()
             print("✅ 已重新加载采集任务到注册表")
             
-            # 如果立即执行，触发一次采集
+            # 如果立即执行，触发采集（调用下层模块）
             if immediate:
-                self._trigger_collection(stock_codes)
-            
-            # 注册定时任务
-            self._register_schedule(stock_codes)
+                self._trigger_immediate_collection(stock_codes)
             
             return {
                 'success': True,
@@ -113,35 +76,25 @@ class NewsCollectorService(BaseService):
         """
         try:
             status = self._get_status()
-            
             if status.get('status') != 'running':
                 return {
                     'success': False,
                     'message': '服务未运行'
                 }
             
-            # 更新状态
+            # 更新服务状态
             self._save_status({
-                **status,
+                'service': 'collector',
                 'status': 'stopped',
-                'schedule_enabled': False,
-                'next_run': None
+                'started_at': None
             })
             
-            # 移除定时任务
-            self._unregister_schedule()
-            
-            # 清除任务注册表中的所有采集任务
-            from src.services.tasks.registry import task_registry
-            from src.services.tasks.news_task import NewsCollectionTask
-            
-            # 获取所有采集任务的 ID
+            # 调用下层模块：清除任务注册表
             task_ids_to_remove = [
                 task.task_id for task in task_registry.get_all_tasks()
                 if isinstance(task, NewsCollectionTask)
             ]
             
-            # 从注册表中移除
             for task_id in task_ids_to_remove:
                 task_registry.unregister(task_id)
             
@@ -163,13 +116,12 @@ class NewsCollectorService(BaseService):
         立即执行一次新闻采集
         
         Args:
-            stock_codes: 股票代码列表（可选，为空则使用配置的列表）
+            stock_codes: 股票代码列表（可选）
             
         Returns:
             操作结果
         """
         try:
-            # 如果没有指定股票列表，使用配置的列表
             if not stock_codes:
                 status = self._get_status()
                 stock_codes = status.get('stock_codes', [])
@@ -180,8 +132,8 @@ class NewsCollectorService(BaseService):
                     'message': '未指定股票代码列表'
                 }
             
-            # 触发采集任务
-            result = self._trigger_collection(stock_codes)
+            # 调用下层模块：触发采集
+            result = self._trigger_immediate_collection(stock_codes)
             
             return {
                 'success': True,
@@ -211,15 +163,14 @@ class NewsCollectorService(BaseService):
             uptime = datetime.now() - started_at
             status['uptime'] = str(uptime)
         
-        # 获取统计信息
-        stats = self._get_stats()
-        status['stats'] = stats
+        # 获取任务统计（调用下层模块）
+        status['task_stats'] = self._get_task_stats()
         
         return status
     
     def update_config(self, **kwargs) -> Dict[str, Any]:
         """
-        更新服务配置
+        更新服务配置（调用下层模块）
         
         Args:
             **kwargs: 配置项
@@ -228,21 +179,13 @@ class NewsCollectorService(BaseService):
             操作结果
         """
         try:
+            # 这里应该调用 collector 模块的配置管理功能
+            # 暂时只更新 Redis 中的配置
+            config = self._get_status().get('config', {})
+            config.update(kwargs)
+            
             status = self._get_status()
-            
-            # 更新配置
-            if 'config' not in status:
-                status['config'] = {}
-            
-            status['config'].update(kwargs)
-            
-            # 如果更新了间隔时间，重新注册定时任务
-            if 'schedule_interval' in kwargs:
-                stock_codes = status.get('stock_codes', [])
-                if status.get('schedule_enabled'):
-                    self._unregister_schedule()
-                    self._register_schedule(stock_codes)
-            
+            status['config'] = config
             self._save_status(status)
             
             return {
@@ -258,7 +201,7 @@ class NewsCollectorService(BaseService):
     
     def get_task_status(self, task_id: str) -> Dict[str, Any]:
         """
-        获取任务状态
+        获取任务状态（调用下层模块）
         
         Args:
             task_id: 任务 ID
@@ -266,11 +209,22 @@ class NewsCollectorService(BaseService):
         Returns:
             任务状态信息
         """
+        from src.collector.task_scheduler import get_task_status
         return get_task_status(task_id)
     
-    def _trigger_collection(self, stock_codes: List[str]) -> Dict[str, Any]:
-        """触发采集任务"""
-        # 异步执行任务
+    def _trigger_immediate_collection(self, stock_codes: List[str]) -> Dict[str, Any]:
+        """
+        触发立即采集（调用下层模块）
+        
+        Args:
+            stock_codes: 股票代码列表
+            
+        Returns:
+            任务信息
+        """
+        from src.services.tasks.collector_tasks import collect_all_stocks
+        
+        # 调用 Celery 任务
         task = collect_all_stocks.delay(stock_codes)
         
         # 更新最后运行时间
@@ -278,67 +232,34 @@ class NewsCollectorService(BaseService):
         status['last_run'] = datetime.now().isoformat()
         self._save_status(status)
         
-        # 更新统计
-        self._increment_stats('total_runs')
-        
         return {
             'task_id': task.id,
             'status': 'pending'
         }
     
-    def _register_schedule(self, stock_codes: List[str]):
-        """注册定时任务"""
-        # 这里使用 Celery Beat 的动态任务注册
-        # 实际项目中可以使用 django-celery-beat 或 celery-beat 的 API
-        # 简化实现：将定时任务信息存储到 Redis，由单独的 beat 进程读取
+    def _get_task_stats(self) -> Dict[str, Any]:
+        """
+        获取任务统计（调用下层模块）
         
-        interval = config.collector.delay_between_requests
-        
-        schedule_info = {
-            'enabled': True,
-            'interval': interval,
-            'stock_codes': stock_codes,
-            'next_run': (datetime.now() + timedelta(seconds=interval)).isoformat()
-        }
-        
-        self.redis_client.setex(
-            self._schedule_key,
-            86400,
-            json.dumps(schedule_info, ensure_ascii=False)
-        )
-        
-        # 更新状态中的下次运行时间
-        status = self._get_status()
-        status['next_run'] = schedule_info['next_run']
-        self._save_status(status)
+        Returns:
+            任务统计信息
+        """
+        with TaskConfigService() as service:
+            all_tasks = service.get_all_tasks()
+            
+            return {
+                'total_tasks': len(all_tasks),
+                'enabled_tasks': len([t for t in all_tasks if t.enabled]),
+                'total_runs': sum(t.total_runs for t in all_tasks),
+                'total_news': sum(t.total_news for t in all_tasks),
+                'success_rate': self._calculate_success_rate(all_tasks)
+            }
     
-    def _unregister_schedule(self):
-        """移除定时任务"""
-        self.redis_client.delete(self._schedule_key)
-    
-    def _get_stats(self) -> Dict[str, Any]:
-        """获取统计信息"""
-        stats_data = self.redis_client.get(self._stats_key)
-        if stats_data:
-            return json.loads(stats_data)
-        return {
-            'total_runs': 0,
-            'total_news_collected': 0,
-            'last_24h_runs': 0,
-            'last_24h_news': 0
-        }
-    
-    def _increment_stats(self, key: str, value: int = 1):
-        """更新统计信息"""
-        stats = self._get_stats()
+    def _calculate_success_rate(self, tasks) -> float:
+        """计算成功率"""
+        total_runs = sum(t.total_runs for t in tasks)
+        if total_runs == 0:
+            return 0.0
         
-        if key in stats:
-            stats[key] += value
-        else:
-            stats[key] = value
-        
-        self.redis_client.setex(
-            self._stats_key,
-            86400 * 7,  # 7 天过期
-            json.dumps(stats, ensure_ascii=False)
-        )
+        success_runs = sum(t.success_runs for t in tasks)
+        return round(success_runs / total_runs * 100, 2)
