@@ -211,15 +211,26 @@ async def enable_task(task_id: int):
         # 同步更新任务注册表中的任务实例
         try:
             from src.services.tasks.registry import task_registry
-            registry_task = task_registry.get_task(f"news_{task_id}")
+            from src.services.tasks.news_task import create_news_task_from_config
+            
+            registry_task_id = f"news_{task_id}"
+            registry_task = task_registry.get_task(registry_task_id)
+            
             if registry_task:
+                # 任务已存在，更新状态
                 registry_task.enabled = True
                 # 重新计算下次执行时间
                 from datetime import datetime, timedelta
                 registry_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
-                print(f"✅ 已启用任务注册表中的任务：news_{task_id}")
+                print(f"✅ 已启用任务注册表中的任务：{registry_task_id}")
+            else:
+                # 任务不存在，创建并注册（create_news_task_from_config 内部会自动注册）
+                registry_task = create_news_task_from_config(task_id)
+                print(f"✅ 已创建并注册新任务：{registry_task_id}")
         except Exception as e:
             print(f"⚠️ 同步任务注册表失败：{e}")
+            import traceback
+            traceback.print_exc()
         
         # 通过 WebSocket 推送任务状态变化
         try:
@@ -390,7 +401,12 @@ async def get_stats_summary():
     """
     with TaskConfigService() as service:
         all_tasks = service.get_all_tasks()
+        
+        # 真正正在运行的任务（is_running = True）
         running_tasks = service.get_running_tasks()
+        
+        # 已启用但当前未运行的任务
+        enabled_not_running = [t for t in all_tasks if t.enabled and not t.is_running]
         
         total_news = sum(task.total_news for task in all_tasks)
         total_runs = sum(task.total_runs for task in all_tasks)
@@ -399,8 +415,9 @@ async def get_stats_summary():
         
         return {
             'total_tasks': len(all_tasks),
-            'running_tasks': len(running_tasks),
-            'enabled_tasks': len([t for t in all_tasks if t.enabled]),
+            'running_tasks': len(running_tasks),  # 真正在运行的任务数
+            'enabled_tasks': len([t for t in all_tasks if t.enabled]),  # 已启用的任务数
+            'pending_tasks': len(enabled_not_running),  # 已启用但未运行的任务数
             'total_news': total_news,
             'total_runs': total_runs,
             'success_runs': success_runs,

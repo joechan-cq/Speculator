@@ -6,8 +6,10 @@ from typing import Dict, Any, List, Optional
 from pydantic import BaseModel, Field
 import pandas as pd
 from datetime import datetime, timedelta
-import akshare as ak
 import numpy as np
+
+# 使用 MarketData 模块获取数据
+from src.market_data import MarketData
 
 router = APIRouter(prefix="/predictor", tags=["股票预测"])
 
@@ -49,32 +51,27 @@ async def predict_stock(request: PredictionRequest):
         PredictionResponse: 预测结果
     """
     try:
-        # 1. 获取历史 K 线数据
-        period_map = {
-            'daily': '日线',
-            'weekly': '周线',
-            'monthly': '月线'
-        }
-        print(f"📊 正在获取 {request.stock_code} 的{period_map.get(request.period, '日线')}数据...")
-        df = get_stock_kline(request.stock_code, request.lookback_days, request.period)
+        # 1. 获取历史 K 线数据（使用 MarketData 模块）
+        print(f"📊 正在获取 {request.stock_code} 的{request.period}数据...")
         
-        if df.empty:
-            print(f"❌ 无法获取股票 {request.stock_code} 的 K 线数据，请检查网络连接或股票代码是否正确")
+        # 初始化 MarketData
+        market_data = MarketData(enable_cache=False)
+        
+        # 获取 K 线数据
+        df = market_data.get_kline(
+            code=request.stock_code,
+            period=request.period,
+            days=request.lookback_days
+        )
+        
+        if df is None or df.empty:
+            print(f"❌ 无法获取股票 {request.stock_code} 的 K 线数据")
             raise HTTPException(
                 status_code=500, 
-                detail=f"无法获取股票 {request.stock_code} 的 K 线数据，请检查：\n1. 网络连接是否正常\n2. 股票代码是否正确\n3. 股市是否休市"
+                detail=f"无法获取股票 {request.stock_code} 的 K 线数据，请检查：\n1. 股票代码是否正确\n2. 数据源是否正常\n3. 稍后重试"
             )
         
         print(f"✅ 获取到 {len(df)} 条历史数据")
-        
-    except HTTPException:
-        raise
-    except Exception as e:
-        print(f"❌ 获取 K 线数据失败：{e}", exc_info=True)
-        raise HTTPException(
-            status_code=500, 
-            detail=f"获取股票数据失败：{str(e)}\n请检查网络连接或稍后重试"
-        )
         
         # 2. 执行预测（使用 Kronos 模型）
         print(f"🔮 正在使用 Kronos 模型预测，预测长度：{request.pred_len}...")
@@ -110,60 +107,6 @@ async def predict_stock(request: PredictionRequest):
     except Exception as e:
         print(f"❌ 预测失败：{e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"预测失败：{str(e)}")
-
-
-def get_stock_kline(stock_code: str, days: int = 365, period: str = "daily") -> pd.DataFrame:
-    """
-    获取股票 K 线数据
-    
-    Args:
-        stock_code: 股票代码
-        days: 获取天数
-        period: K 线周期 (daily/weekly/monthly)
-        
-    Returns:
-        pd.DataFrame: K 线数据
-    """
-    try:
-        # 使用 AKShare 获取 K 线数据
-        df = ak.stock_zh_a_hist(
-            symbol=stock_code,
-            period=period,
-            start_date=(datetime.now() - timedelta(days=days)).strftime("%Y%m%d"),
-            end_date=datetime.now().strftime("%Y%m%d"),
-            adjust="qfq"  # 前复权
-        )
-        
-        if df.empty:
-            return pd.DataFrame()
-        
-        # 重命名列
-        df = df.rename(columns={
-            '日期': 'date',
-            '开盘': 'open',
-            '最高': 'high',
-            '最低': 'low',
-            '收盘': 'close',
-            '成交量': 'volume',
-            '成交额': 'amount'
-        })
-        
-        # 设置索引
-        df['date'] = pd.to_datetime(df['date'])
-        df.set_index('date', inplace=True)
-        
-        # 选择需要的列
-        required_cols = ['open', 'high', 'low', 'close']
-        optional_cols = ['volume', 'amount']
-        
-        available_cols = [col for col in required_cols + optional_cols if col in df.columns]
-        df = df[available_cols]
-        
-        return df
-        
-    except Exception as e:
-        print(f"获取 K 线数据失败：{e}")
-        return pd.DataFrame()
 
 
 def generate_kronos_prediction(

@@ -250,13 +250,21 @@ def run_task_by_config(task_config):
 
 def update_task_status(task_id: int, status: str, **kwargs):
     """
-    更新任务状态到 Redis
+    更新任务状态到 Redis 和数据库
     
     Args:
         task_id: 任务配置 ID
         status: 状态 (running/success/failed)
         **kwargs: 其他状态信息
     """
+    # 更新数据库中的 is_running 状态
+    with TaskConfigService() as service:
+        if status == 'running':
+            service.start_task(task_id)
+        elif status in ['success', 'failed']:
+            service.stop_task(task_id)
+    
+    # 更新 Redis 中的状态信息
     status_data = {
         'config_id': task_id,
         'status': status,

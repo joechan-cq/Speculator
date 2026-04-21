@@ -251,7 +251,6 @@ const renderChart = () => {
 
   // 准备数据
   const historicalData = predictionResult.value.historical_data.map(item => [
-    item.date,
     item.open,
     item.close,
     item.low,
@@ -259,15 +258,30 @@ const renderChart = () => {
   ])
 
   const predictionData = predictionResult.value.prediction_data.map(item => [
-    item.date,
     item.open,
     item.close,
     item.low,
     item.high
   ])
 
+  // 打印调试信息
+  console.log('历史数据:', historicalData)
+  console.log('预测数据:', predictionData)
+  console.log('日期数据:', displayData.value.map(item => item.date))
+  
+  // 打印数据范围
+  if (historicalData.length > 0) {
+    const allData = [...historicalData, ...predictionData]
+    const prices = allData.flat()
+    console.log('价格范围:', {
+      min: Math.min(...prices),
+      max: Math.max(...prices),
+      avg: prices.reduce((a, b) => a + b, 0) / prices.length
+    })
+  }
+
   // 分割线数据（历史数据的最后一天）
-  const splitLine = historicalData.length > 0 ? historicalData[historicalData.length - 1][0] : null
+  const splitLineIndex = historicalData.length - 1
 
   // 配置项
   const option = {
@@ -285,9 +299,10 @@ const renderChart = () => {
         let html = `<div style="font-weight: bold">${date}</div>`
         params.forEach(param => {
           const data = param.data
-          if (data && data.length >= 5) {
-            html += `<div style="color: ${data[1] <= data[2] ? '#ef232a' : '#14b14d'}">
-              ${param.seriesName}: ${data[1]} → ${data[2]}
+          if (data && Array.isArray(data) && data.length >= 4) {
+            const color = data[1] <= data[0] ? '#ef232a' : '#14b14d'
+            html += `<div style="color: ${color}">
+              ${param.seriesName}: 开${data[0]} 收${data[1]} 低${data[2]} 高${data[3]}
             </div>`
           }
         })
@@ -309,30 +324,41 @@ const renderChart = () => {
       data: displayData.value.map(item => item.date),
       axisLabel: {
         rotate: 45,
-        interval: Math.floor(displayData.value.length / 20)
+        interval: Math.max(0, Math.floor(displayData.value.length / 20) - 1)
       }
     },
     yAxis: {
       type: 'value',
-      scale: true,
+      scale: true,  // 不强制从 0 开始
+      axisLabel: {
+        // 显示两位小数
+        formatter: '{value}'
+      },
       splitLine: {
         show: true,
         lineStyle: {
           type: 'dashed'
         }
+      },
+      // 设置最小/最大值函数，确保图表不会压扁
+      min: (value) => {
+        return value.min > 0 ? value.min * 0.98 : value.min * 1.02
+      },
+      max: (value) => {
+        return value.max > 0 ? value.max * 1.02 : value.max * 0.98
       }
     },
     dataZoom: [
       {
         type: 'inside',
-        start: 50,
+        start: Math.max(0, 100 - (historicalData.length + predictionData.length) / 2),
         end: 100
       },
       {
         show: true,
         type: 'slider',
         top: '90%',
-        start: 50,
+        start: Math.max(0, 100 - (historicalData.length + predictionData.length) / 2),
         end: 100
       }
     ],
@@ -367,7 +393,7 @@ const renderChart = () => {
           },
           data: [
             {
-              xAxis: splitLine,
+              xAxis: splitLineIndex,
               lineStyle: {
                 color: '#fac858',
                 width: 2,
