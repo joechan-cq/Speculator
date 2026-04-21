@@ -53,13 +53,13 @@
                 <el-col :span="6">
                   <div class="stat-item">
                     <div class="stat-label">运行中</div>
-                    <div class="stat-value running">{{ statsSummary.running_tasks }}</div>
+                    <div class="stat-value running">{{ statsSummary.running_tasks || 0 }}</div>
                   </div>
                 </el-col>
                 <el-col :span="6">
                   <div class="stat-item">
-                    <div class="stat-label">启用数量</div>
-                    <div class="stat-value enabled">{{ statsSummary.enabled_tasks || 0 }}</div>
+                    <div class="stat-label">等待中</div>
+                    <div class="stat-value pending">{{ statsSummary.pending_tasks || 0 }}</div>
                   </div>
                 </el-col>
                 <el-col :span="6">
@@ -610,9 +610,9 @@ const getStatusType = (row) => {
     return 'info' // 任务已禁用
   }
   if (row.is_running) {
-    return 'warning' // 等待中（已加入调度器）
+    return 'success' // 运行中
   }
-  return 'info' // 未运行
+  return 'warning' // 等待中（已启用但未运行）
 }
 
 // 获取任务状态标签
@@ -624,9 +624,9 @@ const getStatusLabel = (row) => {
     return '已禁用' // 任务已禁用
   }
   if (row.is_running) {
-    return '等待中' // 等待中（已加入调度器）
+    return '运行中' // 正在执行
   }
-  return '未运行' // 未运行
+  return '等待中' // 已启用，等待下次执行
 }
 
 const formatDateTime = (isoString) => {
@@ -804,7 +804,15 @@ const handleTaskEvent = (event) => {
     color: #303133;
     
     &.running {
-      color: #67C23A;
+      color: #67C23A;  // 运行中 - 绿色
+    }
+    
+    &.pending {
+      color: #E6A23C;  // 等待中 - 橙色
+    }
+    
+    &.enabled {
+      color: #409EFF;  // 已启用 - 蓝色
     }
   }
 }
