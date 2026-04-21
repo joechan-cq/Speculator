@@ -239,9 +239,13 @@ import {
   CircleClose
 } from '@element-plus/icons-vue'
 import axios from 'axios'
+import wsService from '@/services/websocket'
 
 // 从环境变量获取 API 基础 URL
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8188'
+
+// WebSocket 取消订阅函数
+let wsUnsubscribe = null
 
 // 加载状态
 const loading = ref(false)
@@ -534,10 +538,14 @@ const getTaskStatusText = (status) => {
 // 定时更新
 let updateInterval = null
 onMounted(() => {
+  // 初始化 WebSocket 连接
+  initWebSocket()
+  
+  // 立即获取一次数据
   getSystemStatus()
   getTaskList()
   
-  // 每 5 秒更新一次系统状态
+  // 每 5 秒更新一次系统状态（作为 WebSocket 的备份）
   updateInterval = setInterval(() => {
     getSystemStatus()
     getTaskList()
@@ -549,10 +557,67 @@ onMounted(() => {
   }, 5000)
 })
 
+/**
+ * 初始化 WebSocket 连接
+ */
+const initWebSocket = () => {
+  // 连接 WebSocket 服务器（添加时间戳避免缓存）
+  const wsUrl = `${API_BASE}?t=${Date.now()}`
+  wsService.connect(wsUrl, 'monitor-page')
+  
+  // 订阅任务频道
+  wsUnsubscribe = wsService.subscribe('tasks', handleTaskEvent)
+  
+  // 监听全局事件
+  wsService.subscribe('*', handleGlobalEvent)
+}
+
+/**
+ * 处理任务事件
+ * @param {Object} event - 事件对象
+ */
+const handleTaskEvent = (event) => {
+  console.log('收到任务事件:', event)
+  
+  const { eventType, data } = event
+  
+  // 根据事件类型更新数据
+  if (['task_updated', 'task_status_changed'].includes(eventType)) {
+    // 任务配置或状态变化，刷新任务列表
+    console.log(`任务 ${data.task_name} 发生变化，刷新列表`)
+    getTaskList()
+  }
+}
+
+/**
+ * 处理全局事件
+ * @param {Object} event - 事件对象
+ */
+const handleGlobalEvent = (event) => {
+  console.log('收到全局事件:', event)
+  
+  const { eventType } = event
+  
+  // WebSocket 连接状态变化
+  if (eventType === 'connected') {
+    console.log('✅ WebSocket 已连接')
+  } else if (eventType === 'disconnected') {
+    console.log('❌ WebSocket 已断开')
+  } else if (eventType === 'error') {
+    console.error('WebSocket 错误:', event)
+  }
+}
+
 onUnmounted(() => {
   if (updateInterval) {
     clearInterval(updateInterval)
   }
+  
+  // 清理 WebSocket 连接
+  if (wsUnsubscribe) {
+    wsUnsubscribe()
+  }
+  wsService.disconnect()
 })
 </script>
 

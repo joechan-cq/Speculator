@@ -13,46 +13,8 @@
         </div>
       </template>
 
-      <!-- 服务监控卡片 -->
-      <div class="service-monitor" v-if="serviceRunning">
-        <el-row :gutter="20" class="status-cards">
-          <el-col :span="6">
-            <el-statistic title="运行时长" :value="uptime">
-              <template #suffix>
-                <el-icon><Timer /></el-icon>
-              </template>
-            </el-statistic>
-          </el-col>
-          <el-col :span="6">
-            <el-statistic title="采集次数" :value="serviceStatus.total_runs">
-              <template #suffix>
-                <el-icon><Document /></el-icon>
-              </template>
-            </el-statistic>
-          </el-col>
-          <el-col :span="6">
-            <el-statistic title="采集新闻数" :value="serviceStatus.total_news">
-              <template #suffix>
-                <el-icon><DataLine /></el-icon>
-              </template>
-            </el-statistic>
-          </el-col>
-          <el-col :span="6">
-            <el-statistic title="错误次数" :value="serviceStatus.total_errors">
-              <template #suffix>
-                <el-icon><Warning /></el-icon>
-              </template>
-            </el-statistic>
-          </el-col>
-        </el-row>
-        <div class="control-buttons">
-          <el-button type="danger" size="small" @click="handleStopService">
-            <el-icon><VideoPause /></el-icon>
-            停止服务
-          </el-button>
-        </div>
-      </div>
-      <div class="service-monitor stopped" v-else>
+      <!-- 服务已停止提示 -->
+      <div class="service-monitor stopped" v-if="!serviceRunning">
         <el-alert
           title="采集服务已停止"
           type="warning"
@@ -72,6 +34,13 @@
       <el-tabs v-model="activeTab" class="task-tabs">
         <el-tab-pane label="新闻采集任务" name="collector">
           <div class="tab-content">
+            <div class="tab-header">
+              <div class="tab-title">新闻采集任务</div>
+              <el-button type="primary" @click="createTask" :disabled="!serviceRunning">
+                <el-icon><Plus /></el-icon>
+                新建新闻采集任务
+              </el-button>
+            </div>
             <!-- 统计摘要 -->
             <div class="stats-summary" v-if="statsSummary">
               <el-row :gutter="20">
@@ -89,8 +58,8 @@
                 </el-col>
                 <el-col :span="6">
                   <div class="stat-item">
-                    <div class="stat-label">采集新闻数</div>
-                    <div class="stat-value">{{ statsSummary.total_news }}</div>
+                    <div class="stat-label">启用数量</div>
+                    <div class="stat-value enabled">{{ statsSummary.enabled_tasks || 0 }}</div>
                   </div>
                 </el-col>
                 <el-col :span="6">
@@ -130,8 +99,8 @@
                 </el-table-column>
                 <el-table-column label="运行状态" width="100">
                   <template #default="{ row }">
-                    <el-tag :type="row.is_running && serviceRunning ? 'warning' : 'info'" size="small">
-                      {{ row.is_running && serviceRunning ? '运行中' : '未运行' }}
+                    <el-tag :type="getStatusType(row)" size="small">
+                      {{ getStatusLabel(row) }}
                     </el-tag>
                   </template>
                 </el-table-column>
@@ -148,14 +117,14 @@
                     {{ row.last_run ? formatDateTime(row.last_run) : '从未' }}
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="280" fixed="right">
+                <el-table-column label="操作" width="320" fixed="right">
                   <template #default="{ row }">
                     <div class="action-buttons">
                       <el-button 
                         size="small" 
                         type="success"
                         @click="runTask(row)"
-                        :disabled="!row.enabled || row.is_running || !serviceRunning"
+                        :disabled="!row.enabled || !serviceRunning"
                       >
                         <el-icon><VideoPlay /></el-icon>
                         执行
@@ -272,12 +241,16 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted, computed } from 'vue'
+import { ref, reactive, onMounted, onUnmounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Edit, Delete, VideoPlay, VideoPause, Timer, Document, DataLine, Warning } from '@element-plus/icons-vue'
 import axios from 'axios'
+import wsService from '@/services/websocket'
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8188'
+
+// WebSocket 取消订阅函数
+let wsUnsubscribe = null
 
 // 状态
 const loading = ref(false)
@@ -379,7 +352,7 @@ const loadServiceStatus = async () => {
   try {
     const response = await axios.get(`${API_BASE}/api/collector/status`)
     serviceRunning.value = response.data.status === 'running'
-    serviceStatus.value = response.data.status || { total_runs: 0, total_news: 0, total_errors: 0 }
+    serviceStatus.value = response.data
     
     if (serviceRunning.value && response.data.start_time) {
       const startTime = new Date(response.data.start_time).getTime()
@@ -455,6 +428,11 @@ const handleStopService = async () => {
 const showCreateDialog = () => {
   isEdit.value = false
   dialogVisible.value = true
+}
+
+// 新建任务
+const createTask = () => {
+  showCreateDialog()
 }
 
 // 编辑任务
@@ -623,6 +601,34 @@ const formatInterval = (seconds) => {
   return `${seconds}秒`
 }
 
+// 获取任务状态类型
+const getStatusType = (row) => {
+  if (!serviceRunning.value) {
+    return 'info' // 服务未启动
+  }
+  if (!row.enabled) {
+    return 'info' // 任务已禁用
+  }
+  if (row.is_running) {
+    return 'warning' // 等待中（已加入调度器）
+  }
+  return 'info' // 未运行
+}
+
+// 获取任务状态标签
+const getStatusLabel = (row) => {
+  if (!serviceRunning.value) {
+    return '未启动' // 服务未启动
+  }
+  if (!row.enabled) {
+    return '已禁用' // 任务已禁用
+  }
+  if (row.is_running) {
+    return '等待中' // 等待中（已加入调度器）
+  }
+  return '未运行' // 未运行
+}
+
 const formatDateTime = (isoString) => {
   if (!isoString) return '从未'
   const date = new Date(isoString)
@@ -637,9 +643,48 @@ const getSuccessRateColor = (rate) => {
 
 // 生命周期
 onMounted(() => {
+  // 初始化 WebSocket 连接
+  initWebSocket()
+  
   loadTasks()
   loadServiceStatus()
 })
+
+onUnmounted(() => {
+  // 清理 WebSocket 连接
+  if (wsUnsubscribe) {
+    wsUnsubscribe()
+  }
+  wsService.disconnect()
+})
+
+/**
+ * 初始化 WebSocket 连接
+ */
+const initWebSocket = () => {
+  // 连接 WebSocket 服务器
+  wsService.connect(API_BASE, 'collector-tasks-page')
+  
+  // 订阅任务频道
+  wsUnsubscribe = wsService.subscribe('tasks', handleTaskEvent)
+}
+
+/**
+ * 处理任务事件
+ * @param {Object} event - 事件对象
+ */
+const handleTaskEvent = (event) => {
+  console.log('任务管理页面收到任务事件:', event)
+  
+  const { eventType, data } = event
+  
+  // 任务配置或状态变化，刷新任务列表
+  if (['task_updated', 'task_status_changed'].includes(eventType)) {
+    console.log(`任务 ${data.task_name} 发生变化，刷新列表`)
+    loadTasks()
+    loadServiceStatus()
+  }
+}
 </script>
 
 <style scoped lang="scss">
@@ -713,21 +758,33 @@ onMounted(() => {
   .tab-content {
     position: relative;
     min-height: 400px;
-  }
-  
-  .table-disabled {
-    position: relative;
-  }
-  
-  .service-stop-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    z-index: 10;
     
-    .overlay-alert {
-      margin-bottom: 16px;
+    .tab-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 20px;
+      
+      .tab-title {
+        font-size: 16px;
+        font-weight: bold;
+      }
+    }
+    
+    .table-disabled {
+      position: relative;
+    }
+    
+    .service-stop-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      
+      .overlay-alert {
+        margin-bottom: 16px;
+      }
     }
   }
 }
@@ -762,7 +819,13 @@ onMounted(() => {
 
 .action-buttons {
   display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-wrap: nowrap;
+  
+  .el-button {
+    flex-shrink: 0;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
 }
 </style>

@@ -142,8 +142,8 @@ class NewsCollector:
         logger.info("开始采集市场新闻")
         
         try:
-            # 调用 AKShare 接口
-            df = ak.news_cctv()
+            # 调用财新市场新闻接口
+            df = ak.stock_news_main_cx()
             
             if df.empty:
                 logger.warning("未获取到市场新闻")
@@ -157,7 +157,7 @@ class NewsCollector:
             
             # 记录日志
             self.storage.log_collection(
-                source='eastmoney',
+                source='caixin',
                 news_type='market',
                 target_code='all',
                 stats=result
@@ -170,7 +170,7 @@ class NewsCollector:
         except Exception as e:
             logger.error(f"采集失败：{e}", exc_info=True)
             self.storage.log_collection(
-                source='eastmoney',
+                source='caixin',
                 news_type='market',
                 target_code='all',
                 stats={'total': 0, 'error': 1},
@@ -241,10 +241,10 @@ class NewsCollector:
     
     def _parse_market_dataframe(self, df: pd.DataFrame) -> List[NewsItem]:
         """
-        解析市场新闻 DataFrame
+        解析市场新闻 DataFrame（财新源）
         
         Args:
-            df: AKShare 返回的 DataFrame
+            df: AKShare 返回的 DataFrame（列：tag, summary, url）
             
         Returns:
             List[NewsItem]: 新闻列表
@@ -253,19 +253,22 @@ class NewsCollector:
         
         for _, row in df.iterrows():
             try:
-                # 市场新闻的字段格式不同
-                publish_time = row.get('date')
-                if isinstance(publish_time, str):
+                # 从 URL 中提取时间戳（如果有）
+                publish_time = datetime.now()
+                url = row.get('url', '')
+                if url and '2026-' in url:
                     try:
-                        publish_time = datetime.strptime(publish_time, '%Y%m%d')
+                        # 从 URL 中提取日期，如 2026-04-21
+                        date_str = url.split('2026-')[1].split('/')[0]
+                        publish_time = datetime.strptime(f'2026-{date_str}', '%Y-%m-%d')
                     except:
-                        publish_time = datetime.now()
+                        pass
                 
                 news = NewsItem(
-                    title=row.get('title', ''),
-                    content=row.get('content', ''),
-                    source='CCTV',
-                    url='',
+                    title=row.get('summary', ''),
+                    content=row.get('summary', ''),
+                    source=row.get('tag', '财新'),
+                    url=url,
                     publish_time=publish_time,
                     news_type='market',
                     target_code='all',
