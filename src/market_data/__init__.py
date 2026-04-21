@@ -1,18 +1,222 @@
 """
 Market Data Module
-基于 AKShare 封装的股市数据模块
+基于 AKShare 封装的股市数据模块，支持多数据源容错
 """
 
 import akshare as ak
 import pandas as pd
-from typing import Literal
+from typing import Literal, Optional, List, Dict, Any
+from datetime import datetime
 
-DataSourceType = Literal["ths", "em", "sina"]
+DataSourceType = Literal["ths", "em", "sina", "eastmoney"]
+
+
+class KlineDataSource:
+    """K 线数据源"""
+    
+    def __init__(self, name: str, fetch_func, priority: int = 0):
+        self.name = name
+        self.fetch_func = fetch_func
+        self.priority = priority  # 优先级，数字越小优先级越高
+        self.last_success_time: Optional[datetime] = None
+        self.last_error_time: Optional[datetime] = None
+        self.error_count: int = 0
+    
+    def fetch(self, symbol: str, period: str = "daily", **kwargs) -> pd.DataFrame:
+        """获取 K 线数据"""
+        try:
+            df = self.fetch_func(symbol, period, **kwargs)
+            if df is not None and not df.empty:
+                self.last_success_time = datetime.now()
+                self.error_count = 0
+                return df
+            return pd.DataFrame()
+        except Exception as e:
+            self.last_error_time = datetime.now()
+            self.error_count += 1
+            print(f"⚠️ 数据源 {self.name} 获取失败：{e}")
+            raise
+
+
+class KlineSourceManager:
+    """K 线数据源管理器"""
+    
+    def __init__(self):
+        self.sources: List[KlineDataSource] = []
+        self._init_sources()
+    
+    def _init_sources(self):
+        """初始化数据源"""
+        self.sources = [
+            KlineDataSource(
+                name="em",
+                fetch_func=self._fetch_em_kline,
+                priority=1
+            ),
+            KlineDataSource(
+                name="ths",
+                fetch_func=self._fetch_ths_kline,
+                priority=2
+            ),
+            KlineDataSource(
+                name="sina",
+                fetch_func=self._fetch_sina_kline,
+                priority=3
+            ),
+        ]
+    
+    def _fetch_em_kline(self, symbol: str, period: str = "daily", **kwargs) -> pd.DataFrame:
+        """东方财富 K 线数据"""
+        period_map = {
+            "daily": "daily",
+            "weekly": "weekly",
+            "monthly": "monthly",
+            "day": "daily",
+            "week": "weekly",
+            "month": "monthly",
+            "1min": "1",
+            "5min": "5",
+            "15min": "15",
+            "30min": "30",
+            "60min": "60",
+        }
+        kline_type = period_map.get(period, "daily")
+        
+        df = ak.stock_zh_a_hist(
+            symbol=symbol,
+            period=kline_type,
+            adjust="qfq"  # 前复权
+        )
+        
+        if df.empty:
+            return pd.DataFrame()
+        
+        # 统一列名
+        df = df.rename(columns={
+            "日期": "date",
+            "开盘": "open",
+            "收盘": "close",
+            "最高": "high",
+            "最低": "low",
+            "成交量": "volume",
+            "成交额": "amount",
+            "振幅": "amplitude",
+            "涨跌幅": "pct_change",
+            "涨跌额": "change",
+            "换手率": "turnover"
+        })
+        
+        df["date"] = pd.to_datetime(df["date"])
+        df = df.set_index("date")
+        
+        return df
+    
+    def _fetch_ths_kline(self, symbol: str, period: str = "daily", **kwargs) -> pd.DataFrame:
+        """同花顺 K 线数据（使用新浪接口）"""
+        # 新浪接口需要市场标识：沪市 .sh，深市 .sz
+        if symbol.startswith(('6', '9')):
+            symbol_with_market = f"sh{symbol}"
+        else:
+            symbol_with_market = f"sz{symbol}"
+        
+        df = ak.stock_zh_a_daily(
+            symbol=symbol_with_market,
+            adjust="qfq"
+        )
+        
+        if df.empty:
+            return pd.DataFrame()
+        
+        # 统一列名
+        df = df.rename(columns={
+            "date": "date",
+            "open": "open",
+            "close": "close",
+            "high": "high",
+            "low": "low",
+            "volume": "volume",
+        })
+        
+        df["date"] = pd.to_datetime(df["date"])
+        df = df.set_index("date")
+        
+        return df
+    
+    def _fetch_sina_kline(self, symbol: str, period: str = "daily", **kwargs) -> pd.DataFrame:
+        """新浪 K 线数据"""
+        # 新浪接口需要市场标识：沪市 .sh，深市 .sz
+        if symbol.startswith(('6', '9')):
+            symbol_with_market = f"sh{symbol}"
+        else:
+            symbol_with_market = f"sz{symbol}"
+        
+        df = ak.stock_zh_a_daily(
+            symbol=symbol_with_market,
+            adjust="qfq"
+        )
+        
+        if df.empty:
+            return pd.DataFrame()
+        
+        # 统一列名
+        df = df.rename(columns={
+            "date": "date",
+            "open": "open",
+            "close": "close",
+            "high": "high",
+            "low": "low",
+            "volume": "volume",
+        })
+        
+        df["date"] = pd.to_datetime(df["date"])
+        df = df.set_index("date")
+        
+        return df
+    
+    def get_kline(self, symbol: str, period: str = "daily", **kwargs) -> pd.DataFrame:
+        """
+        获取 K 线数据（带容错机制）
+        
+        按优先级尝试各个数据源，直到成功为止
+        """
+        # 按优先级排序
+        sorted_sources = sorted(self.sources, key=lambda s: s.priority)
+        
+        errors = []
+        for source in sorted_sources:
+            try:
+                print(f"📊 使用数据源 {source.name} 获取 {symbol} 的 {period} K 线数据...")
+                df = source.fetch(symbol, period, **kwargs)
+                if not df.empty:
+                    print(f"✅ 数据源 {source.name} 获取成功，共 {len(df)} 条数据")
+                    return df
+            except Exception as e:
+                errors.append(f"{source.name}: {str(e)}")
+                print(f"⚠️ 数据源 {source.name} 失败，尝试下一个...")
+                continue
+        
+        # 所有数据源都失败
+        error_msg = f"所有数据源都失败：{'; '.join(errors)}"
+        print(f"❌ {error_msg}")
+        return pd.DataFrame()
+    
+    def get_source_status(self) -> Dict[str, Any]:
+        """获取数据源状态"""
+        return {
+            source.name: {
+                "priority": source.priority,
+                "last_success": source.last_success_time.isoformat() if source.last_success_time else None,
+                "last_error": source.last_error_time.isoformat() if source.last_error_time else None,
+                "error_count": source.error_count
+            }
+            for source in self.sources
+        }
+
 
 class DataSourceManager:
-    """数据源管理器"""
+    """数据源管理器（用于实时行情）"""
     
-    def __init__(self, default_source: DataSourceType = "ths"):
+    def __init__(self, default_source: DataSourceType = "em"):
         self.current_source = default_source
         self.available_sources = ["ths", "em", "sina"]
     
@@ -70,40 +274,30 @@ class DataSourceManager:
             print(f"新浪财经获取失败：{e}")
             return pd.DataFrame()
 
+
 def get_realtime_data(symbol: str) -> 'pd.DataFrame':
     """获取实时行情数据"""
     try:
-        df = ak.stock_board_industry_name_ths()
+        df = ak.stock_zh_a_spot_em()
         if df.empty:
             return pd.DataFrame()
         
-        result = ak.stock_board_industry_info_ths(symbol=symbol)
+        result = df[df['代码'] == symbol]
         return result
     except Exception as e:
         print(f"获取实时行情失败：{e}")
         return pd.DataFrame()
 
-def get_hist_data(symbol: str, interval: str = "day") -> 'pd.DataFrame':
-    """获取历史 K 线数据"""
-    try:
-        df = ak.stock_board_industry_index_ths(
-            symbol=symbol,
-            start_date='20200101',
-            end_date='20501231'
-        )
-        return df
-    except Exception as e:
-        print(f"获取历史数据失败：{e}")
-        return pd.DataFrame()
 
 def get_basic_info(symbol: str) -> 'pd.DataFrame':
     """获取股票基本信息"""
     try:
-        df = ak.stock_board_industry_info_ths(symbol=symbol)
+        df = ak.stock_individual_info_em(symbol=symbol)
         return df
     except Exception as e:
         print(f"获取基本信息失败：{e}")
         return pd.DataFrame()
+
 
 def get_news_data(symbol: str = "", news_type: str = "market") -> 'pd.DataFrame':
     """获取新闻数据"""
@@ -114,6 +308,7 @@ def get_news_data(symbol: str = "", news_type: str = "market") -> 'pd.DataFrame'
         print(f"获取新闻失败：{e}")
         return pd.DataFrame()
 
+
 def get_financial_metrics(symbol: str, report_type: str = "report") -> 'pd.DataFrame':
     """获取财务指标"""
     try:
@@ -122,6 +317,7 @@ def get_financial_metrics(symbol: str, report_type: str = "report") -> 'pd.DataF
     except Exception as e:
         print(f"获取财务指标失败：{e}")
         return pd.DataFrame()
+
 
 from .cache import (
     global_cache,
@@ -148,6 +344,7 @@ class MarketData:
         """初始化市场数据服务"""
         self.enable_cache = enable_cache
         self.cache_manager = CacheManager(global_cache) if enable_cache else None
+        self.kline_source_manager = KlineSourceManager()
     
     def stock(self, code: str) -> 'Stock':
         """获取股票对象"""
@@ -158,20 +355,12 @@ class MarketData:
         def _fetch_price():
             df = get_realtime_data(symbol=code)
             if df.empty:
-                raise ValueError(f"未找到板块 {code} 的数据")
+                raise ValueError(f"未找到股票 {code} 的数据")
             
             if '最新价' in df.columns:
                 return float(df['最新价'].iloc[0])
             elif '收盘价' in df.columns:
                 return float(df['收盘价'].iloc[0])
-            elif '值' in df.columns and '项目' in df.columns:
-                latest_price_row = df[df['项目'] == '最新价']
-                if not latest_price_row.empty:
-                    return float(latest_price_row['值'].iloc[0])
-                
-                close_price_row = df[df['项目'] == '今开']
-                if not close_price_row.empty:
-                    return float(close_price_row['值'].iloc[0])
             
             raise ValueError(f"无法从数据中提取价格")
         
@@ -186,10 +375,15 @@ class MarketData:
             use_cache=use_cache
         )
     
-    def get_kline(self, code: str, period: str = "day", days: int = 100, use_cache: bool = True) -> 'pd.DataFrame':
-        """获取 K 线数据"""
+    def get_kline(self, code: str, period: str = "daily", days: int = 100, use_cache: bool = True) -> 'pd.DataFrame':
+        """获取 K 线数据（多数据源容错）"""
         def _fetch_kline():
-            df = get_hist_data(symbol=code, interval=period)
+            df = self.kline_source_manager.get_kline(
+                symbol=code,
+                period=period
+            )
+            if df.empty:
+                raise ValueError(f"无法获取股票 {code} 的 K 线数据")
             return df.tail(days)
         
         if not self.cache_manager or not use_cache:
@@ -199,8 +393,11 @@ class MarketData:
             'minute': 30,
             '30min': 30,
             'hour': 60,
+            'daily': 300,
             'day': 300,
+            'weekly': 600,
             'week': 600,
+            'monthly': 600,
             'month': 600,
         }
         ttl = ttl_map.get(period, 300)
@@ -218,7 +415,7 @@ class MarketData:
         def _fetch_info():
             df = get_basic_info(symbol=code)
             if df.empty:
-                raise ValueError(f"未找到板块 {code} 的基本信息")
+                raise ValueError(f"未找到股票 {code} 的基本信息")
             return StockInfo.from_dataframe(df)
         
         if not self.cache_manager or not use_cache:
@@ -237,7 +434,7 @@ class MarketData:
         def _fetch_quote():
             df = get_realtime_data(symbol=code)
             if df.empty:
-                raise ValueError(f"未找到板块 {code} 的行情数据")
+                raise ValueError(f"未找到股票 {code} 的行情数据")
             return Quote.from_dataframe(df)
         
         if not self.cache_manager or not use_cache:
@@ -266,6 +463,10 @@ class MarketData:
     def get_market_overview(self) -> dict:
         """获取市场概览"""
         return {}
+    
+    def get_kline_source_status(self) -> dict:
+        """获取 K 线数据源状态"""
+        return self.kline_source_manager.get_source_status()
 
 
 class Stock:
@@ -280,7 +481,7 @@ class Stock:
         """获取实时行情"""
         return self.market_data.get_stock_quote(self.code, use_cache=use_cache)
     
-    def kline(self, period: str = "day", days: int = 100, use_cache: bool = True) -> 'pd.DataFrame':
+    def kline(self, period: str = "daily", days: int = 100, use_cache: bool = True) -> 'pd.DataFrame':
         """获取 K 线数据"""
         return self.market_data.get_kline(self.code, period, days, use_cache=use_cache)
     
@@ -292,7 +493,7 @@ class Stock:
         """强制刷新行情（跳过缓存）"""
         return self.quote(use_cache=False)
     
-    def refresh_kline(self, period: str = "day") -> 'pd.DataFrame':
+    def refresh_kline(self, period: str = "daily") -> 'pd.DataFrame':
         """强制刷新 K 线（跳过缓存）"""
         return self.kline(period, use_cache=False)
     

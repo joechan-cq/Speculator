@@ -257,21 +257,29 @@ const renderChart = () => {
     item.high
   ])
 
-  const predictionData = predictionResult.value.prediction_data.map(item => [
-    item.open,
-    item.close,
-    item.low,
-    item.high
-  ])
+  // 预测数据需要对齐到历史数据之后的位置
+  // 在预测数据前面填充空数组，使其与 x 轴索引对齐
+  const predictionDataAligned = []
+  for (let i = 0; i < historicalData.length; i++) {
+    predictionDataAligned.push([])  // 空数组表示无数据
+  }
+  predictionResult.value.prediction_data.forEach(item => {
+    predictionDataAligned.push([
+      item.open,
+      item.close,
+      item.low,
+      item.high
+    ])
+  })
 
   // 打印调试信息
   console.log('历史数据:', historicalData)
-  console.log('预测数据:', predictionData)
+  console.log('预测数据（对齐后）:', predictionDataAligned)
   console.log('日期数据:', displayData.value.map(item => item.date))
   
   // 打印数据范围
   if (historicalData.length > 0) {
-    const allData = [...historicalData, ...predictionData]
+    const allData = [...historicalData, ...predictionDataAligned.filter(d => d !== null)]
     const prices = allData.flat()
     console.log('价格范围:', {
       min: Math.min(...prices),
@@ -351,14 +359,14 @@ const renderChart = () => {
     dataZoom: [
       {
         type: 'inside',
-        start: Math.max(0, 100 - (historicalData.length + predictionData.length) / 2),
+        start: Math.max(0, 100 - (historicalData.length + predictionResult.value.prediction_data.length) / 2),
         end: 100
       },
       {
         show: true,
         type: 'slider',
         top: '90%',
-        start: Math.max(0, 100 - (historicalData.length + predictionData.length) / 2),
+        start: Math.max(0, 100 - (historicalData.length + predictionResult.value.prediction_data.length) / 2),
         end: 100
       }
     ],
@@ -377,7 +385,7 @@ const renderChart = () => {
       {
         name: '预测 K 线',
         type: 'candlestick',
-        data: predictionData,
+        data: predictionDataAligned,
         itemStyle: {
           color: '#91cc75',
           color0: '#5470c6',
