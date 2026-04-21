@@ -126,6 +126,9 @@ async def get_task_stats():
     running_tasks = task_registry.get_running_tasks()
     pending_tasks = task_registry.get_pending_tasks()
     
+    # 计算启用数量
+    enabled_tasks = sum(1 for t in all_tasks if t.enabled)
+    
     # 计算成功率
     total_runs = sum(t.total_runs for t in all_tasks)
     success_runs = sum(t.success_runs for t in all_tasks)
@@ -135,6 +138,7 @@ async def get_task_stats():
         'total_tasks': len(all_tasks),
         'running_tasks': len(running_tasks),
         'pending_tasks': len(pending_tasks),
+        'enabled_tasks': enabled_tasks,
         'total_runs': total_runs,
         'success_runs': success_runs,
         'failed_runs': sum(t.failed_runs for t in all_tasks),

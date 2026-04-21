@@ -12,7 +12,7 @@ from src.services.api.routes.system import router as system_router
 from src.services.api.routes.collector_tasks import router as collector_tasks_router
 from src.services.api.routes.tasks import router as tasks_router
 from src.services.api.routes.data_viewer import router as data_viewer_router
-from src.services.api.websocket import websocket_endpoint, redis_pubsub_listener
+from src.services.api.routes.websocket import websocket_endpoint
 import asyncio
 
 # 创建 FastAPI 应用
@@ -39,7 +39,7 @@ app.include_router(tasks_router, prefix="/api")
 app.include_router(data_viewer_router, prefix="/api")
 
 # WebSocket 路由
-app.websocket("/ws/status")(websocket_endpoint)
+app.websocket("/ws")(websocket_endpoint)
 
 
 # 挂载静态文件目录（前端页面）
@@ -94,9 +94,6 @@ async def startup_event():
     
     # 启动定期心跳任务
     asyncio.create_task(heartbeat_task())
-    
-    # 启动 Redis 发布订阅监听器
-    asyncio.create_task(redis_pubsub_listener())
 
 
 async def heartbeat_task():

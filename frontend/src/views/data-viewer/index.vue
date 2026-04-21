@@ -358,11 +358,11 @@ const formatInterval = (seconds) => {
 // 获取新闻类型标签
 const getNewsTypeTag = (type) => {
   const tags = {
-    stock: '',
+    stock: 'info',
     sector: 'warning',
     market: 'success'
   }
-  return tags[type] || ''
+  return tags[type] || 'info'
 }
 
 // 获取新闻类型文本
