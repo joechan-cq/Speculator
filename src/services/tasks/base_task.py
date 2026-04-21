@@ -133,3 +133,8 @@ class BaseTask(ABC):
         self.status = TaskStatus.STOPPED
         self.start_time = None
         self.next_run_time = None
+    
+    def mark_pending(self):
+        """标记为待执行"""
+        self.status = TaskStatus.PENDING
+        self.start_time = None

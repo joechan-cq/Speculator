@@ -123,6 +123,15 @@ async def create_task(request: TaskCreateRequest):
     
     with TaskConfigService() as service:
         task = service.create_task(task_data)
+        
+        # 同步注册到任务注册表
+        try:
+            from src.services.tasks.news_task import create_news_task_from_config
+            registry_task = create_news_task_from_config(task.id)
+            print(f"✅ 已创建并注册新任务到注册表：news_{task.id}")
+        except Exception as e:
+            print(f"⚠️ 注册任务到注册表失败：{e}")
+        
         return {'success': True, 'task': task.to_dict()}
 
 
@@ -197,6 +206,29 @@ async def delete_task(task_id: int):
         if not success:
             raise HTTPException(status_code=404, detail="任务不存在")
         
+        # 同步从任务注册表中移除
+        try:
+            from src.services.tasks.registry import task_registry
+            registry_task_id = f"news_{task_id}"
+            task_registry.unregister(registry_task_id)
+            print(f"✅ 已从任务注册表中移除：{registry_task_id}")
+        except Exception as e:
+            print(f"⚠️ 从任务注册表移除失败：{e}")
+        
+        # 通过 WebSocket 推送任务删除事件
+        try:
+            from src.services.api.websocket_manager import ws_manager
+            await ws_manager.broadcast_event(
+                event_type='task_deleted',
+                data={
+                    'task_id': f'news_{task_id}',
+                    'action': 'deleted'
+                },
+                channel='tasks'
+            )
+        except Exception as e:
+            print(f"⚠️ WebSocket 推送失败：{e}")
+        
         return {'success': True, 'message': '任务已删除'}
 
 
@@ -222,6 +254,8 @@ async def enable_task(task_id: int):
                 # 重新计算下次执行时间
                 from datetime import datetime, timedelta
                 registry_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
+                # 将状态从 STOPPED 改为 PENDING，使其出现在任务队列中
+                registry_task.mark_pending()
                 print(f"✅ 已启用任务注册表中的任务：{registry_task_id}")
             else:
                 # 任务不存在，创建并注册（create_news_task_from_config 内部会自动注册）
@@ -317,6 +351,8 @@ async def toggle_enable_task(task_id: int):
                     # 启用时重新计算下次执行时间
                     from datetime import datetime, timedelta
                     registry_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
+                    # 将状态从 STOPPED 改为 PENDING，使其出现在任务队列中
+                    registry_task.mark_pending()
                 print(f"✅ 已同步任务注册表状态：news_{task_id} = {new_enabled}")
         except Exception as e:
             print(f"⚠️ 同步任务注册表失败：{e}")
