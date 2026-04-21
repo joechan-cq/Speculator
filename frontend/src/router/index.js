@@ -26,6 +26,12 @@ const routes = [
         meta: { title: '数据查看', icon: 'DataLine' }
       },
       {
+        path: '/stock-analysis',
+        name: 'StockAnalysis',
+        component: () => import('@/views/stock-analysis/index.vue'),
+        meta: { title: '股票分析', icon: 'TrendCharts' }
+      },
+      {
         path: '/logs',
         name: 'Logs',
         component: () => import('@/views/logs/index.vue'),

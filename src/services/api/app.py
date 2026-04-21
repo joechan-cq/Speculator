@@ -12,6 +12,7 @@ from src.services.api.routes.system import router as system_router
 from src.services.api.routes.collector_tasks import router as collector_tasks_router
 from src.services.api.routes.tasks import router as tasks_router
 from src.services.api.routes.data_viewer import router as data_viewer_router
+from src.services.api.routes.predictor import router as predictor_router
 from src.services.api.routes.websocket import websocket_endpoint
 import asyncio
 
@@ -37,6 +38,7 @@ app.include_router(system_router, prefix="/api")
 app.include_router(collector_tasks_router, prefix="/api")
 app.include_router(tasks_router, prefix="/api")
 app.include_router(data_viewer_router, prefix="/api")
+app.include_router(predictor_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws")(websocket_endpoint)

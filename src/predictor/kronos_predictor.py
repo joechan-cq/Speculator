@@ -30,41 +30,74 @@ logger = get_predictor_logger()
 class KlinePredictor:
     """K 线预测器"""
     
-    def __init__(self, model_name: str = "NeoQuasar/Kronos-mini", use_mock: bool = False):
+    def __init__(self, model_name: str = "NeoQuasar/Kronos-small", use_local: bool = False):
         """
         初始化预测器
         
         Args:
-            model_name: 模型名称（Hugging Face 路径）
-            use_mock: 是否使用模拟模式（不加载真实模型，用于测试）
+            model_name: 模型名称（Hugging Face 路径）或本地路径
+            use_local: 是否使用本地路径（当 model_name 为本地路径时自动设为 True）
         """
-        if not KRONOS_AVAILABLE and not use_mock:
+        if not KRONOS_AVAILABLE:
             raise ImportError(
                 "Kronos 模型未安装。请运行：pip install torch transformers huggingface_hub"
             )
         
-        logger.info(f"初始化 K 线预测器，模型：{model_name}，模拟模式：{use_mock}")
+        # 检测是否为本地路径
+        if Path(model_name).exists():
+            use_local = True
+            logger.info(f"检测到本地路径：{model_name}")
+        
+        logger.info(f"初始化 K 线预测器，模型：{model_name}, 本地模式：{use_local}")
         
         self.model_name = model_name
+        self.use_local = use_local
         self.tokenizer = None
         self.model = None
         self.predictor = None
-        self.max_context = 2048  # Kronos-mini 的最大上下文长度
-        self.use_mock = use_mock
+        self.max_context = None  # 将在 _load_model 中根据模型设置
         
-        if not use_mock:
-            self._load_model()
-        else:
-            logger.warning("使用模拟模式，不进行真实预测")
+        self._load_model()
     
     def _load_model(self):
         """加载模型和分词器"""
         try:
             logger.info("正在加载分词器...")
-            # Kronos-mini 使用 2k tokenizer
-            tokenizer_name = "NeoQuasar/Kronos-Tokenizer-2k"
-            self.tokenizer = KronosTokenizer.from_pretrained(tokenizer_name)
-            logger.info(f"分词器加载成功：{tokenizer_name}")
+            # 根据模型选择对应的 tokenizer
+            if "mini" in self.model_name.lower():
+                tokenizer_name = "NeoQuasar/Kronos-Tokenizer-2k"
+                self.max_context = 2048
+            else:
+                # Kronos-small/base 使用 base tokenizer
+                tokenizer_name = "NeoQuasar/Kronos-Tokenizer-base"
+                self.max_context = 512
+            
+            # 使用本地路径或 HF Hub 加载
+            if self.use_local:
+                # 从本地路径加载 tokenizer
+                tokenizer_path = Path(self.model_name).parent / "models--NeoQuasar--Kronos-Tokenizer-base"
+                if not tokenizer_path.exists():
+                    # 尝试从缓存中查找
+                    import subprocess
+                    result = subprocess.run(
+                        ["find", str(Path.home() / ".cache/huggingface"), "-name", "*Kronos-Tokenizer-base*", "-type", "d"],
+                        capture_output=True, text=True
+                    )
+                    if result.stdout.strip():
+                        tokenizer_path = Path(result.stdout.strip().split('\n')[0])
+                    else:
+                        raise FileNotFoundError("无法找到 Kronos-Tokenizer-base")
+                
+                # 查找 snapshot 目录
+                snapshot_path = tokenizer_path / "snapshots"
+                if snapshot_path.exists():
+                    tokenizer_path = list(snapshot_path.iterdir())[0]
+                
+                self.tokenizer = KronosTokenizer.from_pretrained(str(tokenizer_path))
+                logger.info(f"分词器加载成功（本地）：{tokenizer_path}")
+            else:
+                self.tokenizer = KronosTokenizer.from_pretrained(tokenizer_name)
+                logger.info(f"分词器加载成功：{tokenizer_name}")
             
             logger.info(f"正在加载模型：{self.model_name}...")
             self.model = Kronos.from_pretrained(self.model_name)

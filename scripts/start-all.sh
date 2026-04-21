@@ -4,6 +4,43 @@ echo "🚀 Speculator 系统一键启动脚本"
 echo "=============================="
 echo ""
 
+# 清理函数 - 停止所有服务
+cleanup() {
+    echo ""
+    echo "=============================="
+    echo "🛑 正在停止所有服务..."
+    echo "=============================="
+    
+    # 停止前端服务
+    if [[ -n $FRONTEND_PID ]]; then
+        echo "⏹️  停止前端服务 (PID: $FRONTEND_PID)..."
+        kill $FRONTEND_PID 2>/dev/null
+        wait $FRONTEND_PID 2>/dev/null
+    fi
+    
+    # 停止 API 服务
+    if [[ -n $API_PID ]]; then
+        echo "⏹️  停止 API 服务 (PID: $API_PID)..."
+        kill $API_PID 2>/dev/null
+        wait $API_PID 2>/dev/null
+    fi
+    
+    # 停止 Celery Worker
+    if [[ -n $WORKER_PID ]]; then
+        echo "⏹️  停止 Celery Worker (PID: $WORKER_PID)..."
+        kill $WORKER_PID 2>/dev/null
+        wait $WORKER_PID 2>/dev/null
+    fi
+    
+    echo ""
+    echo "✅ 所有服务已停止"
+    echo "👋 再见！"
+    exit 0
+}
+
+# 捕获 Ctrl+C 信号
+trap cleanup INT TERM
+
 # 检查 Redis 是否运行
 echo "📊 检查 Redis 服务..."
 if ! redis-cli ping > /dev/null 2>&1; then
@@ -17,9 +54,11 @@ echo ""
 
 # 启动 Celery Worker
 echo "👷 启动 Celery Worker..."
-celery -A src.services.celery_config worker --loglevel=info &
+# 开发环境：使用 4 个并发进程（节省资源）
+# 生产环境可改为：--concurrency=$(sysctl -n hw.ncpu) 或直接省略使用默认值
+celery -A src.services.celery_config worker --loglevel=info --concurrency=4 &
 WORKER_PID=$!
-echo "✅ Worker 已启动 (PID: $WORKER_PID)"
+echo "✅ Worker 已启动 (PID: $WORKER_PID, 并发数：4)"
 echo ""
 
 # 等待 2 秒
@@ -55,14 +94,10 @@ echo "  - 🎨 前端页面：http://localhost:3088"
 echo "  - 📊 Flower 监控：http://localhost:5556 (需单独安装 flower)"
 echo ""
 echo "停止服务:"
-if [[ -n $FRONTEND_PID ]]; then
-    echo "  kill $WORKER_PID $API_PID $FRONTEND_PID"
-else
-    echo "  kill $WORKER_PID $API_PID"
-fi
+echo "  按 Ctrl+C 一键停止所有服务"
+echo "  或手动执行：kill $WORKER_PID $API_PID $FRONTEND_PID"
 echo ""
-echo "按 Ctrl+C 停止所有服务"
 echo "=============================="
 
-# 等待用户中断
+# 等待用户中断（会被 trap 捕获）
 wait
