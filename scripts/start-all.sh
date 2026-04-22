@@ -56,7 +56,7 @@ echo ""
 echo "👷 启动 Celery Worker..."
 # 开发环境：使用 4 个并发进程（节省资源）
 # 生产环境可改为：--concurrency=$(sysctl -n hw.ncpu) 或直接省略使用默认值
-celery -A src.services.celery_config worker --loglevel=info --concurrency=4 &
+celery -A services.celery_config worker --loglevel=info --concurrency=4 &
 WORKER_PID=$!
 echo "✅ Worker 已启动 (PID: $WORKER_PID, 并发数：4)"
 echo ""
@@ -66,7 +66,7 @@ sleep 2
 
 # 启动 FastAPI
 echo "🌐 启动 FastAPI 服务..."
-python -m uvicorn src.services.api.app:app --reload --host 0.0.0.0 --port 8188 &
+python -m uvicorn services.api.app:app --reload --host 0.0.0.0 --port 8188 &
 API_PID=$!
 echo "✅ API 服务已启动 (PID: $API_PID)"
 echo ""

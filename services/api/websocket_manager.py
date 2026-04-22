@@ -6,6 +6,7 @@ from fastapi import WebSocket
 from typing import Dict, List, Set
 import json
 from datetime import datetime
+from src.monitor.logger import services_logger
 
 
 class ConnectionManager:
@@ -31,7 +32,7 @@ class ConnectionManager:
         await websocket.accept()
         self.active_connections[connection_id] = websocket
         self.subscriptions[connection_id] = set()
-        print(f"✅ WebSocket 连接已建立：{connection_id}")
+        services_logger.info(f"WebSocket 连接已建立：{connection_id}")
     
     def disconnect(self, connection_id: str):
         """
@@ -44,7 +45,7 @@ class ConnectionManager:
             del self.active_connections[connection_id]
         if connection_id in self.subscriptions:
             del self.subscriptions[connection_id]
-        print(f"❌ WebSocket 连接已断开：{connection_id}")
+        services_logger.info(f"WebSocket 连接已断开：{connection_id}")
     
     def subscribe(self, connection_id: str, channel: str):
         """
@@ -56,7 +57,7 @@ class ConnectionManager:
         """
         if connection_id in self.subscriptions:
             self.subscriptions[connection_id].add(channel)
-            print(f"📡 {connection_id} 订阅频道：{channel}")
+            services_logger.info(f"{connection_id} 订阅频道：{channel}")
     
     def unsubscribe(self, connection_id: str, channel: str):
         """
@@ -82,7 +83,7 @@ class ConnectionManager:
             try:
                 await websocket.send_json(message)
             except Exception as e:
-                print(f"发送消息失败：{e}")
+                services_logger.error(f"发送消息失败：{e}")
                 self.disconnect(connection_id)
     
     async def broadcast(self, message: dict, channel: str = None):

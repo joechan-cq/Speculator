@@ -212,7 +212,7 @@ def run_task_by_config(task_config):
     Args:
         task_config: 任务配置对象
     """
-    from src.services.celery_config import celery_app
+    from services.celery_config import celery_app
     
     task_type = task_config.task_type
     task_id = task_config.id

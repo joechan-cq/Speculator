@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from src.collector.task_config_service import TaskConfigService
 from src.collector.task_scheduler import run_task_by_config, get_task_status
+from src.monitor.logger import services_logger
 from config import get_config
 
 config = get_config()
@@ -126,11 +127,11 @@ async def create_task(request: TaskCreateRequest):
         
         # 同步注册到任务注册表
         try:
-            from src.services.tasks.news_task import create_news_task_from_config
+            from services.tasks.news_task import create_news_task_from_config
             registry_task = create_news_task_from_config(task.id)
-            print(f"✅ 已创建并注册新任务到注册表：news_{task.id}")
+            services_logger.info(f"已创建并注册新任务到注册表：news_{task.id}")
         except Exception as e:
-            print(f"⚠️ 注册任务到注册表失败：{e}")
+            services_logger.warning(f"注册任务到注册表失败：{e}")
         
         return {'success': True, 'task': task.to_dict()}
 
@@ -157,8 +158,8 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
         # 如果任务已启用且服务正在运行，更新任务注册表中的任务实例
         if task.enabled:
             try:
-                from src.services.tasks.registry import task_registry
-                from src.services.tasks.news_task import create_news_task_from_config
+                from services.tasks.registry import task_registry
+                from services.tasks.news_task import create_news_task_from_config
                 
                 # 检查任务是否已在注册表中
                 existing_task = task_registry.get_task(f"news_{task_id}")
@@ -170,10 +171,10 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
                     # 重新计算下次执行时间
                     from datetime import datetime, timedelta
                     existing_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
-                    print(f"✅ 已更新任务注册表中的任务：news_{task_id}")
+                    services_logger.info(f"已更新任务注册表中的任务：news_{task_id}")
                     
                     # 通过 WebSocket 推送任务配置更新
-                    from src.services.api.websocket_manager import ws_manager
+                    from services.api.websocket_manager import ws_manager
                     await ws_manager.broadcast_event(
                         event_type='task_updated',
                         data={
@@ -185,7 +186,7 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
                         channel='tasks'
                     )
             except Exception as e:
-                print(f"⚠️ 更新任务注册表失败：{e}")
+                services_logger.warning(f"更新任务注册表失败：{e}")
         
         return {'success': True, 'task': task.to_dict()}
 
@@ -208,16 +209,16 @@ async def delete_task(task_id: int):
         
         # 同步从任务注册表中移除
         try:
-            from src.services.tasks.registry import task_registry
+            from services.tasks.registry import task_registry
             registry_task_id = f"news_{task_id}"
             task_registry.unregister(registry_task_id)
-            print(f"✅ 已从任务注册表中移除：{registry_task_id}")
+            services_logger.info(f"已从任务注册表中移除：{registry_task_id}")
         except Exception as e:
-            print(f"⚠️ 从任务注册表移除失败：{e}")
+            services_logger.warning(f"从任务注册表移除失败：{e}")
         
         # 通过 WebSocket 推送任务删除事件
         try:
-            from src.services.api.websocket_manager import ws_manager
+            from services.api.websocket_manager import ws_manager
             await ws_manager.broadcast_event(
                 event_type='task_deleted',
                 data={
@@ -227,7 +228,7 @@ async def delete_task(task_id: int):
                 channel='tasks'
             )
         except Exception as e:
-            print(f"⚠️ WebSocket 推送失败：{e}")
+            services_logger.warning(f"WebSocket 推送失败：{e}")
         
         return {'success': True, 'message': '任务已删除'}
 
@@ -242,8 +243,8 @@ async def enable_task(task_id: int):
         
         # 同步更新任务注册表中的任务实例
         try:
-            from src.services.tasks.registry import task_registry
-            from src.services.tasks.news_task import create_news_task_from_config
+            from services.tasks.registry import task_registry
+            from services.tasks.news_task import create_news_task_from_config
             
             registry_task_id = f"news_{task_id}"
             registry_task = task_registry.get_task(registry_task_id)
@@ -256,19 +257,19 @@ async def enable_task(task_id: int):
                 registry_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
                 # 将状态从 STOPPED 改为 PENDING，使其出现在任务队列中
                 registry_task.mark_pending()
-                print(f"✅ 已启用任务注册表中的任务：{registry_task_id}")
+                services_logger.info(f"已启用任务注册表中的任务：{registry_task_id}")
             else:
                 # 任务不存在，创建并注册（create_news_task_from_config 内部会自动注册）
                 registry_task = create_news_task_from_config(task_id)
-                print(f"✅ 已创建并注册新任务：{registry_task_id}")
+                services_logger.info(f"已创建并注册新任务：{registry_task_id}")
         except Exception as e:
-            print(f"⚠️ 同步任务注册表失败：{e}")
+            services_logger.warning(f"同步任务注册表失败：{e}")
             import traceback
             traceback.print_exc()
         
         # 通过 WebSocket 推送任务状态变化
         try:
-            from src.services.api.websocket_manager import ws_manager
+            from services.api.websocket_manager import ws_manager
             await ws_manager.broadcast_event(
                 event_type='task_status_changed',
                 data={
@@ -280,7 +281,7 @@ async def enable_task(task_id: int):
                 channel='tasks'
             )
         except Exception as e:
-            print(f"⚠️ WebSocket 推送失败：{e}")
+            services_logger.warning(f"WebSocket 推送失败：{e}")
         
         return {'success': True, 'task': task.to_dict()}
 
@@ -295,20 +296,20 @@ async def disable_task(task_id: int):
         
         # 同步更新任务注册表中的任务实例
         try:
-            from src.services.tasks.registry import task_registry
+            from services.tasks.registry import task_registry
             registry_task = task_registry.get_task(f"news_{task_id}")
             if registry_task:
                 registry_task.enabled = False
                 # 禁用时清除下次执行时间
                 registry_task.next_run_time = None
                 registry_task.mark_stopped()
-                print(f"✅ 已禁用任务注册表中的任务：news_{task_id}")
+                services_logger.info(f"已禁用任务注册表中的任务：news_{task_id}")
         except Exception as e:
-            print(f"⚠️ 同步任务注册表失败：{e}")
+            services_logger.warning(f"同步任务注册表失败：{e}")
         
         # 通过 WebSocket 推送任务状态变化
         try:
-            from src.services.api.websocket_manager import ws_manager
+            from services.api.websocket_manager import ws_manager
             await ws_manager.broadcast_event(
                 event_type='task_status_changed',
                 data={
@@ -320,7 +321,7 @@ async def disable_task(task_id: int):
                 channel='tasks'
             )
         except Exception as e:
-            print(f"⚠️ WebSocket 推送失败：{e}")
+            services_logger.warning(f"WebSocket 推送失败：{e}")
         
         return {'success': True, 'task': task.to_dict()}
 
@@ -339,7 +340,7 @@ async def toggle_enable_task(task_id: int):
         
         # 同步更新任务注册表中的任务实例
         try:
-            from src.services.tasks.registry import task_registry
+            from services.tasks.registry import task_registry
             registry_task = task_registry.get_task(f"news_{task_id}")
             if registry_task:
                 registry_task.enabled = new_enabled
@@ -353,13 +354,13 @@ async def toggle_enable_task(task_id: int):
                     registry_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
                     # 将状态从 STOPPED 改为 PENDING，使其出现在任务队列中
                     registry_task.mark_pending()
-                print(f"✅ 已同步任务注册表状态：news_{task_id} = {new_enabled}")
+                services_logger.info(f"已同步任务注册表状态：news_{task_id} = {new_enabled}")
         except Exception as e:
-            print(f"⚠️ 同步任务注册表失败：{e}")
+            services_logger.warning(f"同步任务注册表失败：{e}")
         
         # 通过 WebSocket 推送任务状态变化
         try:
-            from src.services.api.websocket_manager import ws_manager
+            from services.api.websocket_manager import ws_manager
             await ws_manager.broadcast_event(
                 event_type='task_status_changed',
                 data={
@@ -371,7 +372,7 @@ async def toggle_enable_task(task_id: int):
                 channel='tasks'
             )
         except Exception as e:
-            print(f"⚠️ WebSocket 推送失败：{e}")
+            services_logger.warning(f"WebSocket 推送失败：{e}")
         
         return {'success': True, 'task': task.to_dict()}
 

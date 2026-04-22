@@ -48,7 +48,7 @@ def test_predict():
         
     except requests.exceptions.ConnectionError:
         print("\n❌ 连接失败：无法连接到 API 服务器")
-        print("请确保后端服务正在运行：python -m src.services.api.app")
+        print("请确保后端服务正在运行：python -m services.api.app")
         return False
     except requests.exceptions.HTTPError as e:
         print(f"\n❌ HTTP 错误：{e}")

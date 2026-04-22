@@ -8,10 +8,11 @@ from pathlib import Path
 import sys
 
 # 添加项目根目录到路径
-sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 # 从配置加载
 from config import get_config
+from src.monitor.logger import services_logger
 
 config = get_config()
 
@@ -20,7 +21,7 @@ celery_app = Celery(
     'speculator',
     broker=f'redis://localhost:{config.ports.redis}/0',  # 使用 Redis 作为消息代理
     backend=f'redis://localhost:{config.ports.redis}/1',  # 使用 Redis 存储任务结果
-    include=['src.services.tasks.collector_tasks']
+    include=['services.tasks.collector_tasks']
 )
 
 # Celery 配置优化
@@ -43,8 +44,8 @@ celery_app.conf.update(
     
     # 任务路由
     task_routes={
-        'src.services.tasks.collector_tasks.*': {'queue': 'collector'},
-        'src.services.tasks.predictor_tasks.*': {'queue': 'predictor'},
+        'services.tasks.collector_tasks.*': {'queue': 'collector'},
+        'services.tasks.predictor_tasks.*': {'queue': 'predictor'},
     },
     
     # Worker 配置
@@ -55,14 +56,14 @@ celery_app.conf.update(
     beat_schedule={
         # 示例：每小时执行一次新闻采集（默认不启用，通过 API 动态控制）
         # 'collect-news-hourly': {
-        #     'task': 'src.services.tasks.collector_tasks.collect_all_stocks',
+        #     'task': 'services.tasks.collector_tasks.collect_all_stocks',
         #     'schedule': 3600.0,  # 每 3600 秒
         # },
     },
 )
 
 # 自动发现任务
-celery_app.autodiscover_tasks(['src.services.tasks'])
+celery_app.autodiscover_tasks(['services.tasks'])
 
 
 # Celery Worker 启动时注册心跳
@@ -77,7 +78,7 @@ def worker_ready_handler(**kwargs):
     redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
     heartbeat_key = "system:heartbeat:celery"
     redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
-    print("✅ Celery Worker 心跳已注册")
+    services_logger.info("Celery Worker 心跳已注册")
     
     # 启动后台线程定期更新心跳
     def update_heartbeat():
@@ -87,7 +88,7 @@ def worker_ready_handler(**kwargs):
             try:
                 redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
             except Exception as e:
-                print(f"❌ Celery 心跳更新失败：{e}")
+                services_logger.error(f"Celery 心跳更新失败：{e}")
     
     heartbeat_thread = threading.Thread(target=update_heartbeat, daemon=True)
     heartbeat_thread.start()

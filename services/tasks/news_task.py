@@ -3,10 +3,10 @@
 """
 from datetime import datetime
 from typing import Dict, Any, Optional
-from src.services.tasks.base_task import BaseTask, TaskStatus
+from services.tasks.base_task import BaseTask, TaskStatus
 from src.collector.collector import NewsCollector
 from src.collector.task_config_service import TaskConfigService
-from src.services.tasks.registry import task_registry
+from services.tasks.registry import task_registry
 
 
 class NewsCollectionTask(BaseTask):

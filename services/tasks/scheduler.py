@@ -5,12 +5,10 @@
 import asyncio
 from datetime import datetime, timedelta
 from typing import Dict, List
-import logging
 
-from src.services.tasks.registry import task_registry
-from src.services.tasks.base_task import TaskStatus
-
-logger = logging.getLogger(__name__)
+from services.tasks.registry import task_registry
+from services.tasks.base_task import TaskStatus
+from src.monitor.logger import services_logger
 
 
 class SimpleTaskScheduler:
@@ -31,8 +29,7 @@ class SimpleTaskScheduler:
         """启动调度器"""
         self.running = True
         self._task = asyncio.create_task(self._run())
-        print(f"✅ 任务调度器已启动（检查间隔：{self.check_interval}秒）")
-        logger.info(f"✅ 任务调度器已启动（检查间隔：{self.check_interval}秒）")
+        services_logger.info(f"任务调度器已启动（检查间隔：{self.check_interval}秒）")
     
     async def stop(self):
         """停止调度器"""
@@ -43,7 +40,7 @@ class SimpleTaskScheduler:
                 await self._task
             except asyncio.CancelledError:
                 pass
-        logger.info("🛑 任务调度器已停止")
+        services_logger.info("任务调度器已停止")
     
     async def _run(self):
         """调度器主循环"""
@@ -54,7 +51,7 @@ class SimpleTaskScheduler:
             except asyncio.CancelledError:
                 break
             except Exception as e:
-                logger.error(f"❌ 调度器执行出错：{e}")
+                services_logger.error(f"调度器执行出错：{e}")
                 await asyncio.sleep(self.check_interval)
     
     async def _check_and_execute_tasks(self):
@@ -74,7 +71,7 @@ class SimpleTaskScheduler:
             
             # 检查是否到执行时间
             if task.next_run_time and task.next_run_time <= now:
-                logger.info(f"🚀 任务 {task.name} 到期，开始执行")
+                services_logger.info(f"任务 {task.name} 到期，开始执行")
                 # 异步执行任务
                 asyncio.create_task(self._execute_task(task))
     
@@ -82,9 +79,9 @@ class SimpleTaskScheduler:
         """执行单个任务"""
         try:
             await task.execute()
-            logger.info(f"✅ 任务 {task.name} 执行完成")
+            services_logger.info(f"任务 {task.name} 执行完成")
         except Exception as e:
-            logger.error(f"❌ 任务 {task.name} 执行失败：{e}")
+            services_logger.error(f"任务 {task.name} 执行失败：{e}")
 
 
 # 全局调度器实例

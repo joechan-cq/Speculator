@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException, Query
 from typing import List, Dict, Any, Optional
 
 # 调用 services 层
-from src.services.services.data_viewer_service import DataViewerService
+from services.services.data_viewer_service import DataViewerService
 
 router = APIRouter(prefix="/data", tags=["数据查看"])
 

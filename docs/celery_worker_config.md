@@ -30,7 +30,7 @@
 
 ### 开发环境
 ```bash
-celery -A src.services.celery_config worker --loglevel=info --concurrency=4
+celery -A services.celery_config worker --loglevel=info --concurrency=4
 ```
 - 节省内存和 CPU
 - 足够的并发性能
@@ -38,9 +38,9 @@ celery -A src.services.celery_config worker --loglevel=info --concurrency=4
 
 ### 生产环境
 ```bash
-celery -A src.services.celery_config worker --loglevel=info
+celery -A services.celery_config worker --loglevel=info
 # 或
-celery -A src.services.celery_config worker --loglevel=info --concurrency=$(sysctl -n hw.ncpu)
+celery -A services.celery_config worker --loglevel=info --concurrency=$(sysctl -n hw.ncpu)
 ```
 - 最大化性能
 - 使用全部 CPU 核心
@@ -48,7 +48,7 @@ celery -A src.services.celery_config worker --loglevel=info --concurrency=$(sysc
 
 ### 测试/调试环境
 ```bash
-celery -A src.services.celery_config worker --loglevel=info --concurrency=1 --pool=solo
+celery -A services.celery_config worker --loglevel=info --concurrency=1 --pool=solo
 ```
 - 单进程模式
 - 便于调试
@@ -60,7 +60,7 @@ celery -A src.services.celery_config worker --loglevel=info --concurrency=1 --po
 
 您的项目当前配置（`scripts/start-all.sh`）：
 ```bash
-celery -A src.services.celery_config worker --loglevel=info --concurrency=4
+celery -A services.celery_config worker --loglevel=info --concurrency=4
 ```
 
 **进程数量**：约 6-7 个
@@ -76,10 +76,10 @@ celery -A src.services.celery_config worker --loglevel=info --concurrency=4
 
 ```bash
 # 增加并发（更高性能，更多资源占用）
-celery -A src.services.celery_config worker --loglevel=info --concurrency=8
+celery -A services.celery_config worker --loglevel=info --concurrency=8
 
 # 减少并发（更省资源）
-celery -A src.services.celery_config worker --loglevel=info --concurrency=2
+celery -A services.celery_config worker --loglevel=info --concurrency=2
 ```
 
 ---
@@ -93,17 +93,17 @@ ps aux | grep celery
 
 ### 查看活跃任务
 ```bash
-celery -A src.services.celery_config inspect active
+celery -A services.celery_config inspect active
 ```
 
 ### 查看注册任务
 ```bash
-celery -A src.services.celery_config inspect registered
+celery -A services.celery_config inspect registered
 ```
 
 ### 查看 Worker 状态
 ```bash
-celery -A src.services.celery_config inspect stats
+celery -A services.celery_config inspect stats
 ```
 
 ---

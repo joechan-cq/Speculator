@@ -7,7 +7,8 @@ from typing import Dict, Any, List, Optional
 from pydantic import BaseModel, Field
 
 # 调用 services 层
-from src.services.services.predictor_service import PredictorService
+from services.services.predictor_service import PredictorService
+from src.monitor.logger import services_logger
 
 router = APIRouter(prefix="/predictor", tags=["股票预测"])
 
@@ -76,7 +77,7 @@ async def predict_stock(request: PredictionRequest):
     except ValueError as e:
         raise HTTPException(status_code=500, detail=str(e))
     except Exception as e:
-        print(f"❌ 预测失败：{e}", exc_info=True)
+        services_logger.error(f"预测失败：{e}")
         raise HTTPException(status_code=500, detail=f"预测失败：{str(e)}")
 
 
