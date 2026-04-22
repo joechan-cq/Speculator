@@ -100,7 +100,7 @@ Speculator/
 │   ├── init_database.py        # 数据库初始化脚本
 │   └── init_tasks.py           # 任务初始化脚本
 └── data/
-    └── news.db                 # SQLite 数据库文件
+    └── speculator.db                 # SQLite 数据库文件
 ```
 
 ## 核心模块说明
@@ -242,7 +242,7 @@ python scripts/init_tasks.py
 
 1. **数据库文件位置**
    - 由配置文件中的 `config.database.path` 指定
-   - 默认为 `data/news.db`
+   - 默认为 `data/speculator.db`
 
 2. **任务配置持久化**
    - 所有任务配置都存储在数据库中

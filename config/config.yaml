@@ -1,5 +1,5 @@
 database:
-  path: data/news.db
+  path: data/speculator.db
 logger:
   root_dir: logs
   level: info

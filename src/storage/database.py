@@ -13,7 +13,7 @@ logger = get_storage_logger()
 class Database:
     """数据库连接管理类"""
     
-    def __init__(self, db_path: str = "data/news.db"):
+    def __init__(self, db_path: str = "data/speculator.db"):
         """
         初始化数据库
         
