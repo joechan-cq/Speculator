@@ -4,6 +4,7 @@
 """
 from typing import List, Dict, Any, Optional
 from src.storage.database import Database
+from src.storage.news_schema import init_database
 from src.collector.task_config_service import TaskConfigService
 from config import get_config
 
@@ -13,6 +14,17 @@ class DataViewerService:
     
     def __init__(self):
         self.config = get_config()
+        # 初始化数据库表结构
+        self._init_database()
+    
+    def _init_database(self):
+        """初始化数据库表结构"""
+        db = Database(self.config.database.path)
+        db.connect()
+        try:
+            init_database(db)
+        finally:
+            db.close()
     
     def get_tables(self) -> Dict[str, Any]:
         """获取所有可查看的表"""
