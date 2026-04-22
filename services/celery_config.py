@@ -23,8 +23,6 @@ celery_app = Celery(
     backend=f'redis://localhost:{config.ports.redis}/1',  # 使用 Redis 存储任务结果
     include=[
         'src.collector.task_scheduler',  # 采集任务定义
-        'services.tasks.collector_tasks',  # 兼容旧任务
-        'services.tasks.sentiment_tasks',  # 情绪分析任务
     ]
 )
 
@@ -49,7 +47,6 @@ celery_app.conf.update(
     # 任务路由
     task_routes={
         'src.collector.task_scheduler.*': {'queue': 'collector'},
-        'services.tasks.predictor_tasks.*': {'queue': 'predictor'},
     },
     
     # Worker 配置
@@ -60,14 +57,14 @@ celery_app.conf.update(
     beat_schedule={
         # 示例：每小时执行一次新闻采集（默认不启用，通过 API 动态控制）
         # 'collect-news-hourly': {
-        #     'task': 'services.tasks.collector_tasks.collect_all_stocks',
+        #     'task': 'src.collector.task_scheduler.collect_all_stocks',
         #     'schedule': 3600.0,  # 每 3600 秒
         # },
     },
 )
 
-# 自动发现任务
-celery_app.autodiscover_tasks(['services.tasks'])
+# 不再自动发现 services.tasks 中的任务
+# celery_app.autodiscover_tasks(['services.tasks'])
 
 
 # Celery Worker 启动时注册心跳

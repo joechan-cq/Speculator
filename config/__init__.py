@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 @dataclass
 class DatabaseConfig:
     """数据库配置"""
-    path: str = "data/news.db"
+    path: str = "data/speculator.db"
 
 
 @dataclass
@@ -171,7 +171,7 @@ class Config:
     def _load_database_config(self) -> DatabaseConfig:
         """加载数据库配置"""
         return DatabaseConfig(
-            path=self._get_nested(['database', 'path'], "data/news.db")
+            path=self._get_nested(['database', 'path'], "data/speculator.db")
         )
     
     def _load_logger_config(self) -> LoggerConfig:

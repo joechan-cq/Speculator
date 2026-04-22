@@ -20,7 +20,7 @@ SUPPORTED_NEWS_SOURCES = ['eastmoney', 'sina', 'ths']
 class NewsCollector:
     """新闻采集器"""
     
-    def __init__(self, db_path: str = "data/news.db"):
+    def __init__(self, db_path: str = "data/speculator.db"):
         """
         初始化采集器
         
