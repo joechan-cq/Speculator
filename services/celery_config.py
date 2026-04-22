@@ -21,7 +21,10 @@ celery_app = Celery(
     'speculator',
     broker=f'redis://localhost:{config.ports.redis}/0',  # 使用 Redis 作为消息代理
     backend=f'redis://localhost:{config.ports.redis}/1',  # 使用 Redis 存储任务结果
-    include=['services.tasks.collector_tasks']
+    include=[
+        'src.collector.task_scheduler',  # 采集任务定义
+        'services.tasks.collector_tasks',  # 兼容旧任务
+    ]
 )
 
 # Celery 配置优化
@@ -44,7 +47,7 @@ celery_app.conf.update(
     
     # 任务路由
     task_routes={
-        'services.tasks.collector_tasks.*': {'queue': 'collector'},
+        'src.collector.task_scheduler.*': {'queue': 'collector'},
         'services.tasks.predictor_tasks.*': {'queue': 'predictor'},
     },
     

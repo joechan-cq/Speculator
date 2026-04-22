@@ -68,7 +68,7 @@ class NewsItem:
     
     @classmethod
     def from_akshare(cls, row: Dict[str, Any], news_type: str, 
-                     target_code: str, target_name: str) -> 'NewsItem':
+                     target_code: str, target_name: str, source: str = 'eastmoney') -> 'NewsItem':
         """
         从 AKShare 数据创建 NewsItem
         
@@ -77,17 +77,16 @@ class NewsItem:
             news_type: 新闻类型
             target_code: 目标代码
             target_name: 目标名称
+            source: 数据源
             
         Returns:
             NewsItem: 新闻项
         """
-        # 提取关键词
         keywords = []
         keyword_str = row.get('keyword', '')
         if keyword_str:
             keywords = [k.strip() for k in keyword_str.split(';') if k.strip()]
         
-        # 处理发布时间
         publish_time = row.get('date')
         if isinstance(publish_time, str):
             try:
@@ -100,7 +99,7 @@ class NewsItem:
         return cls(
             title=row.get('title', ''),
             content=row.get('content', ''),
-            source=row.get('source', ''),
+            source=row.get('source', source),
             url=row.get('url', ''),
             publish_time=publish_time,
             news_type=news_type,

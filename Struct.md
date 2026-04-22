@@ -13,9 +13,9 @@ Speculator/
 │   ├── executor/            # 执行层（交易 Agent）
 │   │   └── mobile_control/  # Android 设备控制 ✅ 已实现
 │   ├── monitor/             # 监控层（系统监控） ✅ 已实现
-│   ├── services/            # 服务层（任务调度 + API） ✅ 已实现
 │   └── storage/             # 数据存储模块 ✅ 已实现
 ├── frontend/                # 前端管理页面 ✅ 已实现
+├── services/                # 服务层（任务调度 + API） ✅ 实现中
 ├── config/                  # 配置文件目录 ✅ 已实现
 ├── scripts/                 # 脚本工具目录
 └── Kronos/                  # Kronos 模型代码

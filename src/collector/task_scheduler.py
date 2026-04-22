@@ -157,12 +157,18 @@ def execute_market_task(self, task_id: int):
     try:
         logger.info(f"开始执行市场采集任务：{task_id}")
         
+        # 获取任务配置
+        from src.collector.task_config_service import TaskConfigService
+        with TaskConfigService() as service:
+            task_config = service.get_task(task_id)
+            data_sources = task_config.data_sources if task_config and task_config.data_sources else ['caixin']
+        
         # 更新任务状态
         update_task_status(task_id, 'running')
         
         # 执行采集
         collector = NewsCollector(db_path=config.database.path)
-        result = collector.collect_market_news()
+        result = collector.collect_market_news(sources=data_sources)
         
         # 更新统计
         with TaskConfigService() as service:
@@ -198,9 +204,10 @@ def execute_market_task(self, task_id: int):
         # 重试
         retry_count = self.request.retries
         if retry_count < self.max_retries:
-            countdown = 60 * (retry_count + 1)
+            countdown = 60 * (retry_count + 1)  # 指数退避
             raise self.retry(exc=e, countdown=countdown)
         else:
+            # 标记任务为禁用
             with TaskConfigService() as service:
                 service.disable_task(task_id)
 
@@ -217,6 +224,8 @@ def run_task_by_config(task_config):
     task_type = task_config.task_type
     task_id = task_config.id
     
+    logger.info(f"开始提交任务：{task_id} - 类型：{task_type}")
+    
     try:
         # 标记为运行中
         with TaskConfigService() as service:
@@ -224,28 +233,32 @@ def run_task_by_config(task_config):
         
         # 根据类型执行不同的任务
         if task_type == 'stock':
-            task = execute_stock_task.delay(
-                task_id, 
-                task_config.target_code,
-                task_config.target_name
+            task = execute_stock_task.apply_async(
+                args=[task_id, task_config.target_code, task_config.target_name],
+                queue='collector'
             )
         elif task_type == 'sector':
-            task = execute_sector_task.delay(
-                task_id,
-                task_config.target_name  # 板块名称存储在 target_name
+            task = execute_sector_task.apply_async(
+                args=[task_id, task_config.target_name],
+                queue='collector'
             )
         elif task_type == 'market':
-            task = execute_market_task.delay(task_id)
+            logger.info(f"提交市场采集任务：{task_id}")
+            task = execute_market_task.apply_async(
+                args=[task_id],
+                queue='collector'
+            )
         else:
             logger.error(f"未知的任务类型：{task_type}")
             return
         
-        logger.info(f"任务已提交：{task_id} - {task.id}")
+        logger.info(f"任务已提交：{task_id} - Celery Task ID: {task.id}")
         
     except Exception as e:
-        logger.error(f"提交任务失败：{task_id} - {str(e)}")
+        logger.error(f"提交任务失败：{task_id} - {str(e)}", exc_info=True)
         with TaskConfigService() as service:
             service.stop_task(task_id)
+        raise
 
 
 def update_task_status(task_id: int, status: str, **kwargs):

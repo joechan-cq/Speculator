@@ -118,7 +118,12 @@ class LogService:
         
         # 确定日志文件
         if date:
-            log_file = module_dir / f'{module_name}.log.{date}'
+            # 如果是今天的日期，读取当前日志文件
+            today = datetime.now().strftime('%Y-%m-%d')
+            if date == today:
+                log_file = module_dir / f'{module_name}.log'
+            else:
+                log_file = module_dir / f'{module_name}.log.{date}'
         else:
             log_file = module_dir / f'{module_name}.log'
         

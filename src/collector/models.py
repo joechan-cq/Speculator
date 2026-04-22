@@ -46,6 +46,9 @@ class TaskConfig(Base):
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), comment='更新时间')
     created_by = Column(String(50), comment='创建者')
     
+    # 数据源配置
+    data_sources = Column(JSON, default=list, comment='数据源列表，如 ["eastmoney", "sina", "ths"]')
+    
     # 扩展字段（JSON 格式存储额外参数）
     extra_params = Column(JSON, default=dict, comment='扩展参数')
     
@@ -69,6 +72,7 @@ class TaskConfig(Base):
             'success_runs': self.success_runs,
             'failed_runs': self.failed_runs,
             'total_news': self.total_news,
+            'data_sources': self.data_sources or [],
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
             'extra_params': self.extra_params or {}

@@ -2,7 +2,7 @@
 新闻采集任务实现
 """
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 from services.tasks.base_task import BaseTask, TaskStatus
 from src.collector.collector import NewsCollector
 from src.collector.task_config_service import TaskConfigService
@@ -22,7 +22,8 @@ class NewsCollectionTask(BaseTask):
         target_name: Optional[str] = None,
         interval: int = 3600,
         enabled: bool = True,
-        extra_params: Optional[Dict[str, Any]] = None
+        extra_params: Optional[Dict[str, Any]] = None,
+        data_sources: Optional[List[str]] = None
     ):
         super().__init__(
             task_id=task_id,
@@ -37,6 +38,7 @@ class NewsCollectionTask(BaseTask):
         self.news_task_type = task_type  # stock/sector/market
         self.target_code = target_code
         self.target_name = target_name
+        self.data_sources = data_sources or ['eastmoney']
     
     async def execute(self) -> Dict[str, Any]:
         """执行新闻采集"""
@@ -47,9 +49,16 @@ class NewsCollectionTask(BaseTask):
             collector = NewsCollector()
             
             if self.news_task_type == 'stock':
-                result = collector.collect_stock_news(self.target_code, self.target_name)
+                result = collector.collect_stock_news(
+                    self.target_code, 
+                    self.target_name,
+                    sources=self.data_sources
+                )
             elif self.news_task_type == 'sector':
-                result = collector.collect_sector_news(self.target_name)
+                result = collector.collect_sector_news(
+                    self.target_name,
+                    sources=self.data_sources
+                )
             elif self.news_task_type == 'market':
                 result = collector.collect_market_news()
             else:
@@ -97,7 +106,8 @@ class NewsCollectionTask(BaseTask):
             'config_id': self.config_id,
             'news_task_type': self.news_task_type,
             'target_code': self.target_code,
-            'target_name': self.target_name
+            'target_name': self.target_name,
+            'data_sources': self.data_sources
         })
         return data
 
@@ -129,7 +139,8 @@ def create_news_task_from_config(config_id: int) -> NewsCollectionTask:
             target_name=config.target_name,
             interval=config.collection_interval,
             enabled=config.enabled,
-            extra_params=config.extra_params or {}
+            extra_params=config.extra_params or {},
+            data_sources=config.data_sources or ['eastmoney']
         )
         
         # 设置下次执行时间

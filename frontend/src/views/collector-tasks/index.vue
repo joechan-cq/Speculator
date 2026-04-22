@@ -228,6 +228,28 @@
         <el-form-item label="重试间隔（秒）" prop="retry_interval">
           <el-input-number v-model="form.retry_interval" :min="10" :step="10" style="width: 100%" />
         </el-form-item>
+
+        <el-form-item label="数据源" prop="data_sources">
+          <el-select 
+            v-model="form.data_sources" 
+            multiple 
+            placeholder="请选择数据源" 
+            style="width: 100%"
+          >
+            <template v-if="form.task_type === 'market'">
+              <el-option label="财新网" value="caixin" />
+              <el-option label="新浪财经（大盘）" value="sina" />
+              <el-option label="同花顺（市场）" value="ths" />
+              <el-option label="金十数据（快讯）" value="js" />
+            </template>
+            <template v-else>
+              <el-option label="东方财富" value="eastmoney" />
+              <el-option label="新浪财经" value="sina" />
+              <el-option label="同花顺" value="ths" />
+            </template>
+          </el-select>
+          <div class="form-tip">可多选，按选择顺序依次采集</div>
+        </el-form-item>
       </el-form>
 
       <template #footer>
@@ -287,7 +309,8 @@ const form = reactive({
   target_name: '',
   collection_interval: 3600,
   retry_times: 3,
-  retry_interval: 60
+  retry_interval: 60,
+  data_sources: ['eastmoney']
 })
 
 // 表单验证规则
@@ -447,6 +470,7 @@ const editTask = (row) => {
   form.collection_interval = row.collection_interval
   form.retry_times = row.retry_times
   form.retry_interval = row.retry_interval
+  form.data_sources = row.data_sources && row.data_sources.length > 0 ? row.data_sources : ['eastmoney']
   dialogVisible.value = true
 }
 
@@ -467,7 +491,8 @@ const submitForm = async () => {
         target_name: form.target_name,
         collection_interval: form.collection_interval,
         retry_times: form.retry_times,
-        retry_interval: form.retry_interval
+        retry_interval: form.retry_interval,
+        data_sources: form.data_sources
       }
       
       if (isEdit.value) {
@@ -505,6 +530,7 @@ const resetForm = () => {
   form.collection_interval = 3600
   form.retry_times = 3
   form.retry_interval = 60
+  form.data_sources = ['eastmoney']
 }
 
 // 执行任务
@@ -835,5 +861,11 @@ const handleTaskEvent = (event) => {
     padding: 4px 8px;
     font-size: 12px;
   }
+}
+
+.form-tip {
+  font-size: 12px;
+  color: #909399;
+  margin-top: 4px;
 }
 </style>
