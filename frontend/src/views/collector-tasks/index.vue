@@ -38,7 +38,7 @@
               <div class="tab-title">新闻采集任务</div>
               <el-button type="primary" @click="createTask" :disabled="!serviceRunning">
                 <el-icon><Plus /></el-icon>
-                新建新闻采集任务
+                新建任务
               </el-button>
             </div>
             <!-- 统计摘要 -->
@@ -162,9 +162,57 @@
           </div>
         </el-tab-pane>
 
-        <el-tab-pane label="其他任务" name="other">
+        <el-tab-pane label="情绪分析任务" name="sentiment">
           <div class="tab-content">
-            <el-empty description="其他类型任务开发中..." />
+            <div class="tab-header">
+              <div class="tab-title">情绪分析任务</div>
+              <el-button type="primary" @click="createSentimentTask" :disabled="!serviceRunning">
+                <el-icon><Plus /></el-icon>
+                新建任务
+              </el-button>
+            </div>
+            <!-- 情绪分析任务列表 -->
+            <div :class="{ 'table-disabled': !serviceRunning }">
+              <el-table :data="sentimentTasks" v-loading="loading" :style="{ opacity: !serviceRunning ? 0.5 : 1 }" style="width: 100%" stripe>
+                <el-table-column prop="name" label="任务名称" min-width="150" />
+                <el-table-column prop="description" label="任务描述" min-width="200" show-overflow-tooltip />
+                <el-table-column label="状态" width="100">
+                  <template #default="{ row }">
+                    <el-tag :type="row.enabled ? 'success' : 'info'" :effect="!serviceRunning ? 'plain' : 'dark'">
+                      {{ row.enabled && serviceRunning ? '已启用' : '已禁用' }}
+                    </el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="时间范围" width="120">
+                  <template #default="{ row }">
+                    {{ row.time_range_hours ? `${row.time_range_hours}小时` : '不限' }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="批次大小" width="100">
+                  <template #default="{ row }">
+                    {{ row.batch_size }}
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="280" fixed="right">
+                  <template #default="{ row }">
+                    <div class="action-buttons">
+                      <el-button size="small" type="success" @click="runSentimentTask(row)" :disabled="!row.enabled || !serviceRunning">
+                        <el-icon><VideoPlay /></el-icon>
+                        执行
+                      </el-button>
+                      <el-button size="small" @click="editSentimentTask(row)" :disabled="!serviceRunning">
+                        <el-icon><Edit /></el-icon>
+                        编辑
+                      </el-button>
+                      <el-button size="small" type="danger" @click="deleteSentimentTask(row)" :disabled="!serviceRunning">
+                        <el-icon><Delete /></el-icon>
+                        删除
+                      </el-button>
+                    </div>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </div>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -260,6 +308,46 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 情绪分析任务对话框 -->
+    <el-dialog
+      v-model="sentimentDialogVisible"
+      :title="isSentimentEdit ? '编辑情绪分析任务' : '新建情绪分析任务'"
+      width="600px"
+      @close="resetSentimentForm"
+    >
+      <el-form :model="sentimentForm" :rules="sentimentRules" ref="sentimentFormRef" label-width="120px">
+        <el-form-item label="任务名称" prop="name">
+          <el-input v-model="sentimentForm.name" placeholder="如：新闻情绪分析" />
+        </el-form-item>
+        
+        <el-form-item label="任务描述" prop="description">
+          <el-input 
+            v-model="sentimentForm.description" 
+            type="textarea" 
+            :rows="2"
+            placeholder="任务描述（可选）"
+          />
+        </el-form-item>
+
+        <el-form-item label="时间范围" prop="time_range_hours">
+          <el-input-number v-model="sentimentForm.time_range_hours" :min="0" :max="720" :step="1" style="width: 100%" />
+          <div class="form-tip">分析最近 N 小时内的新闻（0 表示不限）</div>
+        </el-form-item>
+
+        <el-form-item label="批次大小" prop="batch_size">
+          <el-input-number v-model="sentimentForm.batch_size" :min="1" :max="100" :step="1" style="width: 100%" />
+          <div class="form-tip">每批处理的新闻数量</div>
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button @click="sentimentDialogVisible = false">取消</el-button>
+        <el-button type="primary" @click="submitSentimentForm" :loading="submitting">
+          {{ isSentimentEdit ? '保存' : '创建' }}
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -298,8 +386,32 @@ const activeTab = ref('collector')
 // 任务列表
 const tasks = ref([])
 
+// 情绪分析任务列表
+const sentimentTasks = ref([])
+
 // 统计摘要
 const statsSummary = ref(null)
+
+// 情绪分析任务对话框
+const sentimentDialogVisible = ref(false)
+const isSentimentEdit = ref(false)
+const sentimentFormRef = ref(null)
+
+// 情绪分析任务表单
+const sentimentForm = reactive({
+  id: null,
+  name: '',
+  description: '',
+  time_range_hours: 24,
+  batch_size: 20
+})
+
+// 情绪分析任务表单验证规则
+const sentimentRules = {
+  name: [
+    { required: true, message: '请输入任务名称', trigger: 'blur' }
+  ]
+}
 
 // 表单数据
 const form = reactive({
@@ -476,11 +588,142 @@ const editTask = (row) => {
   if (row.data_sources && row.data_sources.length > 0) {
     form.data_sources = row.data_sources
   } else {
-    // 根据任务类型设置默认值
-    form.data_sources = row.task_type === 'market' ? ['caixin'] : ['eastmoney']
+    form.data_sources = ['eastmoney']
   }
   
   dialogVisible.value = true
+}
+
+// ========== 情绪分析任务相关方法 ==========
+
+// 加载情绪分析任务列表
+const loadSentimentTasks = async () => {
+  try {
+    const response = await axios.get(`${API_BASE}/api/sentiment-tasks/configs`, {
+      params: { page: 1, page_size: 100 }
+    })
+    if (response.data.success) {
+      sentimentTasks.value = response.data.data
+    }
+  } catch (error) {
+    console.error('加载情绪分析任务失败:', error)
+  }
+}
+
+// 新建情绪分析任务
+const createSentimentTask = () => {
+  isSentimentEdit.value = false
+  resetSentimentForm()
+  sentimentDialogVisible.value = true
+}
+
+// 编辑情绪分析任务
+const editSentimentTask = (row) => {
+  isSentimentEdit.value = true
+  sentimentForm.id = row.id
+  sentimentForm.name = row.name
+  sentimentForm.description = row.description || ''
+  sentimentForm.time_range_hours = row.time_range_hours || 24
+  sentimentForm.batch_size = row.batch_size || 20
+  sentimentDialogVisible.value = true
+}
+
+// 删除情绪分析任务
+const deleteSentimentTask = async (row) => {
+  try {
+    await ElMessageBox.confirm(`确定要删除情绪分析任务"${row.name}"吗？`, '确认删除', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    await axios.delete(`${API_BASE}/api/sentiment-tasks/configs/${row.id}`)
+    ElMessage.success('删除成功')
+    loadSentimentTasks()
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('删除失败:', error)
+      ElMessage.error(error.response?.data?.detail || '删除失败')
+    }
+  }
+}
+
+// 执行情绪分析任务
+const runSentimentTask = async (row) => {
+  try {
+    await ElMessageBox.confirm(`确定要立即执行情绪分析任务"${row.name}"吗？`, '确认执行', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    const response = await axios.post(`${API_BASE}/api/sentiment-tasks/execute/${row.id}`)
+    
+    if (response.data.success) {
+      const result = response.data.data
+      ElMessage.success(`任务执行完成！共分析 ${result.total || 0} 条新闻，成功 ${result.analyzed || 0} 条，失败 ${result.failed || 0} 条`)
+      loadSentimentTasks()
+    } else {
+      ElMessage.warning(response.data.message || '任务执行失败')
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('执行任务失败:', error)
+      ElMessage.error(error.response?.data?.detail || '执行任务失败')
+    }
+  }
+}
+
+// 重置情绪分析表单
+const resetSentimentForm = () => {
+  Object.assign(sentimentForm, {
+    id: null,
+    name: '',
+    description: '',
+    time_range_hours: 24,
+    batch_size: 20
+  })
+  if (sentimentFormRef.value) {
+    sentimentFormRef.value.clearValidate()
+  }
+}
+
+// 提交情绪分析表单
+const submitSentimentForm = async () => {
+  if (!sentimentFormRef.value) return
+  
+  await sentimentFormRef.value.validate(async (valid) => {
+    if (!valid) return
+    
+    try {
+      submitting.value = true
+      
+      const data = {
+        name: sentimentForm.name,
+        description: sentimentForm.description,
+        time_range_hours: sentimentForm.time_range_hours,
+        batch_size: sentimentForm.batch_size,
+        task_type: 'manual',
+        enabled: true
+      }
+      
+      if (isSentimentEdit.value) {
+        await axios.put(`${API_BASE}/api/sentiment-tasks/configs/${sentimentForm.id}`, data)
+        ElMessage.success('保存成功')
+      } else {
+        await axios.post(`${API_BASE}/api/sentiment-tasks/configs`, data)
+        ElMessage.success('创建成功')
+      }
+      
+      sentimentDialogVisible.value = false
+      loadSentimentTasks()
+    } catch (error) {
+      console.error('提交失败:', error)
+      ElMessage.error(error.response?.data?.detail || '提交失败')
+    } finally {
+      submitting.value = false
+    }
+  })
 }
 
 // 提交表单
@@ -683,6 +926,7 @@ onMounted(() => {
   
   loadTasks()
   loadServiceStatus()
+  loadSentimentTasks()
 })
 
 onUnmounted(() => {

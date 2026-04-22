@@ -1,0 +1,259 @@
+"""
+系统初始化模块
+
+负责系统启动时的所有初始化工作：
+1. 数据库初始化（表结构创建）
+2. 任务配置初始化（默认任务创建）
+3. 缓存系统初始化
+4. 数据源管理器初始化
+
+这个模块属于 src 层，负责对底层资源进行初始化
+"""
+from src.storage.database import Database
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.monitor.logger import services_logger
+from config import get_config
+
+config = get_config()
+
+
+class SystemInitializer:
+    """系统初始化器"""
+    
+    @staticmethod
+    def init_database():
+        """
+        初始化数据库表结构
+        
+        这是系统启动时的第一个步骤，确保所有必要的表都存在
+        """
+        services_logger.info("开始初始化数据库表结构...")
+        
+        try:
+            db = Database(config.database.path)
+            
+            # 获取完整的 schema（包含所有表定义）
+            from src.storage.news_schema import get_schema
+            schema = get_schema()
+            
+            # 执行 schema 创建表
+            db.init_schema(schema)
+            
+            services_logger.info("✓ 数据库表初始化完成")
+            services_logger.info(f"数据库路径：{config.database.path}")
+            
+            db.close()
+            return True
+            
+        except Exception as e:
+            services_logger.error(f"数据库初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    @staticmethod
+    def init_task_database():
+        """
+        初始化任务数据库表结构
+        
+        使用 SQLAlchemy ORM 初始化任务相关的表
+        """
+        services_logger.info("开始初始化任务数据库表结构...")
+        
+        try:
+            # 使用统一的数据库路径
+            task_db = SQLAlchemyDatabase(config.database.path)
+            
+            # 导入所有任务模型（触发 Base.metadata 注册）
+            from src.storage.task import SentimentTaskConfig, SentimentTaskLog, CollectorTaskConfig
+            
+            # 初始化表结构
+            task_db.init_tables()
+            
+            services_logger.info("✓ 任务数据库表初始化完成")
+            
+            task_db.close()
+            return True
+            
+        except Exception as e:
+            services_logger.error(f"任务数据库初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    @staticmethod
+    def init_cache():
+        """
+        初始化缓存系统
+        
+        初始化全局缓存管理器
+        """
+        services_logger.info("初始化缓存系统...")
+        
+        try:
+            from src.market_data.cache import global_cache, cleanup_expired_cache
+            
+            # 清理过期的缓存
+            cleanup_expired_cache()
+            
+            services_logger.info("✓ 缓存系统初始化完成")
+            return True
+            
+        except Exception as e:
+            services_logger.error(f"缓存系统初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    @staticmethod
+    def init_data_sources():
+        """
+        初始化数据源管理器
+        
+        初始化 K 线数据源管理器和市场数据服务
+        """
+        services_logger.info("初始化数据源管理器...")
+        
+        try:
+            from src.market_data import MarketData
+            
+            # 初始化市场数据服务（会自动初始化 KlineSourceManager）
+            market_data = MarketData(enable_cache=True)
+            
+            services_logger.info("✓ 数据源管理器初始化完成")
+            return True
+            
+        except Exception as e:
+            services_logger.error(f"数据源管理器初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    @staticmethod
+    def init_default_tasks():
+        """
+        初始化默认任务配置
+        
+        如果系统中没有任何任务配置，创建默认任务
+        这是一个可选步骤，用于首次启动时提供默认配置
+        """
+        services_logger.info("检查默认任务配置...")
+        
+        try:
+            from services.services.sentiment_task_service import SentimentTaskService
+            from src.collector.task_config_service import TaskConfigService
+            
+            sentiment_service = SentimentTaskService()
+            collector_service = TaskConfigService()
+            
+            # 检查是否已有情绪分析任务
+            sentiment_configs = sentiment_service.get_task_configs(page=1, page_size=1)
+            if sentiment_configs['total'] == 0:
+                services_logger.info("创建默认情绪分析任务...")
+                default_sentiment_config = {
+                    'name': '新闻情绪分析',
+                    'description': '对采集到的新闻进行情绪分析',
+                    'task_type': 'manual',
+                    'time_range_hours': 24,
+                    'batch_size': 20,
+                    'schedule_interval': 0,  # 0 表示手动执行
+                    'enabled': True,
+                    'created_by': 'system'
+                }
+                sentiment_service.create_task_config(default_sentiment_config)
+                services_logger.info("✓ 默认情绪分析任务已创建")
+            else:
+                services_logger.info(f"✓ 已存在 {sentiment_configs['total']} 个情绪分析任务")
+            
+            # 检查是否已有采集任务
+            collector_configs = collector_service.list_tasks(enabled_only=False)
+            if len(collector_configs) == 0:
+                services_logger.info("创建默认新闻采集任务...")
+                default_collector_config = {
+                    'name': '市场新闻',
+                    'description': '采集全市场新闻',
+                    'task_type': 'market',
+                    'target': 'market',
+                    'target_code': 'all',
+                    'data_sources': ['eastmoney_all', 'caixin', 'baidu_economic'],
+                    'collection_interval': 3600,  # 1 小时（秒）
+                    'enabled': True,
+                    'created_by': 'system'
+                }
+                collector_service.create_task(default_collector_config)
+                services_logger.info("✓ 默认新闻采集任务已创建")
+            else:
+                services_logger.info(f"✓ 已存在 {len(collector_configs)} 个采集任务")
+            
+            return True
+            
+        except Exception as e:
+            services_logger.error(f"默认任务初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    @classmethod
+    def initialize_all(cls):
+        """
+        执行完整的系统初始化流程
+        
+        这是系统启动时的主入口，按顺序执行所有初始化步骤
+        
+        Returns:
+            bool: 初始化是否成功
+        """
+        services_logger.info("=" * 60)
+        services_logger.info("系统初始化开始")
+        services_logger.info("=" * 60)
+        
+        # 步骤 1: 初始化数据库（新闻相关表）
+        if not cls.init_database():
+            services_logger.error("数据库初始化失败，系统无法启动")
+            return False
+        
+        # 步骤 2: 初始化任务数据库（任务相关表）
+        if not cls.init_task_database():
+            services_logger.error("任务数据库初始化失败，系统无法启动")
+            return False
+        
+        # 步骤 3: 初始化缓存系统
+        if not cls.init_cache():
+            services_logger.warning("缓存系统初始化失败，但系统可以继续运行")
+        
+        # 步骤 4: 初始化数据源管理器
+        if not cls.init_data_sources():
+            services_logger.warning("数据源管理器初始化失败，但系统可以继续运行")
+        
+        # 步骤 5: 初始化默认任务（可选）
+        if not cls.init_default_tasks():
+            services_logger.warning("默认任务初始化失败，但系统可以继续运行")
+        
+        services_logger.info("=" * 60)
+        services_logger.info("系统初始化完成")
+        services_logger.info("=" * 60)
+        
+        return True
+
+
+def initialize_system():
+    """
+    系统初始化入口函数
+    
+    这个函数应该在应用启动时调用（如 FastAPI 的 startup_event）
+    
+    Returns:
+        bool: 初始化是否成功
+    """
+    return SystemInitializer.initialize_all()
+
+
+if __name__ == "__main__":
+    # 直接运行此脚本进行系统初始化
+    success = initialize_system()
+    if success:
+        print("\n✓ 系统初始化成功")
+    else:
+        print("\n✗ 系统初始化失败")
+        import sys
+        sys.exit(1)

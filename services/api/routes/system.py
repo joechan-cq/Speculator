@@ -2,9 +2,9 @@
 系统管理 API - 服务状态检测和控制
 调用 monitor 模块实现系统监控功能
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Body
 from pydantic import BaseModel
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 
 from src.monitor.system_monitor import (
     get_system_status,
@@ -13,6 +13,7 @@ from src.monitor.system_monitor import (
     update_heartbeat,
     health_check
 )
+from services.services.config_service import get_config_service
 
 router = APIRouter()
 
@@ -69,3 +70,109 @@ async def register_heartbeat(service: str):
 async def health_check_api():
     """健康检查（调用 monitor 模块）"""
     return health_check()
+
+
+# ==================== 系统配置管理 ====================
+
+class LLMConfigRequest(BaseModel):
+    """大模型配置请求"""
+    api_key: Optional[str] = None
+    model: Optional[str] = None
+    base_url: Optional[str] = None
+    temperature: Optional[float] = None
+    max_tokens: Optional[int] = None
+    sentiment_prompt: Optional[str] = None
+
+
+@router.get("/system/config")
+async def get_system_config():
+    """获取系统配置"""
+    try:
+        config_service = get_config_service()
+        
+        # 获取大模型配置
+        llm_config = config_service.get_llm_config()
+        
+        # 隐藏 API 密钥（只显示前 8 位和后 4 位）
+        api_key = llm_config.get('api_key', '')
+        if api_key and len(api_key) > 12:
+            llm_config['api_key_masked'] = f"{api_key[:8]}****{api_key[-4:]}"
+        else:
+            llm_config['api_key_masked'] = '未配置'
+        
+        return {
+            'success': True,
+            'config': {
+                'llm': llm_config
+            }
+        }
+    except Exception as e:
+        logger.error(f"获取系统配置失败：{e}")
+        raise HTTPException(status_code=500, detail=f"获取配置失败：{str(e)}")
+
+
+@router.post("/system/config/llm")
+async def update_llm_config(request: LLMConfigRequest):
+    """
+    更新大模型配置
+    
+    Args:
+        request: LLM 配置请求
+        
+    Returns:
+        Dict: 更新结果
+    """
+    try:
+        config_service = get_config_service()
+        
+        # 转换为字典（只包含非 None 值）
+        llm_config = {
+            k: v for k, v in request.dict().items() 
+            if v is not None and v != ''
+        }
+        
+        if not llm_config:
+            raise HTTPException(status_code=400, detail="没有提供要更新的配置项")
+        
+        # 更新配置
+        success = config_service.update_llm_config(llm_config)
+        
+        if success:
+            # 重新加载全局配置
+            from config import reload_config
+            reload_config()
+            
+            return {
+                'success': True,
+                'message': '大模型配置已更新',
+                'updated_fields': list(llm_config.keys())
+            }
+        else:
+            raise HTTPException(status_code=500, detail="更新配置失败")
+            
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"更新大模型配置失败：{e}")
+        raise HTTPException(status_code=500, detail=f"更新配置失败：{str(e)}")
+
+
+@router.post("/system/config/reload")
+async def reload_system_config():
+    """重新加载系统配置"""
+    try:
+        from config import reload_config
+        reload_config()
+        
+        return {
+            'success': True,
+            'message': '系统配置已重新加载'
+        }
+    except Exception as e:
+        logger.error(f"重新加载配置失败：{e}")
+        raise HTTPException(status_code=500, detail=f"重新加载配置失败：{str(e)}")
+
+
+# 添加 logger
+import logging
+logger = logging.getLogger(__name__)

@@ -6,8 +6,8 @@ import asyncio
 from datetime import datetime, timedelta
 from typing import Dict, List
 
-from services.tasks.registry import task_registry
-from services.tasks.base_task import TaskStatus
+from .registry import task_registry
+from .base_task import TaskStatus
 from src.monitor.logger import services_logger
 
 
@@ -58,18 +58,15 @@ class SimpleTaskScheduler:
         """检查并执行到期的任务"""
         now = datetime.now()
         
-        # 获取所有启用的待执行任务
-        all_tasks = task_registry.get_all_tasks()
+        # 从注册表获取所有启用的待执行任务
+        all_tasks = task_registry.get_enabled_tasks()
         
         for task in all_tasks:
-            if not task.enabled:
-                continue
-            
             if task.status == TaskStatus.RUNNING:
                 # 任务正在执行，跳过
                 continue
             
-            # 检查是否到执行时间
+            # 检查是否到执行时间（如果有设置 next_run_time）
             if task.next_run_time and task.next_run_time <= now:
                 services_logger.info(f"任务 {task.name} 到期，开始执行")
                 # 异步执行任务

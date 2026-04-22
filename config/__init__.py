@@ -104,6 +104,18 @@ class CollectorConfig:
 
 
 @dataclass
+class LLMConfig:
+    """大模型配置"""
+    provider: str = "siliconflow"
+    api_key: str = ""
+    model: str = "Qwen/Qwen2.5-7B-Instruct"
+    base_url: str = ""
+    temperature: float = 0.1
+    max_tokens: int = 500
+    sentiment_prompt: str = ""
+
+
+@dataclass
 class PortsConfig:
     """服务端口配置"""
     frontend: int = 3088
@@ -144,6 +156,7 @@ class Config:
         self.mobile_control = self._load_mobile_control_config()
         self.collector = self._load_collector_config()
         self.ports = self._load_ports_config()
+        self.llm = self._load_llm_config()
     
     def _get_nested(self, keys: list, default=None):
         """获取嵌套配置值"""
@@ -244,6 +257,30 @@ class Config:
             api=self._get_nested(['ports', 'api'], 8188),
             flower=self._get_nested(['ports', 'flower'], 5556),
             redis=self._get_nested(['ports', 'redis'], 6379)
+        )
+    
+    def _load_llm_config(self) -> LLMConfig:
+        """加载大模型配置"""
+        import os
+        
+        # 优先从环境变量读取 API 密钥
+        api_key = os.getenv('LLM_API_KEY', '')
+        
+        if not api_key:
+            # 如果环境变量没有，从配置文件读取
+            api_key = self._get_nested(['llm', 'api_key'], '')
+        
+        # 读取 Prompt 配置
+        sentiment_prompt = self._get_nested(['llm', 'sentiment_prompt'], '')
+        
+        return LLMConfig(
+            provider=self._get_nested(['llm', 'provider'], 'siliconflow'),
+            api_key=api_key,
+            model=self._get_nested(['llm', 'model'], 'Qwen/Qwen2.5-7B-Instruct'),
+            base_url=self._get_nested(['llm', 'base_url'], ''),
+            temperature=self._get_nested(['llm', 'temperature'], 0.1),
+            max_tokens=self._get_nested(['llm', 'max_tokens'], 500),
+            sentiment_prompt=sentiment_prompt
         )
     
     def reload(self):

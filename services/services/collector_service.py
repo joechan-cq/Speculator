@@ -7,9 +7,8 @@ from typing import List, Optional, Dict, Any
 
 from .base_service import BaseService
 from src.collector.task_config_service import TaskConfigService
-from services.tasks.init_tasks import initialize_tasks
-from services.tasks.registry import task_registry
-from services.tasks.news_task import NewsCollectionTask
+from src.tasks.registry import task_registry
+from src.tasks.collector_task import CollectorTask
 from src.monitor.logger import services_logger
 
 
@@ -47,9 +46,8 @@ class NewsCollectorService(BaseService):
                 'stock_codes': stock_codes
             })
             
-            # 调用下层模块：初始化任务
-            initialize_tasks()
-            services_logger.info("已重新加载采集任务到注册表")
+            # 任务注册表会自动从数据库加载任务，无需手动初始化
+            services_logger.info("采集任务已从数据库加载到注册表")
             
             # 如果立即执行，触发采集（调用下层模块）
             if immediate:
@@ -93,11 +91,11 @@ class NewsCollectorService(BaseService):
             # 调用下层模块：清除任务注册表
             task_ids_to_remove = [
                 task.task_id for task in task_registry.get_all_tasks()
-                if isinstance(task, NewsCollectionTask)
+                if task.task_type.value == 'collector'
             ]
             
             for task_id in task_ids_to_remove:
-                task_registry.unregister(task_id)
+                task_registry.unregister(f"collector:{task_id}")
             
             services_logger.info(f"已从任务注册表中移除 {len(task_ids_to_remove)} 个采集任务")
             
@@ -223,10 +221,24 @@ class NewsCollectorService(BaseService):
         Returns:
             任务信息
         """
-        from services.tasks.collector_tasks import collect_all_stocks
+        # 创建采集任务并执行
+        from src.tasks.collector_task import CollectorTask
         
-        # 调用 Celery 任务
-        task = collect_all_stocks.delay(stock_codes)
+        task = CollectorTask(
+            task_id=0,  # 临时任务 ID
+            name='临时采集任务',
+            config_data={
+                'target': 'stock',
+                'target_code': stock_codes[0] if stock_codes else '',
+                'sources': ['eastmoney'],
+                'collect_interval': 1.0
+            },
+            enabled=True
+        )
+        
+        # 执行任务（异步）
+        import asyncio
+        result = asyncio.run(task.execute())
         
         # 更新最后运行时间
         status = self._get_status()
@@ -234,8 +246,9 @@ class NewsCollectorService(BaseService):
         self._save_status(status)
         
         return {
-            'task_id': task.id,
-            'status': 'pending'
+            'success': result.get('success', False),
+            'message': result.get('message', '采集完成'),
+            'status': 'completed'
         }
     
     def _get_task_stats(self) -> Dict[str, Any]:
