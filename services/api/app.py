@@ -14,6 +14,8 @@ from services.api.routes.tasks import router as tasks_router
 from services.api.routes.data_viewer import router as data_viewer_router
 from services.api.routes.predictor import router as predictor_router
 from services.api.routes.logs import router as logs_router
+from services.api.routes.sentiment import router as sentiment_router
+from services.api.routes.sentiment_tasks import router as sentiment_tasks_router
 from services.api.routes.websocket import websocket_endpoint
 from src.monitor.logger import services_logger
 import asyncio
@@ -42,6 +44,8 @@ app.include_router(tasks_router, prefix="/api")
 app.include_router(data_viewer_router, prefix="/api")
 app.include_router(predictor_router, prefix="/api")
 app.include_router(logs_router, prefix="/api")
+app.include_router(sentiment_router, prefix="/api")
+app.include_router(sentiment_tasks_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws")(websocket_endpoint)
@@ -79,12 +83,19 @@ async def startup_event():
     """应用启动时执行"""
     services_logger.info("Speculator API 服务启动")
     
-    # 初始化任务
-    from services.tasks.init_tasks import initialize_tasks
-    initialize_tasks()
+    # 使用 src 层的系统初始化模块
+    from src.system_init import SystemInitializer
+    
+    # 初始化数据库和任务
+    SystemInitializer.initialize_all()
+    
+    # 初始化任务注册表，加载所有任务
+    from src.tasks.registry import task_registry
+    task_registry.load_tasks_from_db()
+    services_logger.info(f"已加载 {len(task_registry.get_all_tasks())} 个任务到注册表")
     
     # 启动任务调度器
-    from services.tasks.scheduler import scheduler
+    from src.tasks.scheduler import scheduler
     await scheduler.start()
     
     # 注册 API 服务心跳
@@ -125,7 +136,7 @@ async def shutdown_event():
     services_logger.info("Speculator API 服务关闭")
     
     # 停止任务调度器
-    from services.tasks.scheduler import scheduler
+    from src.tasks.scheduler import scheduler
     await scheduler.stop()
 
 

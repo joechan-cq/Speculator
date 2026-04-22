@@ -6,8 +6,8 @@ from fastapi import APIRouter, HTTPException
 from typing import List, Dict, Any
 from datetime import datetime
 
-from services.tasks.registry import task_registry
-from services.tasks.base_task import TaskStatus
+from src.tasks.registry import task_registry
+from src.tasks.base_task import TaskStatus
 
 
 router = APIRouter(prefix="/tasks", tags=["任务管理"])
@@ -154,13 +154,12 @@ async def init_tasks():
     Returns:
         Dict: 初始化结果
     """
-    from services.tasks.init_tasks import initialize_tasks
-    
     try:
-        initialize_tasks()
+        # 重新加载所有任务
+        task_registry.load_tasks_from_db()
         return {
             'success': True,
-            'message': '任务初始化完成',
+            'message': '任务重新加载完成',
             'task_count': len(task_registry.get_all_tasks())
         }
     except Exception as e:

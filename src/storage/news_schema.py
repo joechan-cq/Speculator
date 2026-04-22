@@ -72,6 +72,70 @@ CREATE TABLE IF NOT EXISTS config (
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 情绪分析任务配置表
+CREATE TABLE IF NOT EXISTS sentiment_task_config (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    
+    -- 任务基本信息
+    name VARCHAR(100) NOT NULL,               -- 任务名称
+    description TEXT,                         -- 任务描述
+    task_type VARCHAR(20) DEFAULT 'manual',   -- 任务类型：manual(手动), scheduled(定时), trigger(触发式)
+    
+    -- 筛选条件
+    news_type VARCHAR(20),                    -- 新闻类型：stock/sector/market（空表示全部）
+    target_code VARCHAR(20),                  -- 目标代码（空表示不限）
+    source VARCHAR(50),                       -- 新闻来源（空表示不限）
+    time_range_hours INTEGER DEFAULT 24,      -- 时间范围（小时），0 表示不限
+    batch_size INTEGER DEFAULT 20,            -- 每批次处理数量
+    
+    -- 执行条件
+    condition_type VARCHAR(20) DEFAULT 'all', -- 执行条件：all(全部), unanalyzed(未分析), failed(失败)
+    min_importance REAL,                      -- 最小重要性评分
+    max_importance REAL,                      -- 最大重要性评分
+    
+    -- 调度配置（定时任务使用）
+    cron_expression VARCHAR(50),              -- Cron 表达式（如：0 */2 * * * 表示每 2 小时）
+    enabled BOOLEAN DEFAULT TRUE,             -- 是否启用
+    
+    -- 统计信息
+    total_runs INTEGER DEFAULT 0,             -- 总运行次数
+    success_runs INTEGER DEFAULT 0,           -- 成功次数
+    failed_runs INTEGER DEFAULT 0,            -- 失败次数
+    last_run DATETIME,                        -- 上次执行时间
+    next_run DATETIME,                        -- 下次计划执行时间
+    total_analyzed INTEGER DEFAULT 0,         -- 累计分析新闻数
+    
+    -- 系统字段
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    created_by VARCHAR(50),                   -- 创建者
+    is_deleted BOOLEAN DEFAULT FALSE          -- 软删除标记
+);
+
+-- 情绪分析任务执行日志表
+CREATE TABLE IF NOT EXISTS sentiment_task_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    
+    -- 任务信息
+    task_config_id INTEGER,                   -- 关联的任务配置 ID
+    task_name VARCHAR(100),                   -- 任务名称（冗余字段，方便查询）
+    
+    -- 执行结果
+    status VARCHAR(20) DEFAULT 'running',     -- running/success/failed
+    total_news INTEGER DEFAULT 0,             -- 待分析新闻数
+    analyzed_count INTEGER DEFAULT 0,         -- 成功分析数
+    failed_count INTEGER DEFAULT 0,           -- 失败数
+    error_message TEXT,                       -- 错误信息
+    
+    -- 时间信息
+    start_time DATETIME,                      -- 开始时间
+    end_time DATETIME,                        -- 结束时间
+    duration_seconds REAL,                    -- 执行时长（秒）
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    
+    FOREIGN KEY (task_config_id) REFERENCES sentiment_task_config(id) ON DELETE CASCADE
+);
+
 -- 插入默认配置
 INSERT OR IGNORE INTO config (key, value, description) VALUES 
     ('version', '1.0.0', '数据库版本'),

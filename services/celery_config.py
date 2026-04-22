@@ -24,6 +24,7 @@ celery_app = Celery(
     include=[
         'src.collector.task_scheduler',  # 采集任务定义
         'services.tasks.collector_tasks',  # 兼容旧任务
+        'services.tasks.sentiment_tasks',  # 情绪分析任务
     ]
 )
 

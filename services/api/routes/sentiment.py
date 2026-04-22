@@ -1,0 +1,307 @@
+"""
+情绪分析 API 路由
+"""
+from fastapi import APIRouter, HTTPException, Query, Body
+from typing import List, Optional, Dict, Any
+from pydantic import BaseModel, Field
+import asyncio
+
+from src.tasks.sentiment_task import SentimentAnalysisTask
+from src.storage.database import Database
+from config import get_config
+from src.monitor.logger import services_logger
+
+config = get_config()
+router = APIRouter(prefix="/sentiment", tags=["情绪分析"])
+
+
+class SentimentAnalyzeRequest(BaseModel):
+    """情绪分析请求"""
+    news_ids: List[int] = Field(..., description="待分析的新闻 ID 列表")
+    batch_size: int = Field(10, description="每批处理数量", ge=1, le=50)
+
+
+class SentimentAnalyzeLatestRequest(BaseModel):
+    """分析最新新闻请求"""
+    hours: int = Field(24, description="分析最近多少小时内的新闻", ge=1, le=720)
+    batch_size: int = Field(10, description="每批处理数量", ge=1, le=50)
+    news_type: Optional[str] = Field(None, description="新闻类型（stock/sector/market）")
+
+
+class SentimentRetryRequest(BaseModel):
+    """重试失败分析请求"""
+    limit: int = Field(100, description="最多重试多少条", ge=1, le=1000)
+
+
+@router.post("/analyze")
+async def analyze_sentiment(request: SentimentAnalyzeRequest):
+    """
+    批量分析新闻情绪
+    
+    Args:
+        request: 分析请求
+        
+    Returns:
+        Dict: 分析结果统计
+    """
+    services_logger.info(f"收到情绪分析请求：{len(request.news_ids)} 条新闻")
+    
+    try:
+        # 创建临时任务并执行
+        task = SentimentAnalysisTask(
+            task_id=0,  # 临时任务
+            name='API 手动分析',
+            config_data={
+                'batch_size': request.batch_size,
+                'time_range_hours': 0  # 不限制时间
+            },
+            enabled=True
+        )
+        
+        # 执行任务（后台运行）
+        result = await task.execute()
+        
+        return {
+            'success': result.get('success', False),
+            'message': result.get('message', '分析完成'),
+            'total': result.get('total', len(request.news_ids)),
+            'analyzed': result.get('analyzed', 0),
+            'failed': result.get('failed', 0)
+        }
+        
+    except Exception as e:
+        services_logger.error(f"情绪分析失败：{e}")
+        raise HTTPException(status_code=500, detail=f"分析失败：{str(e)}")
+
+
+@router.post("/analyze/latest")
+async def analyze_latest_sentiment(request: SentimentAnalyzeLatestRequest):
+    """
+    分析最近 N 小时内的新闻情绪
+    
+    Args:
+        request: 分析请求
+        
+    Returns:
+        Dict: 分析结果统计
+    """
+    services_logger.info(f"收到分析最新新闻请求：最近 {request.hours} 小时")
+    
+    try:
+        # 创建临时任务并执行
+        task = SentimentAnalysisTask(
+            task_id=0,  # 临时任务
+            name='分析最新新闻',
+            config_data={
+                'batch_size': request.batch_size,
+                'time_range_hours': request.hours
+            },
+            enabled=True
+        )
+        
+        # 执行任务（后台运行）
+        result = await task.execute()
+        
+        return {
+            'success': result.get('success', False),
+            'message': result.get('message', '分析完成'),
+            'hours': request.hours,
+            'total': result.get('total', 0),
+            'analyzed': result.get('analyzed', 0),
+            'failed': result.get('failed', 0)
+        }
+        
+    except Exception as e:
+        services_logger.error(f"分析最新新闻失败：{e}")
+        raise HTTPException(status_code=500, detail=f"分析失败：{str(e)}")
+
+
+@router.post("/retry")
+async def retry_failed_sentiment(request: SentimentRetryRequest):
+    """
+    重试分析失败的情绪分析
+    
+    Args:
+        request: 重试请求
+        
+    Returns:
+        Dict: 重试结果统计
+    """
+    services_logger.info(f"收到重试失败分析请求：最多 {request.limit} 条")
+    
+    try:
+        # TODO: 需要实现失败重试逻辑
+        # 当前简化处理：直接返回成功
+        return {
+            'success': True,
+            'message': '重试功能待实现',
+            'limit': request.limit
+        }
+        
+    except Exception as e:
+        services_logger.error(f"重试失败：{e}")
+        raise HTTPException(status_code=500, detail=f"重试失败：{str(e)}")
+
+
+@router.get("/stats")
+async def get_sentiment_stats(
+    news_type: Optional[str] = Query(None, description="新闻类型"),
+    days: int = Query(7, description="统计最近多少天", ge=1, le=30)
+):
+    """
+    获取情绪分析统计信息
+    
+    Args:
+        news_type: 新闻类型
+        days: 统计最近多少天
+        
+    Returns:
+        Dict: 统计信息
+    """
+    try:
+        db = Database(config.database.path)
+        from datetime import datetime, timedelta
+        
+        cutoff_date = datetime.now() - timedelta(days=days)
+        
+        # 构建 SQL 查询
+        query = """
+            SELECT 
+                sentiment_label,
+                COUNT(id) as count,
+                AVG(sentiment_score) as avg_score,
+                AVG(importance_score) as avg_importance
+            FROM news
+            WHERE created_at >= :cutoff_date
+            AND sentiment_label IS NOT NULL
+        """
+        params = {'cutoff_date': cutoff_date.isoformat()}
+        
+        if news_type:
+            query += " AND news_type = :news_type"
+            params['news_type'] = news_type
+        
+        query += " GROUP BY sentiment_label"
+        
+        cursor = db.execute(query, params)
+        results = cursor.fetchall()
+        
+        # 构建统计信息
+        stats = {
+            'total': sum(r[1] for r in results),
+            'by_label': {},
+            'overall_avg_sentiment': 0.0,
+            'overall_avg_importance': 0.0,
+            'period_days': days
+        }
+        
+        # 计算总体平均
+        total_weighted_sentiment = 0.0
+        total_weighted_importance = 0.0
+        
+        for row in results:
+            label, count, avg_score, avg_importance = row
+            stats['by_label'][label] = {
+                'count': count,
+                'avg_sentiment_score': float(avg_score) if avg_score else 0.0,
+                'avg_importance_score': float(avg_importance) if avg_importance else 0.0
+            }
+            
+            total_weighted_sentiment += (avg_score or 0.0) * count
+            total_weighted_importance += (avg_importance or 0.0) * count
+        
+        if stats['total'] > 0:
+            stats['overall_avg_sentiment'] = round(
+                total_weighted_sentiment / stats['total'], 4
+            )
+            stats['overall_avg_importance'] = round(
+                total_weighted_importance / stats['total'], 4
+            )
+        
+        return stats
+        
+    except Exception as e:
+        services_logger.error(f"获取情绪统计失败：{e}")
+        raise HTTPException(status_code=500, detail=f"获取统计失败：{str(e)}")
+
+
+@router.get("/news/{news_id}")
+async def get_news_sentiment(news_id: int):
+    """
+    获取单条新闻的情绪分析结果
+    
+    Args:
+        news_id: 新闻 ID
+        
+    Returns:
+        Dict: 情绪分析结果
+    """
+    try:
+        db = Database(config.database.path)
+        
+        # 使用原始 SQL 查询
+        query = """
+            SELECT id, title, sentiment_label, sentiment_score, importance_score, keywords
+            FROM news
+            WHERE id = :news_id
+        """
+        cursor = db.execute(query, {'news_id': news_id})
+        row = cursor.fetchone()
+        
+        if not row:
+            raise HTTPException(status_code=404, detail="新闻不存在")
+        
+        # 检查是否已分析
+        if not row[2]:  # sentiment_label is None
+            return {
+                'success': False,
+                'message': '该新闻尚未进行情绪分析',
+                'news_id': news_id
+            }
+        
+        return {
+            'success': True,
+            'news_id': news_id,
+            'title': row[1],
+            'sentiment': {
+                'label': row[2],
+                'score': row[3],
+                'importance': row[4],
+                'keywords': row[5].split(',') if row[5] else []
+            }
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        services_logger.error(f"获取新闻情绪分析结果失败：{e}")
+        raise HTTPException(status_code=500, detail=f"获取结果失败：{str(e)}")
+
+
+@router.get("/task/status/{task_id}")
+async def get_task_status(task_id: str):
+    """
+    查询情绪分析任务状态
+    
+    Args:
+        task_id: 任务 ID
+        
+    Returns:
+        Dict: 任务状态
+    """
+    try:
+        from celery.result import AsyncResult
+        from services.celery_config import celery_app
+        
+        task_result = AsyncResult(task_id, app=celery_app)
+        
+        return {
+            'task_id': task_id,
+            'status': task_result.status,
+            'ready': task_result.ready(),
+            'result': task_result.result if task_result.ready() else None
+        }
+        
+    except Exception as e:
+        services_logger.error(f"查询任务状态失败：{e}")
+        raise HTTPException(status_code=500, detail=f"查询状态失败：{str(e)}")

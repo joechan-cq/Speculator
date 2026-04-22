@@ -4,9 +4,15 @@
       <template #header>
         <div class="card-header">
           <span class="title">数据查看</span>
-          <el-button @click="refreshData" :loading="loading" circle>
-            <el-icon><Refresh /></el-icon>
-          </el-button>
+          <div class="header-actions">
+            <el-button type="primary" size="small" @click="goToTaskManagement">
+              <el-icon><DataAnalysis /></el-icon>
+              任务管理
+            </el-button>
+            <el-button @click="refreshData" :loading="loading" circle>
+              <el-icon><Refresh /></el-icon>
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -89,6 +95,86 @@
       >
         <!-- 新闻数据表格 -->
         <template v-if="currentTable === 'news'">
+          <el-table-column type="expand">
+            <template #default="props">
+              <div class="news-detail">
+                <el-descriptions title="详细信息" :columns="2" border>
+                  <el-descriptions-item label="ID">{{ props.row.id }}</el-descriptions-item>
+                  <el-descriptions-item label="标题">{{ props.row.title }}</el-descriptions-item>
+                  <el-descriptions-item label="内容" :span="2">
+                    <div class="content-text">{{ props.row.content || '无' }}</div>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="来源">{{ props.row.source || '无' }}</el-descriptions-item>
+                  <el-descriptions-item label="URL" :span="2">
+                    <el-link :href="props.row.url" target="_blank" type="primary" v-if="props.row.url">
+                      {{ props.row.url }}
+                    </el-link>
+                    <span v-else>无</span>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="发布时间">{{ formatDateTime(props.row.publish_time) }}</el-descriptions-item>
+                  <el-descriptions-item label="入库时间">{{ formatDateTime(props.row.created_at) }}</el-descriptions-item>
+                  <el-descriptions-item label="更新时间">{{ formatDateTime(props.row.updated_at) }}</el-descriptions-item>
+                  <el-descriptions-item label="新闻类型">
+                    <el-tag size="small" :type="getNewsTypeTag(props.row.news_type)">
+                      {{ getNewsTypeText(props.row.news_type) }}
+                    </el-tag>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="目标代码">{{ props.row.target_code || '无' }}</el-descriptions-item>
+                  <el-descriptions-item label="目标名称">{{ props.row.target_name || '无' }}</el-descriptions-item>
+                  <el-descriptions-item label="关键词" :span="2">
+                    <el-tag
+                      v-for="(keyword, index) in parseKeywords(props.row.keywords)"
+                      :key="index"
+                      size="small"
+                      style="margin-right: 5px;"
+                    >
+                      {{ keyword }}
+                    </el-tag>
+                    <span v-if="!props.row.keywords">无</span>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="情感标签">
+                    <el-tag
+                      size="small"
+                      :type="props.row.sentiment_label === '正面' ? 'success' : props.row.sentiment_label === '负面' ? 'danger' : 'info'"
+                      v-if="props.row.sentiment_label"
+                    >
+                      {{ props.row.sentiment_label }}
+                    </el-tag>
+                    <span v-else>无</span>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="情感得分">
+                    <span :style="{ color: getSentimentColor(props.row.sentiment_score) }">
+                      {{ props.row.sentiment_score !== null ? props.row.sentiment_score.toFixed(2) : '无' }}
+                    </span>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="重要性评分">
+                    <el-rate v-model="props.row.importance_score" disabled show-score text-color="#ff9900" v-if="props.row.importance_score" />
+                    <span v-else>无</span>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="摘要" :span="2">
+                    {{ props.row.summary || '无' }}
+                  </el-descriptions-item>
+                  <el-descriptions-item label="标签" :span="2">
+                    <el-tag
+                      v-for="(tag, index) in parseTags(props.row.tags)"
+                      :key="index"
+                      size="small"
+                      style="margin-right: 5px;"
+                    >
+                      {{ tag }}
+                    </el-tag>
+                    <span v-if="!props.row.tags">无</span>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="原始数据" :span="2">
+                    <pre class="raw-data">{{ props.row.raw_data ? JSON.stringify(JSON.parse(props.row.raw_data), null, 2) : '无' }}</pre>
+                  </el-descriptions-item>
+                  <el-descriptions-item label="数据指纹" :span="2">
+                    <code>{{ props.row.checksum || '无' }}</code>
+                  </el-descriptions-item>
+                </el-descriptions>
+              </div>
+            </template>
+          </el-table-column>
           <el-table-column prop="id" label="ID" width="60" />
           <el-table-column prop="title" label="标题" min-width="300" show-overflow-tooltip />
           <el-table-column prop="source" label="来源" width="100" />
@@ -100,6 +186,7 @@
             </template>
           </el-table-column>
           <el-table-column prop="target_code" label="代码" width="100" />
+          <el-table-column prop="target_name" label="名称" width="120" show-overflow-tooltip />
           <el-table-column prop="publish_time" label="发布时间" width="160">
             <template #default="scope">
               {{ formatDateTime(scope.row.publish_time) }}
@@ -232,9 +319,12 @@
 
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh, InfoFilled } from '@element-plus/icons-vue'
+import { Refresh, InfoFilled, DataAnalysis } from '@element-plus/icons-vue'
 import axios from 'axios'
+
+const router = useRouter()
 
 // 当前表
 const currentTable = ref('news')
@@ -395,6 +485,49 @@ const getStatusText = (status) => {
   return texts[status] || status
 }
 
+// 解析关键词
+const parseKeywords = (keywordsStr) => {
+  if (!keywordsStr) return []
+  try {
+    // 如果是字符串，尝试解析 JSON
+    if (typeof keywordsStr === 'string') {
+      return JSON.parse(keywordsStr)
+    }
+    return keywordsStr
+  } catch (e) {
+    // 如果不是 JSON，直接返回原字符串分割
+    return keywordsStr.split(',')
+  }
+}
+
+// 解析标签
+const parseTags = (tagsStr) => {
+  if (!tagsStr) return []
+  try {
+    // 如果是字符串，尝试解析 JSON
+    if (typeof tagsStr === 'string') {
+      return JSON.parse(tagsStr)
+    }
+    return tagsStr
+  } catch (e) {
+    // 如果不是 JSON，直接返回原字符串分割
+    return tagsStr.split(',')
+  }
+}
+
+// 获取情感得分颜色
+const getSentimentColor = (score) => {
+  if (score === null || score === undefined) return '#999'
+  if (score > 0.3) return '#67C23A' // 绿色（正面）
+  if (score < -0.3) return '#F56C6C' // 红色（负面）
+  return '#909399' // 灰色（中性）
+}
+
+// 跳转到任务管理页面
+const goToTaskManagement = () => {
+  router.push('/collector-tasks')
+}
+
 onMounted(() => {
   loadTables()
   loadData()
@@ -415,6 +548,12 @@ onMounted(() => {
         font-size: 18px;
         font-weight: bold;
       }
+
+      .header-actions {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
     }
 
     .table-info-icon {
@@ -434,6 +573,41 @@ onMounted(() => {
       margin-top: 20px;
       display: flex;
       justify-content: flex-end;
+    }
+  }
+
+  .news-detail {
+    padding: 20px 40px;
+    background-color: #f5f7fa;
+
+    .content-text {
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 300px;
+      overflow-y: auto;
+    }
+
+    .raw-data {
+      background-color: #282c34;
+      color: #abb2bf;
+      padding: 12px;
+      border-radius: 4px;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 12px;
+      max-height: 400px;
+      overflow-y: auto;
+      margin: 0;
+    }
+
+    code {
+      background-color: #f4f4f5;
+      color: #e03e16;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-family: 'Courier New', Courier, monospace;
+      font-size: 12px;
+      word-break: break-all;
     }
   }
 }

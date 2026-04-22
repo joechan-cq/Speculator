@@ -129,11 +129,11 @@ async def create_task(request: TaskCreateRequest):
         
         # 同步注册到任务注册表
         try:
-            from services.tasks.news_task import create_news_task_from_config
-            registry_task = create_news_task_from_config(task.id)
-            services_logger.info(f"已创建并注册新任务到注册表：news_{task.id}")
+            from src.tasks.registry import task_registry
+            task_registry.reload_task(task.id)
+            services_logger.info(f"已重新加载任务到注册表：{task.id}")
         except Exception as e:
-            services_logger.warning(f"注册任务到注册表失败：{e}")
+            services_logger.warning(f"重新加载任务失败：{e}")
         
         return {'success': True, 'task': task.to_dict()}
 
@@ -160,33 +160,23 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
         # 如果任务已启用且服务正在运行，更新任务注册表中的任务实例
         if task.enabled:
             try:
-                from services.tasks.registry import task_registry
-                from services.tasks.news_task import create_news_task_from_config
+                from src.tasks.registry import task_registry
                 
-                # 检查任务是否已在注册表中
-                existing_task = task_registry.get_task(f"news_{task_id}")
-                if existing_task:
-                    # 更新现有任务的配置
-                    existing_task.interval = task.collection_interval
-                    existing_task.extra_params['target_code'] = task.target_code
-                    existing_task.extra_params['target_name'] = task.target_name
-                    # 重新计算下次执行时间
-                    from datetime import datetime, timedelta
-                    existing_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
-                    services_logger.info(f"已更新任务注册表中的任务：news_{task_id}")
-                    
-                    # 通过 WebSocket 推送任务配置更新
-                    from services.api.websocket_manager import ws_manager
-                    await ws_manager.broadcast_event(
-                        event_type='task_updated',
-                        data={
-                            'task_id': f'news_{task_id}',
-                            'task_name': task.name,
-                            'updates': update_data,
-                            'next_run': existing_task.next_run_time.isoformat()
-                        },
-                        channel='tasks'
-                    )
+                # 重新加载任务
+                task_registry.reload_task(task_id)
+                services_logger.info(f"已重新加载任务：{task_id}")
+                
+                # 通过 WebSocket 推送任务配置更新
+                from services.api.websocket_manager import ws_manager
+                await ws_manager.broadcast_event(
+                    event_type='task_updated',
+                    data={
+                        'task_id': task_id,
+                        'task_name': task.name,
+                        'updates': update_data
+                    },
+                    channel='tasks'
+                )
             except Exception as e:
                 services_logger.warning(f"更新任务注册表失败：{e}")
         
@@ -211,7 +201,7 @@ async def delete_task(task_id: int):
         
         # 同步从任务注册表中移除
         try:
-            from services.tasks.registry import task_registry
+            from src.tasks.registry import task_registry
             registry_task_id = f"news_{task_id}"
             task_registry.unregister(registry_task_id)
             services_logger.info(f"已从任务注册表中移除：{registry_task_id}")
@@ -245,25 +235,11 @@ async def enable_task(task_id: int):
         
         # 同步更新任务注册表中的任务实例
         try:
-            from services.tasks.registry import task_registry
-            from services.tasks.news_task import create_news_task_from_config
+            from src.tasks.registry import task_registry
             
-            registry_task_id = f"news_{task_id}"
-            registry_task = task_registry.get_task(registry_task_id)
-            
-            if registry_task:
-                # 任务已存在，更新状态
-                registry_task.enabled = True
-                # 重新计算下次执行时间
-                from datetime import datetime, timedelta
-                registry_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
-                # 将状态从 STOPPED 改为 PENDING，使其出现在任务队列中
-                registry_task.mark_pending()
-                services_logger.info(f"已启用任务注册表中的任务：{registry_task_id}")
-            else:
-                # 任务不存在，创建并注册（create_news_task_from_config 内部会自动注册）
-                registry_task = create_news_task_from_config(task_id)
-                services_logger.info(f"已创建并注册新任务：{registry_task_id}")
+            # 重新加载任务
+            task_registry.reload_task(task_id)
+            services_logger.info(f"已重新加载并启用任务：{task_id}")
         except Exception as e:
             services_logger.warning(f"同步任务注册表失败：{e}")
             import traceback
@@ -298,14 +274,11 @@ async def disable_task(task_id: int):
         
         # 同步更新任务注册表中的任务实例
         try:
-            from services.tasks.registry import task_registry
-            registry_task = task_registry.get_task(f"news_{task_id}")
-            if registry_task:
-                registry_task.enabled = False
-                # 禁用时清除下次执行时间
-                registry_task.next_run_time = None
-                registry_task.mark_stopped()
-                services_logger.info(f"已禁用任务注册表中的任务：news_{task_id}")
+            from src.tasks.registry import task_registry
+            
+            # 从注册表移除任务
+            task_registry.remove_task(task_id)
+            services_logger.info(f"已从注册表移除任务：{task_id}")
         except Exception as e:
             services_logger.warning(f"同步任务注册表失败：{e}")
         
@@ -342,21 +315,11 @@ async def toggle_enable_task(task_id: int):
         
         # 同步更新任务注册表中的任务实例
         try:
-            from services.tasks.registry import task_registry
-            registry_task = task_registry.get_task(f"news_{task_id}")
-            if registry_task:
-                registry_task.enabled = new_enabled
-                if not new_enabled:
-                    # 禁用时清除下次执行时间
-                    registry_task.next_run_time = None
-                    registry_task.mark_stopped()
-                else:
-                    # 启用时重新计算下次执行时间
-                    from datetime import datetime, timedelta
-                    registry_task.next_run_time = datetime.now() + timedelta(seconds=task.collection_interval)
-                    # 将状态从 STOPPED 改为 PENDING，使其出现在任务队列中
-                    registry_task.mark_pending()
-                services_logger.info(f"已同步任务注册表状态：news_{task_id} = {new_enabled}")
+            from src.tasks.registry import task_registry
+            
+            # 重新加载任务
+            task_registry.reload_task(task_id)
+            services_logger.info(f"已切换任务状态：{task_id}, enabled={new_enabled}")
         except Exception as e:
             services_logger.warning(f"同步任务注册表失败：{e}")
         
