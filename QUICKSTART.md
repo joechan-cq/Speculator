@@ -172,12 +172,12 @@ sudo systemctl start redis  # Linux
 
 **终端 2 - 启动 Celery Worker：**
 ```bash
-celery -A src.services.celery_config worker --loglevel=info
+celery -A services.celery_config worker --loglevel=info
 ```
 
 **终端 3 - 启动 FastAPI：**
 ```bash
-python -m uvicorn src.services.api.app:app --reload --host 0.0.0.0 --port 8188
+python -m uvicorn services.api.app:app --reload --host 0.0.0.0 --port 8188
 ```
 
 **终端 4 - 启动前端（可选）：**
@@ -325,7 +325,7 @@ pip install flower
 
 **启动 Flower：**
 ```bash
-celery -A src.services.celery_config flower --port=5555
+celery -A services.celery_config flower --port=5555
 ```
 
 **访问：** http://localhost:5556

@@ -4,7 +4,8 @@ WebSocket 路由
 """
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
 from typing import Optional
-from src.services.api.websocket_manager import ws_manager
+from services.api.websocket_manager import ws_manager
+from src.monitor.logger import services_logger
 import json
 
 router = APIRouter(tags=["WebSocket"])
@@ -71,5 +72,5 @@ async def websocket_endpoint(
     except WebSocketDisconnect:
         ws_manager.disconnect(connection_id)
     except Exception as e:
-        print(f"WebSocket 错误：{e}")
+        services_logger.error(f"WebSocket 错误：{e}")
         ws_manager.disconnect(connection_id)

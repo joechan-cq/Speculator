@@ -4,7 +4,7 @@
 """
 from typing import Dict, List, Optional, Type
 from datetime import datetime
-from src.services.tasks.base_task import BaseTask, TaskStatus
+from services.tasks.base_task import BaseTask, TaskStatus
 
 
 class TaskRegistry:

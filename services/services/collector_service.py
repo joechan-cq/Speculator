@@ -7,9 +7,10 @@ from typing import List, Optional, Dict, Any
 
 from .base_service import BaseService
 from src.collector.task_config_service import TaskConfigService
-from src.services.tasks.init_tasks import initialize_tasks
-from src.services.tasks.registry import task_registry
-from src.services.tasks.news_task import NewsCollectionTask
+from services.tasks.init_tasks import initialize_tasks
+from services.tasks.registry import task_registry
+from services.tasks.news_task import NewsCollectionTask
+from src.monitor.logger import services_logger
 
 
 class NewsCollectorService(BaseService):
@@ -48,7 +49,7 @@ class NewsCollectorService(BaseService):
             
             # 调用下层模块：初始化任务
             initialize_tasks()
-            print("✅ 已重新加载采集任务到注册表")
+            services_logger.info("已重新加载采集任务到注册表")
             
             # 如果立即执行，触发采集（调用下层模块）
             if immediate:
@@ -98,7 +99,7 @@ class NewsCollectorService(BaseService):
             for task_id in task_ids_to_remove:
                 task_registry.unregister(task_id)
             
-            print(f"✅ 已从任务注册表中移除 {len(task_ids_to_remove)} 个采集任务")
+            services_logger.info(f"已从任务注册表中移除 {len(task_ids_to_remove)} 个采集任务")
             
             return {
                 'success': True,
@@ -222,7 +223,7 @@ class NewsCollectorService(BaseService):
         Returns:
             任务信息
         """
-        from src.services.tasks.collector_tasks import collect_all_stocks
+        from services.tasks.collector_tasks import collect_all_stocks
         
         # 调用 Celery 任务
         task = collect_all_stocks.delay(stock_codes)

@@ -61,26 +61,26 @@ redis-cli ping
 ### 方式 1：直接运行 FastAPI
 
 ```bash
-python -m src.services.api.app
+python -m services.api.app
 ```
 
 或使用 uvicorn：
 
 ```bash
-uvicorn src.services.api.app:app --reload --host 0.0.0.0 --port 8188
+uvicorn services.api.app:app --reload --host 0.0.0.0 --port 8188
 ```
 
 ### 方式 2：使用启动脚本
 
 ```bash
 # 启动 API 服务
-python -m uvicorn src.services.api.app:app --reload
+python -m uvicorn services.api.app:app --reload
 
 # 启动 Celery Worker（另开终端）
-celery -A src.services.celery_config worker --loglevel=info
+celery -A services.celery_config worker --loglevel=info
 
 # 启动 Celery Beat 定时任务（另开终端）
-celery -A src.services.celery_config beat --loglevel=info
+celery -A services.celery_config beat --loglevel=info
 ```
 
 ### 方式 3：使用 Makefile（推荐）
@@ -168,7 +168,7 @@ FastAPI 自动生成交互式 API 文档：
 每个服务都会将状态存储到 Redis 中：
 
 ```python
-from src.services.services.collector_service import NewsCollectorService
+from services.services.collector_service import NewsCollectorService
 
 service = NewsCollectorService()
 

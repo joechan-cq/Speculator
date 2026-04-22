@@ -6,7 +6,8 @@ import asyncio
 from typing import List
 from fastapi import WebSocket, WebSocketDisconnect
 import redis.asyncio as redis
-from src.services.services.collector_service import NewsCollectorService
+from services.services.collector_service import NewsCollectorService
+from src.monitor.logger import services_logger
 
 # Redis 客户端（异步）
 redis_client = redis.Redis(
@@ -28,13 +29,13 @@ class ConnectionManager:
         """接受 WebSocket 连接"""
         await websocket.accept()
         self.active_connections.append(websocket)
-        print(f"新的 WebSocket 连接，当前连接数：{len(self.active_connections)}")
+        services_logger.info(f"新的 WebSocket 连接，当前连接数：{len(self.active_connections)}")
     
     def disconnect(self, websocket: WebSocket):
         """断开 WebSocket 连接"""
         if websocket in self.active_connections:
             self.active_connections.remove(websocket)
-        print(f"WebSocket 连接断开，当前连接数：{len(self.active_connections)}")
+        services_logger.info(f"WebSocket 连接断开，当前连接数：{len(self.active_connections)}")
     
     async def broadcast(self, message: dict):
         """广播消息给所有连接的客户端"""
@@ -86,7 +87,7 @@ async def websocket_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         manager.disconnect(websocket)
     except Exception as e:
-        print(f"WebSocket 错误：{e}")
+        services_logger.error(f"WebSocket 错误：{e}")
         manager.disconnect(websocket)
 
 
@@ -103,7 +104,7 @@ async def redis_pubsub_listener():
         'task_status_updates'
     )
     
-    print("Redis 发布订阅监听器已启动")
+    services_logger.info("Redis 发布订阅监听器已启动")
     
     try:
         async for message in pubsub.listen():
@@ -123,10 +124,10 @@ async def redis_pubsub_listener():
                     })
                     
                 except json.JSONDecodeError:
-                    print(f"JSON 解析错误：{data}")
+                    services_logger.error(f"JSON 解析错误：{data}")
     
     except Exception as e:
-        print(f"Redis 监听错误：{e}")
+        services_logger.error(f"Redis 监听错误：{e}")
     finally:
         await pubsub.unsubscribe()
         await pubsub.close()

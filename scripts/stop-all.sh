@@ -28,7 +28,7 @@ else
 fi
 
 # 查找 FastAPI/Uvicorn
-API_PID=$(pgrep -f "uvicorn.*src.services.api.app" | head -1)  # 只取主进程 PID
+API_PID=$(pgrep -f "uvicorn.*services.api.app" | head -1)  # 只取主进程 PID
 if [[ -n $API_PID ]]; then
     # 获取所有 Uvicorn 相关进程
     ALL_API_PIDS=$(pgrep -f "uvicorn")
@@ -85,9 +85,9 @@ if [[ $CONFIRM =~ ^[Yy]$ ]]; then
         pkill -9 -f "vite|npm run dev"
     fi
     
-    if pgrep -f "uvicorn.*src.services.api.app" > /dev/null 2>&1; then
+    if pgrep -f "uvicorn.*services.api.app" > /dev/null 2>&1; then
         echo "⚠️  API 服务未完全停止，强制终止..."
-        pkill -9 -f "uvicorn.*src.services.api.app"
+        pkill -9 -f "uvicorn.*services.api.app"
     fi
     
     if pgrep -f "celery.*worker" > /dev/null 2>&1; then

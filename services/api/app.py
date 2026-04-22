@@ -7,13 +7,15 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pathlib import Path
 
-from src.services.api.routes.collector import router as collector_router
-from src.services.api.routes.system import router as system_router
-from src.services.api.routes.collector_tasks import router as collector_tasks_router
-from src.services.api.routes.tasks import router as tasks_router
-from src.services.api.routes.data_viewer import router as data_viewer_router
-from src.services.api.routes.predictor import router as predictor_router
-from src.services.api.routes.websocket import websocket_endpoint
+from services.api.routes.collector import router as collector_router
+from services.api.routes.system import router as system_router
+from services.api.routes.collector_tasks import router as collector_tasks_router
+from services.api.routes.tasks import router as tasks_router
+from services.api.routes.data_viewer import router as data_viewer_router
+from services.api.routes.predictor import router as predictor_router
+from services.api.routes.logs import router as logs_router
+from services.api.routes.websocket import websocket_endpoint
+from src.monitor.logger import services_logger
 import asyncio
 
 # 创建 FastAPI 应用
@@ -39,6 +41,7 @@ app.include_router(collector_tasks_router, prefix="/api")
 app.include_router(tasks_router, prefix="/api")
 app.include_router(data_viewer_router, prefix="/api")
 app.include_router(predictor_router, prefix="/api")
+app.include_router(logs_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws")(websocket_endpoint)
@@ -74,14 +77,14 @@ async def health_check():
 @app.on_event("startup")
 async def startup_event():
     """应用启动时执行"""
-    print("🚀 Speculator API 服务启动")
+    services_logger.info("Speculator API 服务启动")
     
     # 初始化任务
-    from src.services.tasks.init_tasks import initialize_tasks
+    from services.tasks.init_tasks import initialize_tasks
     initialize_tasks()
     
     # 启动任务调度器
-    from src.services.tasks.scheduler import scheduler
+    from services.tasks.scheduler import scheduler
     await scheduler.start()
     
     # 注册 API 服务心跳
@@ -92,7 +95,7 @@ async def startup_event():
     redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
     heartbeat_key = "system:heartbeat:api"
     redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
-    print("✅ API 服务心跳已注册")
+    services_logger.info("API 服务心跳已注册")
     
     # 启动定期心跳任务
     asyncio.create_task(heartbeat_task())
@@ -112,17 +115,17 @@ async def heartbeat_task():
         try:
             redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
         except Exception as e:
-            print(f"❌ 心跳更新失败：{e}")
+            services_logger.error(f"心跳更新失败：{e}")
 
 
 # 关闭事件
 @app.on_event("shutdown")
 async def shutdown_event():
     """应用关闭时执行"""
-    print("🛑 Speculator API 服务关闭")
+    services_logger.info("Speculator API 服务关闭")
     
     # 停止任务调度器
-    from src.services.tasks.scheduler import scheduler
+    from services.tasks.scheduler import scheduler
     await scheduler.stop()
 
 
@@ -135,7 +138,7 @@ def main():
     port = config.ports.api
     
     uvicorn.run(
-        "src.services.api.app:app",
+        "services.api.app:app",
         host="0.0.0.0",
         port=port,
         reload=True

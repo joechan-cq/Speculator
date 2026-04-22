@@ -262,7 +262,7 @@ async def start_service(service: str) -> Dict[str, Any]:
             # 启动命令
             cmd = [
                 'python', '-m', 'uvicorn', 
-                'src.services.api.app:app',
+                'services.api.app:app',
                 '--host', '0.0.0.0',
                 '--port', str(config.ports.api)
             ]
@@ -287,7 +287,7 @@ async def start_service(service: str) -> Dict[str, Any]:
             project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../../'))
             
             cmd = [
-                'celery', '-A', 'src.services.celery_config',
+                'celery', '-A', 'services.celery_config',
                 'worker', '--loglevel=info', '-Q', 'collector'
             ]
             

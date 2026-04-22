@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from typing import List, Optional
 
-from src.services.services.collector_service import NewsCollectorService
+from services.services.collector_service import NewsCollectorService
 
 router = APIRouter(prefix="/collector", tags=["新闻采集"])
 
