@@ -238,9 +238,10 @@
           >
             <template v-if="form.task_type === 'market'">
               <el-option label="财新网" value="caixin" />
-              <el-option label="新浪财经（大盘）" value="sina" />
-              <el-option label="同花顺（市场）" value="ths" />
-              <el-option label="金十数据（快讯）" value="js" />
+              <el-option label="东方财富（全部）" value="eastmoney_all" />
+              <el-option label="百度经济" value="baidu_economic" />
+              <el-option label="CCTV 新闻" value="cctv" />
+              <el-option label="期货新闻" value="futures" />
             </template>
             <template v-else>
               <el-option label="东方财富" value="eastmoney" />
@@ -470,7 +471,15 @@ const editTask = (row) => {
   form.collection_interval = row.collection_interval
   form.retry_times = row.retry_times
   form.retry_interval = row.retry_interval
-  form.data_sources = row.data_sources && row.data_sources.length > 0 ? row.data_sources : ['eastmoney']
+  
+  // 处理数据源默认值
+  if (row.data_sources && row.data_sources.length > 0) {
+    form.data_sources = row.data_sources
+  } else {
+    // 根据任务类型设置默认值
+    form.data_sources = row.task_type === 'market' ? ['caixin'] : ['eastmoney']
+  }
+  
   dialogVisible.value = true
 }
 

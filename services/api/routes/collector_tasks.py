@@ -26,6 +26,7 @@ class TaskCreateRequest(BaseModel):
     collection_interval: int = Field(3600, description="采集间隔（秒）", ge=60)
     retry_times: int = Field(3, description="重试次数", ge=0)
     retry_interval: int = Field(60, description="重试间隔（秒）", ge=10)
+    data_sources: Optional[List[str]] = Field(default_factory=list, description="数据源列表")
     extra_params: Optional[Dict[str, Any]] = Field(default_factory=dict, description="扩展参数")
 
 
@@ -38,6 +39,7 @@ class TaskUpdateRequest(BaseModel):
     collection_interval: Optional[int] = Field(None, description="采集间隔（秒）", ge=60)
     retry_times: Optional[int] = Field(None, description="重试次数", ge=0)
     retry_interval: Optional[int] = Field(None, description="重试间隔（秒）", ge=10)
+    data_sources: Optional[List[str]] = Field(None, description="数据源列表")
     enabled: Optional[bool] = Field(None, description="是否启用")
     extra_params: Optional[Dict[str, Any]] = Field(None, description="扩展参数")
 

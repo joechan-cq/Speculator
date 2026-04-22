@@ -247,7 +247,7 @@ class NewsCollector:
         从指定数据源采集市场新闻
         
         Args:
-            source: 数据源（caixin/sina/ths/js）
+            source: 数据源（caixin/eastmoney_all/baidu_economic/cctv/futures）
             
         Returns:
             dict: 采集结果统计
@@ -255,15 +255,14 @@ class NewsCollector:
         try:
             if source == 'caixin':
                 df = ak.stock_news_main_cx()
-            elif source == 'sina':
-                # 新浪财经市场新闻（大盘）
-                df = ak.stock_news_sina(symbol='大盘')
-            elif source == 'ths':
-                # 同花顺市场新闻
-                df = ak.stock_news_ths(symbol='市场')
-            elif source == 'js':
-                # 金十数据快讯
-                df = ak.js_news(timestamp=datetime.now().strftime('%Y%m%d'))
+            elif source == 'eastmoney_all':
+                df = ak.stock_news_em(symbol='全部')
+            elif source == 'baidu_economic':
+                df = ak.news_economic_baidu()
+            elif source == 'cctv':
+                df = ak.news_cctv()
+            elif source == 'futures':
+                df = ak.futures_news_shmet()
             else:
                 raise ValueError(f"不支持的市场新闻数据源：{source}")
             
@@ -274,8 +273,8 @@ class NewsCollector:
             # 转换为 NewsItem 列表
             if source == 'caixin':
                 news_list = self._parse_market_dataframe(df, source)
-            elif source == 'js':
-                news_list = self._parse_js_news_dataframe(df)
+            elif source in ['baidu_economic', 'cctv', 'futures']:
+                news_list = self._parse_general_news_dataframe(df, source)
             else:
                 news_list = self._parse_dataframe(df, 'market', 'all', '市场', source)
             
@@ -351,6 +350,12 @@ class NewsCollector:
         
         for _, row in df.iterrows():
             try:
+                # 获取标题并检查是否为空
+                title = row.get('title') or row.get('新闻标题') or ''
+                if not title or str(title).strip() == '':
+                    logger.warning(f"跳过空标题新闻：source={source}")
+                    continue
+                
                 news = NewsItem.from_akshare(
                     row=row.to_dict(),
                     news_type=news_type,
@@ -380,6 +385,12 @@ class NewsCollector:
         
         for _, row in df.iterrows():
             try:
+                # 检查摘要（标题）是否为空
+                summary = row.get('summary', '')
+                if not summary or str(summary).strip() == '':
+                    logger.warning(f"跳过空标题新闻：source={source}")
+                    continue
+                
                 # 从 URL 中提取时间戳（如果有）
                 publish_time = datetime.now()
                 url = row.get('url', '')
@@ -405,6 +416,65 @@ class NewsCollector:
                 news_list.append(news)
             except Exception as e:
                 logger.warning(f"解析市场新闻失败：{e}")
+                continue
+        
+        return news_list
+    
+    def _parse_general_news_dataframe(self, df: pd.DataFrame, source: str) -> List[NewsItem]:
+        """
+        解析通用新闻 DataFrame（百度经济、CCTV、期货等）
+        
+        Args:
+            df: AKShare 返回的 DataFrame
+            source: 数据源标识
+            
+        Returns:
+            List[NewsItem]: 新闻列表
+        """
+        news_list = []
+        
+        for _, row in df.iterrows():
+            try:
+                # 尝试从不同列名获取标题和内容
+                title = row.get('title') or row.get('新闻标题') or row.get('content') or row.get('新闻内容') or ''
+                
+                # 跳过空标题
+                if not title or str(title).strip() == '':
+                    logger.warning(f"跳过空标题新闻：source={source}")
+                    continue
+                
+                content = row.get('content') or row.get('新闻内容') or title
+                url = row.get('url') or row.get('链接') or ''
+                
+                # 尝试解析发布时间
+                publish_time = datetime.now()
+                time_str = row.get('date') or row.get('日期') or row.get('发布时间')
+                if time_str:
+                    try:
+                        # 尝试多种时间格式
+                        for fmt in ['%Y-%m-%d', '%Y-%m-%d %H:%M:%S', '%Y/%m/%d', '%Y%m%d']:
+                            try:
+                                publish_time = datetime.strptime(str(time_str)[:19], fmt)
+                                break
+                            except:
+                                continue
+                    except:
+                        pass
+                
+                news = NewsItem(
+                    title=str(title)[:200],
+                    content=str(content)[:1000],
+                    source=source,
+                    url=url,
+                    publish_time=publish_time,
+                    news_type='market',
+                    target_code='all',
+                    target_name='市场',
+                    keywords=[]
+                )
+                news_list.append(news)
+            except Exception as e:
+                logger.warning(f"解析通用新闻失败：{e}")
                 continue
         
         return news_list
