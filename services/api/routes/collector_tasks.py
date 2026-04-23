@@ -410,7 +410,7 @@ async def get_stats_summary():
         # 已启用但当前未运行的任务
         enabled_not_running = [t for t in all_tasks if t.enabled and not t.is_running]
         
-        total_news = sum(task.total_news for task in all_tasks)
+        total_news = sum(task.total_collected for task in all_tasks)
         total_runs = sum(task.total_runs for task in all_tasks)
         success_runs = sum(task.success_runs for task in all_tasks)
         failed_runs = sum(task.failed_runs for task in all_tasks)

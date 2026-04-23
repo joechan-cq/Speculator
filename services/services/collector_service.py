@@ -265,7 +265,7 @@ class NewsCollectorService(BaseService):
                 'total_tasks': len(all_tasks),
                 'enabled_tasks': len([t for t in all_tasks if t.enabled]),
                 'total_runs': sum(t.total_runs for t in all_tasks),
-                'total_news': sum(t.total_news for t in all_tasks),
+                'total_collected': sum(t.total_collected for t in all_tasks),
                 'success_rate': self._calculate_success_rate(all_tasks)
             }
     
