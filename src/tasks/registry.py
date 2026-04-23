@@ -93,7 +93,7 @@ class TaskRegistry:
         services_logger.info("开始加载新闻采集任务...")
         collector_query = """
             SELECT id, name, description, task_type, target, target_code,
-                   data_sources, collect_interval,
+                   data_sources, collection_interval,
                    enabled, total_runs, success_runs, failed_runs,
                    last_run, next_run, total_collected,
                    created_at, updated_at, created_by, is_deleted
@@ -117,7 +117,7 @@ class TaskRegistry:
                     'target': row[4],
                     'target_code': row[5],
                     'sources': row[6] if row[6] else [],
-                    'collect_interval': row[7],
+                    'collection_interval': row[7],
                     'total_runs': row[9],
                     'success_runs': row[10],
                     'failed_runs': row[11],
@@ -165,6 +165,10 @@ class TaskRegistry:
     def get_enabled_tasks(self) -> List[BaseTask]:
         """获取所有启用的任务"""
         return [task for task in self._tasks.values() if task.enabled]
+    
+    def get_sentiment_enabled_tasks(self) -> List[BaseTask]:
+        """获取所有启用的情绪分析任务（用于 SimpleTaskScheduler 调度）"""
+        return [task for task in self._tasks.values() if task.enabled and task.task_type == TaskType.SENTIMENT]
     
     def get_running_tasks(self) -> List[BaseTask]:
         """获取所有运行中的任务"""

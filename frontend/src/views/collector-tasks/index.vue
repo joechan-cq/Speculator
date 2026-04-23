@@ -4,36 +4,30 @@
       <template #header>
         <div class="card-header">
           <span class="title">任务管理</span>
-          <div class="header-actions">
-            <el-tag :type="serviceRunning ? 'success' : 'info'" size="large">
-              <el-icon><component :is="serviceRunning ? 'VideoPlay' : 'VideoPause'" /></el-icon>
-              {{ serviceRunning ? '服务运行中' : '服务已停止' }}
-            </el-tag>
-          </div>
         </div>
       </template>
-
-      <!-- 服务已停止提示 -->
-      <div class="service-monitor stopped" v-if="!serviceRunning">
-        <el-alert
-          title="采集服务已停止"
-          type="warning"
-          :closable="false"
-          show-icon
-          class="stop-hint"
-        >
-          点击下面的按钮启动采集服务，系统将按照任务配置自动执行新闻采集。
-          <el-button type="primary" size="small" @click="handleStartService" style="margin-left: 12px;">
-            <el-icon><VideoPlay /></el-icon>
-            启动服务
-          </el-button>
-        </el-alert>
-      </div>
 
       <!-- 标签页 -->
       <el-tabs v-model="activeTab" class="task-tabs">
         <el-tab-pane label="新闻采集任务" name="collector">
           <div class="tab-content">
+            <!-- 服务状态提示 -->
+            <div class="service-monitor stopped" v-if="!serviceRunning">
+              <el-alert
+                title="采集服务已停止"
+                type="warning"
+                :closable="false"
+                show-icon
+                class="stop-hint"
+              >
+                点击下面的按钮启动采集服务，系统将按照任务配置自动执行新闻采集。
+                <el-button type="primary" size="small" @click="handleStartService" style="margin-left: 12px;">
+                  <el-icon><VideoPlay /></el-icon>
+                  启动服务
+                </el-button>
+              </el-alert>
+            </div>
+
             <div class="tab-header">
               <div class="tab-title">新闻采集任务</div>
               <el-button type="primary" @click="createTask" :disabled="!serviceRunning">
@@ -74,8 +68,7 @@
             </div>
 
             <!-- 任务列表 -->
-            <div :class="{ 'table-disabled': !serviceRunning }">
-              <el-table :data="tasks" v-loading="loading" :style="{ opacity: !serviceRunning ? 0.5 : 1 }" style="width: 100%" stripe>
+            <el-table :data="tasks" v-loading="loading" style="width: 100%" stripe>
                 <el-table-column prop="name" label="任务名称" min-width="150" />
                 <el-table-column prop="task_type" label="类型" width="100">
                   <template #default="{ row }">
@@ -92,8 +85,8 @@
                 </el-table-column>
                 <el-table-column label="状态" width="100">
                   <template #default="{ row }">
-                    <el-tag :type="row.enabled ? 'success' : 'info'" :effect="!serviceRunning ? 'plain' : 'dark'">
-                      {{ row.enabled && serviceRunning ? '已启用' : '已禁用' }}
+                    <el-tag :type="row.enabled ? 'success' : 'info'">
+                      {{ row.enabled ? '已启用' : '已禁用' }}
                     </el-tag>
                   </template>
                 </el-table-column>
@@ -108,7 +101,7 @@
                   <template #default="{ row }">
                     <div class="stats-cell">
                       <span>运行：{{ row.total_runs }}</span>
-                      <span>新闻：{{ row.total_news }}</span>
+                      <span>采集：{{ row.total_collected }}</span>
                     </div>
                   </template>
                 </el-table-column>
@@ -158,7 +151,6 @@
                   </template>
                 </el-table-column>
               </el-table>
-            </div>
           </div>
         </el-tab-pane>
 
@@ -166,53 +158,51 @@
           <div class="tab-content">
             <div class="tab-header">
               <div class="tab-title">情绪分析任务</div>
-              <el-button type="primary" @click="createSentimentTask" :disabled="!serviceRunning">
+              <el-button type="primary" @click="createSentimentTask">
                 <el-icon><Plus /></el-icon>
                 新建任务
               </el-button>
             </div>
             <!-- 情绪分析任务列表 -->
-            <div :class="{ 'table-disabled': !serviceRunning }">
-              <el-table :data="sentimentTasks" v-loading="loading" :style="{ opacity: !serviceRunning ? 0.5 : 1 }" style="width: 100%" stripe>
-                <el-table-column prop="name" label="任务名称" min-width="150" />
-                <el-table-column prop="description" label="任务描述" min-width="200" show-overflow-tooltip />
-                <el-table-column label="状态" width="100">
-                  <template #default="{ row }">
-                    <el-tag :type="row.enabled ? 'success' : 'info'" :effect="!serviceRunning ? 'plain' : 'dark'">
-                      {{ row.enabled && serviceRunning ? '已启用' : '已禁用' }}
-                    </el-tag>
-                  </template>
-                </el-table-column>
-                <el-table-column label="时间范围" width="120">
-                  <template #default="{ row }">
-                    {{ row.time_range_hours ? `${row.time_range_hours}小时` : '不限' }}
-                  </template>
-                </el-table-column>
-                <el-table-column label="批次大小" width="100">
-                  <template #default="{ row }">
-                    {{ row.batch_size }}
-                  </template>
-                </el-table-column>
-                <el-table-column label="操作" width="280" fixed="right">
-                  <template #default="{ row }">
-                    <div class="action-buttons">
-                      <el-button size="small" type="success" @click="runSentimentTask(row)" :disabled="!row.enabled || !serviceRunning">
-                        <el-icon><VideoPlay /></el-icon>
-                        执行
-                      </el-button>
-                      <el-button size="small" @click="editSentimentTask(row)" :disabled="!serviceRunning">
-                        <el-icon><Edit /></el-icon>
-                        编辑
-                      </el-button>
-                      <el-button size="small" type="danger" @click="deleteSentimentTask(row)" :disabled="!serviceRunning">
-                        <el-icon><Delete /></el-icon>
-                        删除
-                      </el-button>
-                    </div>
-                  </template>
-                </el-table-column>
-              </el-table>
-            </div>
+            <el-table :data="sentimentTasks" v-loading="loading" style="width: 100%" stripe>
+              <el-table-column prop="name" label="任务名称" min-width="150" />
+              <el-table-column prop="description" label="任务描述" min-width="200" show-overflow-tooltip />
+              <el-table-column label="状态" width="100">
+                <template #default="{ row }">
+                  <el-tag :type="row.enabled ? 'success' : 'info'">
+                    {{ row.enabled ? '已启用' : '已禁用' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column label="时间范围" width="120">
+                <template #default="{ row }">
+                  {{ row.time_range_hours ? `${row.time_range_hours}小时` : '不限' }}
+                </template>
+              </el-table-column>
+              <el-table-column label="批次大小" width="100">
+                <template #default="{ row }">
+                  {{ row.batch_size }}
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="280" fixed="right">
+                <template #default="{ row }">
+                  <div class="action-buttons">
+                    <el-button size="small" type="success" @click="runSentimentTask(row)" :disabled="!row.enabled">
+                      <el-icon><VideoPlay /></el-icon>
+                      执行
+                    </el-button>
+                    <el-button size="small" @click="editSentimentTask(row)">
+                      <el-icon><Edit /></el-icon>
+                      编辑
+                    </el-button>
+                    <el-button size="small" type="danger" @click="deleteSentimentTask(row)">
+                      <el-icon><Delete /></el-icon>
+                      删除
+                    </el-button>
+                  </div>
+                </template>
+              </el-table-column>
+            </el-table>
           </div>
         </el-tab-pane>
       </el-tabs>
@@ -881,9 +871,6 @@ const formatInterval = (seconds) => {
 
 // 获取任务状态类型
 const getStatusType = (row) => {
-  if (!serviceRunning.value) {
-    return 'info' // 服务未启动
-  }
   if (!row.enabled) {
     return 'info' // 任务已禁用
   }
@@ -895,9 +882,6 @@ const getStatusType = (row) => {
 
 // 获取任务状态标签
 const getStatusLabel = (row) => {
-  if (!serviceRunning.value) {
-    return '未启动' // 服务未启动
-  }
   if (!row.enabled) {
     return '已禁用' // 任务已禁用
   }

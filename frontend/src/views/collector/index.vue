@@ -195,7 +195,7 @@ const uptime = computed(() => {
 })
 
 const totalNewsCollected = computed(() => {
-  return status.value.total_news || 0
+  return status.value.total_collected || 0
 })
 
 // 加载服务状态

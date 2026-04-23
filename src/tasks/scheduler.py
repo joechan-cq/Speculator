@@ -58,8 +58,8 @@ class SimpleTaskScheduler:
         """检查并执行到期的任务"""
         now = datetime.now()
         
-        # 从注册表获取所有启用的待执行任务
-        all_tasks = task_registry.get_enabled_tasks()
+        # 从注册表获取所有启用的情绪分析任务
+        all_tasks = task_registry.get_sentiment_enabled_tasks()
         
         for task in all_tasks:
             if task.status == TaskStatus.RUNNING:
