@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import List, Optional, Dict, Any
 
 from .base_service import BaseService
-from src.collector.task_config_service import TaskConfigService
+from src.collector.collect_task_config_service import TaskConfigService
 from src.tasks.registry import task_registry
 from src.tasks.collector_task import CollectorTask
 from src.monitor.logger import services_logger
@@ -208,7 +208,7 @@ class NewsCollectorService(BaseService):
         Returns:
             任务状态信息
         """
-        from src.collector.task_scheduler import get_task_status
+        from src.collector.collect_task_scheduler import get_task_status
         return get_task_status(task_id)
     
     def _trigger_immediate_collection(self, stock_codes: List[str]) -> Dict[str, Any]:

@@ -5,7 +5,7 @@
 from typing import List, Dict, Any, Optional
 from src.storage.database import Database
 from src.storage.news_schema import init_database
-from src.collector.task_config_service import TaskConfigService
+from src.collector.collect_task_config_service import TaskConfigService
 from config import get_config
 
 
