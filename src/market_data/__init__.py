@@ -1,12 +1,25 @@
 """
 Market Data Module
 基于 AKShare 封装的股市数据模块，支持多数据源容错
+
+提供以下数据服务:
+- 实时行情、K 线数据
+- 财务数据（三大报表、财务指标）
+- 行业分析（行业分类、行情、资金流）
+- 估值分析（PE/PB/DCF）
+- 资金流向（主力/北向/龙虎榜）
 """
 
 import akshare as ak
 import pandas as pd
 from typing import Literal, Optional, List, Dict, Any
 from datetime import datetime
+
+# 导入新增的数据服务
+from .financial_data import FinancialDataService
+from .industry_data import IndustryDataService
+from .valuation_data import ValuationDataService
+from .capital_flow import CapitalFlowService
 
 DataSourceType = Literal["ths", "em", "sina", "eastmoney"]
 
@@ -514,3 +527,118 @@ class Stock:
     
     def __repr__(self):
         return f"Stock({self.code})"
+
+
+# ============== 新增数据服务便捷函数 ==============
+
+def get_financial_service() -> FinancialDataService:
+    """获取财务数据服务实例"""
+    return FinancialDataService()
+
+
+def get_industry_service() -> IndustryDataService:
+    """获取行业数据服务实例"""
+    return IndustryDataService()
+
+
+def get_valuation_service() -> ValuationDataService:
+    """获取估值数据服务实例"""
+    return ValuationDataService()
+
+
+def get_capital_flow_service() -> CapitalFlowService:
+    """获取资金流向服务实例"""
+    return CapitalFlowService()
+
+
+# 便捷函数：获取三大财务报表
+def get_financial_statements(symbol: str, report_type: str = "report") -> Dict[str, pd.DataFrame]:
+    """
+    获取三大财务报表
+    
+    Args:
+        symbol: 股票代码
+        report_type: 报表类型
+    
+    Returns:
+        三大报表字典
+    """
+    service = FinancialDataService()
+    return service.get_all_financial_statements(symbol, report_type)
+
+
+# 便捷函数：获取财务指标
+def get_financial_indicators(symbol: str) -> pd.DataFrame:
+    """获取财务指标"""
+    service = FinancialDataService()
+    return service.get_financial_indicators(symbol)
+
+
+# 便捷函数：获取行业信息
+def get_industry_info(industry_name: str) -> Dict[str, Any]:
+    """
+    获取行业综合信息
+    
+    Args:
+        industry_name: 行业名称
+    
+    Returns:
+        行业信息字典
+    """
+    service = IndustryDataService()
+    quote = service.get_industry_quote(industry_name)
+    constituents = service.get_industry_constituents(industry_name)
+    pe_data = service.get_industry_pe(industry_name)
+    
+    return {
+        "quote": quote,
+        "constituents": constituents,
+        "pe": pe_data
+    }
+
+
+# 便捷函数：获取估值指标
+def get_valuation(symbol: str) -> Dict[str, Any]:
+    """获取股票估值指标"""
+    service = ValuationDataService()
+    return service.get_stock_valuation(symbol)
+
+
+# 便捷函数：计算 DCF
+def calculate_dcf(
+    symbol: str,
+    free_cash_flow: float,
+    growth_rate: float = 0.15,
+    discount_rate: float = 0.10,
+    terminal_growth: float = 0.03
+) -> Dict[str, Any]:
+    """计算 DCF 估值"""
+    service = ValuationDataService()
+    return service.calculate_dcf(
+        symbol,
+        free_cash_flow,
+        growth_rate,
+        discount_rate,
+        terminal_growth
+    )
+
+
+# 便捷函数：获取资金流向
+def get_capital_flow(symbol: str) -> Dict[str, Any]:
+    """获取股票资金流向"""
+    service = CapitalFlowService()
+    return service.analyze_capital_flow(symbol)
+
+
+# 便捷函数：获取北向资金持股
+def get_northbound_holdings(symbol: str) -> pd.DataFrame:
+    """获取北向资金持股数据"""
+    service = CapitalFlowService()
+    return service.get_northbound_flow(symbol)
+
+
+# 便捷函数：获取龙虎榜
+def get_dragon_tiger_list(symbol: str) -> pd.DataFrame:
+    """获取龙虎榜数据"""
+    service = CapitalFlowService()
+    return service.get_dragon_tiger_list(symbol)

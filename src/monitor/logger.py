@@ -157,6 +157,11 @@ def get_services_logger(level: str = 'info') -> Logger:
     return get_logger('services', level)
 
 
+def get_agent_logger(level: str = 'info') -> Logger:
+    """获取 Agent 模块日志记录器"""
+    return get_logger('agent', level)
+
+
 # 模块级别的快捷 logger
 collector_logger = get_collector_logger()
 market_data_logger = get_market_data_logger()
@@ -165,3 +170,4 @@ mobile_control_logger = get_mobile_control_logger()
 system_logger = get_system_logger()
 predictor_logger = get_predictor_logger()
 services_logger = get_services_logger()
+agent_logger = get_agent_logger()

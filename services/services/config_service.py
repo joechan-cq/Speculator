@@ -173,7 +173,7 @@ class ConfigService:
         logger.info(f"配置已保存到：{self.config_path}")
     
     def get_llm_config(self) -> Dict[str, Any]:
-        """获取大模型配置"""
+        """获取大模型配置（情绪分析）"""
         config = self.get_config('llm')
         if config is None:
             config = {}
@@ -190,7 +190,7 @@ class ConfigService:
     
     def update_llm_config(self, llm_config: Dict[str, Any]) -> bool:
         """
-        更新大模型配置
+        更新大模型配置（情绪分析）
         
         Args:
             llm_config: LLM 配置字典
@@ -204,6 +204,40 @@ class ConfigService:
         for key, value in llm_config.items():
             if value is not None:  # 只更新非 None 值
                 updates[f'llm.{key}'] = value
+        
+        return self.update_batch(updates, save=True)
+    
+    def get_agent_llm_config(self) -> Dict[str, Any]:
+        """获取 AI Agent 大模型配置"""
+        config = self.get_config('agent_llm')
+        if config is None:
+            config = {}
+        
+        # 返回完整配置（包括默认值）
+        return {
+            'api_key': config.get('api_key', ''),
+            'model': config.get('model', 'gpt-3.5-turbo'),
+            'base_url': config.get('base_url', 'https://api.openai.com/v1'),
+            'temperature': config.get('temperature', 0.7),
+            'max_tokens': config.get('max_tokens', 2000),
+        }
+    
+    def update_agent_llm_config(self, agent_llm_config: Dict[str, Any]) -> bool:
+        """
+        更新 AI Agent 大模型配置
+        
+        Args:
+            agent_llm_config: Agent LLM 配置字典
+            
+        Returns:
+            bool: 是否成功
+        """
+        updates = {}
+        
+        # 构建批量更新
+        for key, value in agent_llm_config.items():
+            if value is not None:  # 只更新非 None 值
+                updates[f'agent_llm.{key}'] = value
         
         return self.update_batch(updates, save=True)
 

@@ -29,7 +29,13 @@ const routes = [
         path: '/stock-analysis',
         name: 'StockAnalysis',
         component: () => import('@/views/stock-analysis/index.vue'),
-        meta: { title: '股票分析', icon: 'TrendCharts' }
+        meta: { title: 'K 线预测', icon: 'TrendCharts' }
+      },
+      {
+        path: '/ai-agent',
+        name: 'AIAgent',
+        component: () => import('@/views/ai-agent/index.vue'),
+        meta: { title: 'AI 股票分析', icon: 'ChatDotRound' }
       },
       {
         path: '/logs',

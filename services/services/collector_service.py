@@ -1,114 +1,68 @@
 """
-新闻采集服务（API 适配层）
-负责衔接前端 API 和下层 collector 模块
+新闻采集服务（重构版）
+移除 start/stop，改为应用启动时自动加载
 """
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 
-from .base_service import BaseService
 from src.collector.collect_task_config_service import TaskConfigService
 from src.tasks.registry import task_registry
-from src.tasks.collector_task import CollectorTask
 from src.monitor.logger import services_logger
 
 
-class NewsCollectorService(BaseService):
-    """新闻采集服务（API 适配层）"""
+class NewsCollectorService:
+    """
+    新闻采集服务
+    
+    职责：
+    1. 提供采集状态查询
+    2. 提供立即采集功能
+    3. 提供任务统计信息
+    
+    注意：
+    - 移除了 start/stop 方法
+    - 任务在应用启动时自动加载到调度器
+    - 前端通过任务启用/禁用状态来控制采集
+    """
     
     def __init__(self):
-        super().__init__('collector')
+        """初始化服务"""
+        pass
     
-    def start(self, stock_codes: List[str], immediate: bool = False) -> Dict[str, Any]:
+    def get_status(self) -> Dict[str, Any]:
         """
-        启动新闻采集服务
-        
-        Args:
-            stock_codes: 股票代码列表
-            immediate: 是否立即执行一次采集
-            
-        Returns:
-            操作结果
-        """
-        try:
-            # 检查服务状态
-            status = self._get_status()
-            if status.get('status') == 'running':
-                return {
-                    'success': False,
-                    'message': '服务已在运行中'
-                }
-            
-            # 更新服务状态
-            self._save_status({
-                'service': 'collector',
-                'status': 'running',
-                'started_at': datetime.now().isoformat(),
-                'stock_codes': stock_codes
-            })
-            
-            # 任务注册表会自动从数据库加载任务，无需手动初始化
-            services_logger.info("采集任务已从数据库加载到注册表")
-            
-            # 如果立即执行，触发采集（调用下层模块）
-            if immediate:
-                self._trigger_immediate_collection(stock_codes)
-            
-            return {
-                'success': True,
-                'message': f'新闻采集服务已启动，监控 {len(stock_codes)} 只股票',
-                'stock_count': len(stock_codes),
-                'immediate_executed': immediate
-            }
-            
-        except Exception as e:
-            return {
-                'success': False,
-                'message': f'启动失败：{str(e)}'
-            }
-    
-    def stop(self) -> Dict[str, Any]:
-        """
-        停止新闻采集服务
+        获取采集服务状态
         
         Returns:
-            操作结果
+            服务状态信息
         """
-        try:
-            status = self._get_status()
-            if status.get('status') != 'running':
-                return {
-                    'success': False,
-                    'message': '服务未运行'
-                }
-            
-            # 更新服务状态
-            self._save_status({
-                'service': 'collector',
-                'status': 'stopped',
-                'started_at': None
-            })
-            
-            # 调用下层模块：清除任务注册表
-            task_ids_to_remove = [
-                task.task_id for task in task_registry.get_all_tasks()
-                if task.task_type.value == 'collector'
-            ]
-            
-            for task_id in task_ids_to_remove:
-                task_registry.unregister(f"collector:{task_id}")
-            
-            services_logger.info(f"已从任务注册表中移除 {len(task_ids_to_remove)} 个采集任务")
-            
-            return {
-                'success': True,
-                'message': '新闻采集服务已停止'
-            }
-            
-        except Exception as e:
-            return {
-                'success': False,
-                'message': f'停止失败：{str(e)}'
-            }
+        # 从任务注册表获取状态
+        all_tasks = task_registry.get_all_tasks()
+        collector_tasks = [
+            t for t in all_tasks 
+            if t.task_type.value == 'collector'
+        ]
+        
+        enabled_tasks = [t for t in collector_tasks if t.enabled]
+        running_tasks = [t for t in collector_tasks if t.is_running]
+        
+        # 判断服务是否"运行中"（有启用的任务且在运行）
+        is_running = len(enabled_tasks) > 0 and len(running_tasks) > 0
+        
+        # 获取统计信息
+        task_stats = self._get_task_stats()
+        
+        return {
+            'is_running': is_running,
+            'enabled_tasks_count': len(enabled_tasks),
+            'running_tasks_count': len(running_tasks),
+            'total_tasks_count': len(collector_tasks),
+            'total_runs': task_stats['total_runs'],
+            'total_collected': task_stats['total_collected'],
+            'success_rate': task_stats['success_rate'],
+            'last_run': task_stats.get('last_run'),
+            'task_stats': task_stats
+        }
     
     def collect_now(self, stock_codes: Optional[List[str]] = None) -> Dict[str, Any]:
         """
@@ -122,8 +76,20 @@ class NewsCollectorService(BaseService):
         """
         try:
             if not stock_codes:
-                status = self._get_status()
-                stock_codes = status.get('stock_codes', [])
+                # 如果没有指定，从启用的任务中获取
+                enabled_tasks = [
+                    t for t in task_registry.get_all_tasks()
+                    if t.task_type.value == 'collector' and t.enabled
+                ]
+                if not enabled_tasks:
+                    return {
+                        'success': False,
+                        'message': '没有启用的采集任务，请先在任务管理中启用任务'
+                    }
+                
+                # 使用第一个任务的配置
+                first_task = enabled_tasks[0]
+                stock_codes = [first_task.target_code] if first_task.target_code else []
             
             if not stock_codes:
                 return {
@@ -131,13 +97,12 @@ class NewsCollectorService(BaseService):
                     'message': '未指定股票代码列表'
                 }
             
-            # 调用下层模块：触发采集
+            # 触发采集
             result = self._trigger_immediate_collection(stock_codes)
             
             return {
                 'success': True,
-                'message': f'已触发采集任务，监控 {len(stock_codes)} 只股票',
-                'task_id': result.get('task_id'),
+                'message': f'已触发采集任务',
                 'stock_count': len(stock_codes)
             }
             
@@ -147,60 +112,9 @@ class NewsCollectorService(BaseService):
                 'message': f'采集失败：{str(e)}'
             }
     
-    def get_status(self) -> Dict[str, Any]:
-        """
-        获取服务状态
-        
-        Returns:
-            服务状态信息
-        """
-        status = self._get_status()
-        
-        # 计算运行时长
-        if status.get('started_at'):
-            started_at = datetime.fromisoformat(status['started_at'])
-            uptime = datetime.now() - started_at
-            status['uptime'] = str(uptime)
-        
-        # 获取任务统计（调用下层模块）
-        status['task_stats'] = self._get_task_stats()
-        
-        return status
-    
-    def update_config(self, **kwargs) -> Dict[str, Any]:
-        """
-        更新服务配置（调用下层模块）
-        
-        Args:
-            **kwargs: 配置项
-            
-        Returns:
-            操作结果
-        """
-        try:
-            # 这里应该调用 collector 模块的配置管理功能
-            # 暂时只更新 Redis 中的配置
-            config = self._get_status().get('config', {})
-            config.update(kwargs)
-            
-            status = self._get_status()
-            status['config'] = config
-            self._save_status(status)
-            
-            return {
-                'success': True,
-                'message': '配置已更新'
-            }
-            
-        except Exception as e:
-            return {
-                'success': False,
-                'message': f'更新配置失败：{str(e)}'
-            }
-    
     def get_task_status(self, task_id: str) -> Dict[str, Any]:
         """
-        获取任务状态（调用下层模块）
+        获取任务状态
         
         Args:
             task_id: 任务 ID
@@ -213,7 +127,7 @@ class NewsCollectorService(BaseService):
     
     def _trigger_immediate_collection(self, stock_codes: List[str]) -> Dict[str, Any]:
         """
-        触发立即采集（调用下层模块）
+        触发立即采集
         
         Args:
             stock_codes: 股票代码列表
@@ -221,7 +135,6 @@ class NewsCollectorService(BaseService):
         Returns:
             任务信息
         """
-        # 创建采集任务并执行
         from src.tasks.collector_task import CollectorTask
         
         task = CollectorTask(
@@ -240,20 +153,14 @@ class NewsCollectorService(BaseService):
         import asyncio
         result = asyncio.run(task.execute())
         
-        # 更新最后运行时间
-        status = self._get_status()
-        status['last_run'] = datetime.now().isoformat()
-        self._save_status(status)
-        
         return {
             'success': result.get('success', False),
-            'message': result.get('message', '采集完成'),
-            'status': 'completed'
+            'message': result.get('message', '采集完成')
         }
     
     def _get_task_stats(self) -> Dict[str, Any]:
         """
-        获取任务统计（调用下层模块）
+        获取任务统计信息
         
         Returns:
             任务统计信息
@@ -266,7 +173,8 @@ class NewsCollectorService(BaseService):
                 'enabled_tasks': len([t for t in all_tasks if t.enabled]),
                 'total_runs': sum(t.total_runs for t in all_tasks),
                 'total_collected': sum(t.total_collected for t in all_tasks),
-                'success_rate': self._calculate_success_rate(all_tasks)
+                'success_rate': self._calculate_success_rate(all_tasks),
+                'last_run': self._get_last_run_time(all_tasks)
             }
     
     def _calculate_success_rate(self, tasks) -> float:
@@ -277,3 +185,12 @@ class NewsCollectorService(BaseService):
         
         success_runs = sum(t.success_runs for t in tasks)
         return round(success_runs / total_runs * 100, 2)
+    
+    def _get_last_run_time(self, tasks) -> Optional[str]:
+        """获取最后运行时间"""
+        last_run = None
+        for task in tasks:
+            if task.last_run:
+                if last_run is None or task.last_run > last_run:
+                    last_run = task.last_run
+        return last_run.isoformat() if last_run else None

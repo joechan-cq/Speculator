@@ -17,7 +17,6 @@ src/services/
 │   └── websocket.py            # WebSocket 实时推送
 ├── services/                   # 服务层
 │   ├── __init__.py
-│   ├── base_service.py         # 服务基类
 │   └── collector_service.py    # 新闻采集服务
 └── tasks/                      # 任务层
     ├── __init__.py
@@ -104,20 +103,6 @@ make start-worker
 curl http://localhost:8188/api/collector/status
 ```
 
-### 启动新闻采集
-
-```bash
-curl -X POST http://localhost:8188/api/collector/start \
-  -H "Content-Type: application/json" \
-  -d '{"stock_codes": ["600519", "300750"], "immediate": true}'
-```
-
-### 停止新闻采集
-
-```bash
-curl -X POST http://localhost:8188/api/collector/stop
-```
-
 ### 立即采集
 
 ```bash
@@ -165,7 +150,7 @@ FastAPI 自动生成交互式 API 文档：
 
 ## 📝 服务状态管理
 
-每个服务都会将状态存储到 Redis 中：
+服务提供状态查询和立即执行功能：
 
 ```python
 from services.services.collector_service import NewsCollectorService
@@ -176,19 +161,9 @@ service = NewsCollectorService()
 status = service.get_status()
 print(status)
 
-# 启动服务
-result = service.start(
-    stock_codes=['600519', '300750'],
-    immediate=True
-)
-
-# 停止服务
-result = service.stop()
-
-# 更新配置
-result = service.update_config(
-    batch_size=20,
-    delay_between_requests=2
+# 立即采集
+result = service.collect_now(
+    stock_codes=['600519', '300750']
 )
 ```
 
@@ -198,23 +173,18 @@ result = service.update_config(
 
 ```python
 # src/services/services/predictor_service.py
-from .base_service import BaseService
 
-class PredictorService(BaseService):
+class PredictorService:
     def __init__(self):
-        super().__init__('predictor')
-    
-    def start(self, **kwargs):
-        # 实现启动逻辑
-        pass
-    
-    def stop(self):
-        # 实现停止逻辑
         pass
     
     def get_status(self):
         # 返回服务状态
-        return self._get_status()
+        pass
+    
+    def execute(self, **kwargs):
+        # 实现执行逻辑
+        pass
 ```
 
 ### 2. 创建任务

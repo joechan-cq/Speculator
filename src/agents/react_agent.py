@@ -1,0 +1,720 @@
+"""
+ReAct Agent - 真正的 AI Agent 基类
+支持 Function Calling 和自主工具调用
+"""
+
+from typing import Any, Dict, List, Optional, Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+import json
+import logging
+from abc import ABC, abstractmethod
+
+from .base_agent import BaseTool
+from .llm_client import LLMClient, get_llm_client
+from ..monitor.logger import get_agent_logger
+
+logger = logging.getLogger(__name__)
+agent_logger = get_agent_logger()
+
+
+@dataclass
+class ToolDefinition:
+    """工具定义"""
+    
+    name: str
+    """工具名称"""
+    
+    description: str
+    """工具描述（AI 通过这个描述理解何时使用工具）"""
+    
+    parameters: Dict[str, Any]
+    """参数 schema（JSON Schema 格式）"""
+    
+    func: Callable
+    """实际执行的函数"""
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """转换为字典（用于发送给 LLM）"""
+        return {
+            "type": "function",
+            "function": {
+                "name": self.name,
+                "description": self.description,
+                "parameters": self.parameters
+            }
+        }
+
+
+@dataclass
+class AgentMessage:
+    """Agent 消息"""
+    
+    role: str  # "user", "assistant", "tool", "system"
+    content: Optional[str] = None
+    tool_calls: Optional[List[Dict[str, Any]]] = None
+    tool_call_id: Optional[str] = None
+    name: Optional[str] = None
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """转换为字典"""
+        msg = {"role": self.role}
+        if self.content is not None:
+            msg["content"] = self.content
+        if self.tool_calls is not None:
+            msg["tool_calls"] = self.tool_calls
+        if self.tool_call_id is not None:
+            msg["tool_call_id"] = self.tool_call_id
+        if self.name is not None:
+            msg["name"] = self.name
+        return msg
+
+
+@dataclass
+class AgentResult:
+    """Agent 执行结果"""
+    
+    success: bool
+    """是否成功"""
+    
+    content: str
+    """最终输出内容"""
+    
+    tool_calls: List[Dict[str, Any]] = field(default_factory=list)
+    """执行的工具调用历史"""
+    
+    errors: Optional[List[str]] = None
+    """错误列表"""
+    
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    """元数据"""
+    
+    created_at: datetime = field(default_factory=datetime.now)
+    """创建时间"""
+    
+    def has_error(self) -> bool:
+        """是否有错误"""
+        return bool(self.errors)
+    
+    def get_error_message(self) -> str:
+        """获取错误消息"""
+        if not self.errors:
+            return ""
+        return "; ".join(self.errors)
+
+
+class ReActAgent(ABC):
+    """
+    ReAct Agent 基类
+    
+    ReAct = Reasoning + Acting
+    - Reasoning: LLM 思考下一步该做什么
+    - Acting: 调用工具执行动作
+    
+    执行流程：
+    1. 接收用户输入
+    2. LLM 分析是否需要调用工具
+    3. 如果需要，执行工具调用
+    4. 将工具结果返回给 LLM
+    5. 重复 2-4，直到 LLM 认为不需要工具
+    6. 返回最终结果
+    """
+    
+    name: str = "react_agent"
+    description: str = "ReAct Agent"
+    
+    def __init__(
+        self,
+        llm_client: Optional[LLMClient] = None,
+        max_iterations: int = 10,
+        enable_cache: bool = True
+    ):
+        """
+        初始化 ReAct Agent
+        
+        Args:
+            llm_client: LLM 客户端
+            max_iterations: 最大迭代次数（防止无限循环）
+            enable_cache: 是否启用缓存
+        """
+        self.llm_client = llm_client or get_llm_client()
+        self.max_iterations = max_iterations
+        self.enable_cache = enable_cache
+        
+        # 工具注册表
+        self._tools: Dict[str, ToolDefinition] = {}
+        
+        # 消息历史
+        self._messages: List[AgentMessage] = []
+        
+        # 初始化
+        self._initialize()
+        
+        logger.info(f"{self.name} 初始化完成")
+    
+    def _initialize(self):
+        """初始化钩子方法，子类可以重写"""
+        pass
+    
+    def register_tool(
+        self,
+        name: str,
+        description: str,
+        parameters: Dict[str, Any],
+        func: Callable
+    ):
+        """
+        注册工具
+        
+        Args:
+            name: 工具名称
+            description: 工具描述（AI 理解用途）
+            parameters: JSON Schema 格式的参数定义
+            func: 实际执行的函数
+        """
+        tool_def = ToolDefinition(
+            name=name,
+            description=description,
+            parameters=parameters,
+            func=func
+        )
+        self._tools[name] = tool_def
+        logger.info(f"注册工具：{name}")
+    
+    def register_tool_from_base_tool(self, base_tool: BaseTool):
+        """
+        从 BaseTool 注册工具
+        
+        Args:
+            base_tool: BaseTool 实例
+        """
+        # 获取工具信息
+        tool_info = base_tool.get_info()
+        
+        # 为每个 action 创建工具定义
+        for action_name, action_info in tool_info.get("actions", {}).items():
+            tool_name = f"{tool_info['name']}_{action_name}"
+            
+            # 构建参数 schema
+            parameters = {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+            
+            # 添加 symbol 参数（所有工具都需要）
+            parameters["properties"]["symbol"] = {
+                "type": "string",
+                "description": "股票代码（6 位数字）"
+            }
+            parameters["required"].append("symbol")
+            
+            # 添加其他参数
+            for param in action_info.get("parameters", []):
+                if param["name"] != "symbol":
+                    parameters["properties"][param["name"]] = {
+                        "type": param.get("type", "string"),
+                        "description": param.get("description", "")
+                    }
+                    if param.get("required", False):
+                        parameters["required"].append(param["name"])
+            
+            # 创建工具描述
+            description = f"{action_info.get('description', '')}。{action_info.get('returns', '')}"
+            
+            # 创建包装函数
+            def create_wrapper(action: str, tool: BaseTool):
+                def wrapper(**kwargs):
+                    return tool.execute(action, **kwargs)
+                return wrapper
+            
+            self.register_tool(
+                name=tool_name,
+                description=description,
+                parameters=parameters,
+                func=create_wrapper(action_name, base_tool)
+            )
+    
+    def get_available_tools(self) -> List[Dict[str, Any]]:
+        """获取可用的工具列表（用于发送给 LLM）"""
+        return [tool.to_dict() for tool in self._tools.values()]
+    
+    def _build_tools_info(self) -> str:
+        """
+        构建工具信息文本（用于 system prompt）
+        
+        Returns:
+            工具信息文本
+        """
+        if not self._tools:
+            return ""
+        
+        tools_info = "## 可用工具\n\n"
+        tools_info += "你可以调用以下工具来获取信息或执行操作：\n\n"
+        
+        for i, tool in enumerate(self._tools.values(), 1):
+            tools_info += f"{i}. **{tool.name}**: {tool.description}\n"
+        
+        tools_info += "\n**使用说明**：当你需要获取数据或执行操作时，直接调用相应工具即可。系统会自动执行并返回结果。\n"
+        
+        return tools_info
+    
+    async def execute(
+        self,
+        user_input: str,
+        system_prompt: Optional[str] = None,
+        context: Optional[Dict[str, Any]] = None
+    ) -> AgentResult:
+        """
+        执行 Agent
+        
+        Args:
+            user_input: 用户输入
+            system_prompt: 系统提示词
+            context: 上下文信息
+        
+        Returns:
+            AgentResult: 执行结果
+        """
+        # 生成会话 ID
+        session_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
+        
+        logger.info(f"开始执行 Agent: {user_input[:100]}...")
+        agent_logger.info(f"[SESSION {session_id}] Agent 执行开始 | 输入：{user_input[:200]}")
+        
+        # 初始化消息历史
+        self._messages = []
+        
+        # 添加系统提示（如果有）
+        if system_prompt:
+            # 动态添加工具列表信息
+            tools_info = self._build_tools_info()
+            if tools_info:
+                system_prompt = f"{system_prompt}\n\n{tools_info}"
+            
+            self._messages.append(AgentMessage(role="system", content=system_prompt))
+            agent_logger.debug(f"[SESSION {session_id}] 系统提示：{system_prompt[:500]}...")
+        
+        # 添加上下文信息（如果有）
+        if context:
+            context_str = json.dumps(context, ensure_ascii=False)
+            self._messages.append(
+                AgentMessage(role="system", content=f"以下是相关上下文信息：\n{context_str}")
+            )
+            agent_logger.debug(f"[SESSION {session_id}] 上下文：{context_str}")
+        
+        # 添加用户输入
+        self._messages.append(AgentMessage(role="user", content=user_input))
+        agent_logger.info(f"[SESSION {session_id}] [USER] {user_input}")
+        
+        # 执行 ReAct 循环
+        iteration = 0
+        tool_calls_history = []
+        errors = []
+        has_tool_call = False  # 标记是否已经调用过工具
+        
+        while iteration < self.max_iterations:
+            iteration += 1
+            logger.info(f"ReAct 迭代 {iteration}/{self.max_iterations}")
+            agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 开始第 {iteration} 轮推理")
+            
+            # 调用 LLM
+            # 如果已经有工具调用过，第二轮不再传递 tools，让 LLM 直接生成最终结果
+            tools_to_use = self.get_available_tools() if not has_tool_call else []
+            
+            agent_logger.debug(f"[SESSION {session_id}] [ITERATION {iteration}] 调用 LLM...")
+            response = await self._call_llm(tools=tools_to_use if tools_to_use else None)
+            
+            # 检查是否有工具调用
+            if response.tool_calls:
+                has_tool_call = True
+                agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 决定调用 {len(response.tool_calls)} 个工具")
+                
+                # 执行工具调用
+                for tool_call in response.tool_calls:
+                    tool_name = tool_call["function"]["name"]
+                    arguments = json.loads(tool_call["function"]["arguments"])
+                    
+                    logger.info(f"调用工具：{tool_name}, 参数：{arguments}")
+                    agent_logger.info(f"[SESSION {session_id}] [TOOL CALL] 调用工具：{tool_name} | 参数：{json.dumps(arguments, ensure_ascii=False)}")
+                    
+                    # 执行工具
+                    try:
+                        if tool_name not in self._tools:
+                            raise ValueError(f"未知工具：{tool_name}")
+                        
+                        tool = self._tools[tool_name]
+                        result = tool.func(**arguments)
+                        
+                        # 记录工具调用
+                        tool_calls_history.append({
+                            "tool": tool_name,
+                            "arguments": arguments,
+                            "result": result,
+                            "success": True
+                        })
+                        
+                        agent_logger.info(f"[SESSION {session_id}] [TOOL RESULT] 工具 {tool_name} 执行成功 | 结果长度：{len(json.dumps(result, ensure_ascii=False))} 字符")
+                        agent_logger.debug(f"[SESSION {session_id}] [TOOL RESULT] 结果：{json.dumps(result, ensure_ascii=False)[:500]}...")
+                        
+                        # 将工具结果添加回消息
+                        self._messages.append(
+                            AgentMessage(
+                                role="tool",
+                                content=json.dumps(result, ensure_ascii=False),
+                                tool_call_id=tool_call["id"],
+                                name=tool_name
+                            )
+                        )
+                        
+                    except Exception as e:
+                        error_msg = f"工具 {tool_name} 执行失败：{str(e)}"
+                        logger.error(error_msg)
+                        errors.append(error_msg)
+                        agent_logger.error(f"[SESSION {session_id}] [TOOL ERROR] 工具 {tool_name} 执行失败 | 错误：{str(e)}")
+                        
+                        # 将错误返回给 LLM
+                        self._messages.append(
+                            AgentMessage(
+                                role="tool",
+                                content=json.dumps({"error": error_msg}, ensure_ascii=False),
+                                tool_call_id=tool_call["id"],
+                                name=tool_name
+                            )
+                        )
+                
+                # 继续下一轮迭代，让 LLM 基于工具结果继续分析
+                agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 工具调用完成，继续下一轮推理")
+                continue
+            else:
+                # 没有工具调用，LLM 返回了最终结果
+                logger.info("LLM 返回最终结果")
+                agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 返回最终结果，无工具调用")
+                agent_logger.info(f"[SESSION {session_id}] [AI RESPONSE] {response.content[:500] if response.content else '无内容'}...")
+                
+                agent_logger.info(f"[SESSION {session_id}] Agent 执行完成 | 总迭代：{iteration}, 工具调用：{len(tool_calls_history)}, 错误：{len(errors)}")
+                
+                return AgentResult(
+                    success=True,
+                    content=response.content or "",
+                    tool_calls=tool_calls_history,
+                    errors=errors if errors else None,
+                    metadata={
+                        "iterations": iteration,
+                        "tools_used": len(tool_calls_history)
+                    }
+                )
+        
+        # 超过最大迭代次数
+        logger.warning(f"超过最大迭代次数 {self.max_iterations}")
+        agent_logger.error(f"[SESSION {session_id}] Agent 执行失败 | 原因：超过最大迭代次数 {self.max_iterations} | 总工具调用：{len(tool_calls_history)}")
+        
+        return AgentResult(
+            success=False,
+            content="分析过程超过最大迭代次数，未能完成",
+            tool_calls=tool_calls_history,
+            errors=[f"超过最大迭代次数：{self.max_iterations}"],
+            metadata={
+                "iterations": iteration,
+                "tools_used": len(tool_calls_history)
+            }
+        )
+    
+    async def _call_llm(self, tools: Optional[List[Dict[str, Any]]] = None) -> AgentMessage:
+        """
+        调用 LLM
+        
+        Args:
+            tools: 工具列表（如果为 None，则使用已注册的工具）
+        
+        Returns:
+            AgentMessage: LLM 响应
+        """
+        # 转换消息格式
+        messages = [msg.to_dict() for msg in self._messages]
+        
+        # 获取可用工具
+        if tools is None:
+            tools = self.get_available_tools()
+        
+        # 调用 LLM
+        response = await self.llm_client.chat_with_tools(
+            messages=messages,
+            tools=tools
+        )
+        
+        # 解析响应
+        if "tool_calls" in response:
+            return AgentMessage(
+                role="assistant",
+                tool_calls=response["tool_calls"]
+            )
+        else:
+            return AgentMessage(
+                role="assistant",
+                content=response.get("content", "")
+            )
+    
+    async def execute_stream(
+        self,
+        user_input: str,
+        system_prompt: Optional[str] = None,
+        context: Optional[Dict[str, Any]] = None
+    ):
+        """
+        流式执行 Agent（异步生成器）
+        
+        Args:
+            user_input: 用户输入
+            system_prompt: 系统提示词
+            context: 上下文信息
+        
+        Yields:
+            事件字典，包含：
+            - type: 事件类型 (start/thinking/tool_call/tool_result/thought/end/error)
+            - data: 事件数据
+        """
+        # 生成会话 ID
+        session_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
+        
+        logger.info(f"开始执行 Agent（流式）: {user_input[:100]}...")
+        agent_logger.info(f"[SESSION {session_id}] Agent 执行开始 | 输入：{user_input[:200]}")
+        
+        # 发送开始事件
+        yield {
+            "type": "start",
+            "session_id": session_id,
+            "input": user_input
+        }
+        
+        # 初始化消息历史
+        self._messages = []
+        
+        # 添加系统提示（如果有）
+        if system_prompt:
+            # 动态添加工具列表信息
+            tools_info = self._build_tools_info()
+            if tools_info:
+                system_prompt = f"{system_prompt}\n\n{tools_info}"
+            
+            self._messages.append(AgentMessage(role="system", content=system_prompt))
+            agent_logger.debug(f"[SESSION {session_id}] 系统提示：{system_prompt[:500]}...")
+        
+        # 添加上下文信息（如果有）
+        if context:
+            context_str = json.dumps(context, ensure_ascii=False)
+            self._messages.append(
+                AgentMessage(role="system", content=f"以下是相关上下文信息：\n{context_str}")
+            )
+            agent_logger.debug(f"[SESSION {session_id}] 上下文：{context_str}")
+        
+        # 添加用户输入
+        self._messages.append(AgentMessage(role="user", content=user_input))
+        agent_logger.info(f"[SESSION {session_id}] [USER] {user_input}")
+        
+        # 执行 ReAct 循环
+        iteration = 0
+        tool_calls_history = []
+        errors = []
+        final_content = ""
+        has_tool_call = False  # 标记是否已经调用过工具
+        
+        while iteration < self.max_iterations:
+            iteration += 1
+            logger.info(f"ReAct 迭代 {iteration}/{self.max_iterations}")
+            agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 开始第 {iteration} 轮推理")
+            
+            # 发送思考事件
+            yield {
+                "type": "thinking",
+                "iteration": iteration,
+                "message": f"开始第 {iteration} 轮推理..."
+            }
+            
+            # 调用 LLM
+            # 如果已经有工具调用过，第二轮不再传递 tools，让 LLM 直接生成最终结果
+            tools_to_use = self.get_available_tools() if not has_tool_call else []
+            
+            agent_logger.debug(f"[SESSION {session_id}] [ITERATION {iteration}] 调用 LLM...")
+            response = await self._call_llm(tools=tools_to_use if tools_to_use else None)
+            
+            # 检查是否有工具调用
+            if response.tool_calls:
+                has_tool_call = True
+                agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 决定调用 {len(response.tool_calls)} 个工具")
+                
+                # 发送工具调用事件
+                for tool_call in response.tool_calls:
+                    tool_name = tool_call["function"]["name"]
+                    arguments = json.loads(tool_call["function"]["arguments"])
+                    
+                    logger.info(f"调用工具：{tool_name}, 参数：{arguments}")
+                    agent_logger.info(f"[SESSION {session_id}] [TOOL CALL] 调用工具：{tool_name} | 参数：{json.dumps(arguments, ensure_ascii=False)}")
+                    
+                    # 发送工具调用事件
+                    yield {
+                        "type": "tool_call",
+                        "tool": tool_name,
+                        "arguments": arguments,
+                        "iteration": iteration
+                    }
+                    
+                    # 执行工具调用
+                    try:
+                        if tool_name not in self._tools:
+                            raise ValueError(f"未知工具：{tool_name}")
+                        
+                        tool = self._tools[tool_name]
+                        result = tool.func(**arguments)
+                        result_str = json.dumps(result, ensure_ascii=False)
+                        
+                        # 发送工具结果事件
+                        agent_logger.info(f"[SESSION {session_id}] [TOOL RESULT] 工具 {tool_name} 执行成功 | 结果长度：{len(result_str)}")
+                        yield {
+                            "type": "tool_result",
+                            "tool": tool_name,
+                            "success": True,
+                            "result": result_str[:500] if len(result_str) > 500 else result_str,
+                            "iteration": iteration
+                        }
+                        
+                        # 添加到历史记录
+                        tool_calls_history.append({
+                            "tool": tool_name,
+                            "arguments": arguments,
+                            "result": result,
+                            "success": True
+                        })
+                        
+                        # 添加到消息历史
+                        self._messages.append(
+                            AgentMessage(
+                                role="tool",
+                                content=result_str,
+                                tool_call_id=tool_call["id"],
+                                name=tool_name
+                            )
+                        )
+                        
+                    except Exception as e:
+                        error_msg = f"工具 {tool_name} 执行失败：{str(e)}"
+                        logger.error(error_msg)
+                        agent_logger.error(f"[SESSION {session_id}] [TOOL ERROR] 工具 {tool_name} 执行失败 | 错误：{str(e)}")
+                        
+                        yield {
+                            "type": "tool_result",
+                            "tool": tool_name,
+                            "success": False,
+                            "error": error_msg,
+                            "iteration": iteration
+                        }
+                        
+                        errors.append(error_msg)
+                        tool_calls_history.append({
+                            "tool": tool_name,
+                            "arguments": arguments,
+                            "result": None,
+                            "success": False
+                        })
+                        
+                        self._messages.append(
+                            AgentMessage(
+                                role="tool",
+                                content=json.dumps({"error": error_msg}, ensure_ascii=False),
+                                tool_call_id=tool_call["id"],
+                                name=tool_name
+                            )
+                        )
+                
+                # 继续下一轮迭代，让 LLM 基于工具结果继续分析
+                agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 工具调用完成，继续下一轮推理")
+                continue
+            else:
+                # 没有工具调用，LLM 返回了最终结果
+                logger.info("LLM 返回最终结果")
+                agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 返回最终结果，无工具调用")
+                agent_logger.info(f"[SESSION {session_id}] [AI RESPONSE] {response.content[:500] if response.content else '无内容'}...")
+                
+                final_content = response.content or ""
+                
+                # 发送思考事件
+                yield {
+                    "type": "thought",
+                    "content": final_content[:1000] if len(final_content) > 1000 else final_content,
+                    "iteration": iteration
+                }
+                
+                agent_logger.info(f"[SESSION {session_id}] Agent 执行完成 | 总迭代：{iteration}, 工具调用：{len(tool_calls_history)}, 错误：{len(errors)}")
+                
+                # 发送结束事件
+                yield {
+                    "type": "end",
+                    "success": True,
+                    "content": final_content,
+                    "iterations": iteration,
+                    "tools_used": len(tool_calls_history),
+                    "tool_calls": tool_calls_history,
+                    "errors": errors if errors else None
+                }
+                
+                return
+        
+        # 超过最大迭代次数
+        logger.warning(f"超过最大迭代次数 {self.max_iterations}")
+        agent_logger.error(f"[SESSION {session_id}] Agent 执行失败 | 原因：超过最大迭代次数 {self.max_iterations} | 总工具调用：{len(tool_calls_history)}")
+        
+        # 发送错误事件
+        yield {
+            "type": "error",
+            "message": f"超过最大迭代次数：{self.max_iterations}",
+            "iterations": iteration,
+            "tools_used": len(tool_calls_history),
+            "tool_calls": tool_calls_history
+        }
+    
+    def execute_sync(
+        self,
+        user_input: str,
+        system_prompt: Optional[str] = None,
+        context: Optional[Dict[str, Any]] = None
+    ) -> AgentResult:
+        """
+        同步执行 Agent
+        
+        Args:
+            user_input: 用户输入
+            system_prompt: 系统提示词
+            context: 上下文信息
+        
+        Returns:
+            AgentResult: 执行结果
+        """
+        import asyncio
+        import nest_asyncio
+        
+        # 尝试应用 nest_asyncio 以支持在已运行的事件循环中运行
+        try:
+            nest_asyncio.apply()
+        except Exception:
+            pass  # 如果已经应用过，忽略
+        
+        try:
+            loop = asyncio.get_event_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+        
+        # 检查事件循环是否已经在运行
+        if loop.is_running():
+            # 如果已经在运行，使用异步方式
+            import concurrent.futures
+            with concurrent.futures.ThreadPoolExecutor() as executor:
+                future = executor.submit(
+                    asyncio.run,
+                    self.execute(user_input, system_prompt, context)
+                )
+                return future.result()
+        else:
+            return loop.run_until_complete(
+                self.execute(user_input, system_prompt, context)
+            )
