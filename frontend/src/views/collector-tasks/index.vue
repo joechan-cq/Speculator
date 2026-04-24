@@ -11,26 +11,9 @@
       <el-tabs v-model="activeTab" class="task-tabs">
         <el-tab-pane label="新闻采集任务" name="collector">
           <div class="tab-content">
-            <!-- 服务状态提示 -->
-            <div class="service-monitor stopped" v-if="!serviceRunning">
-              <el-alert
-                title="采集服务已停止"
-                type="warning"
-                :closable="false"
-                show-icon
-                class="stop-hint"
-              >
-                点击下面的按钮启动采集服务，系统将按照任务配置自动执行新闻采集。
-                <el-button type="primary" size="small" @click="handleStartService" style="margin-left: 12px;">
-                  <el-icon><VideoPlay /></el-icon>
-                  启动服务
-                </el-button>
-              </el-alert>
-            </div>
-
             <div class="tab-header">
               <div class="tab-title">新闻采集任务</div>
-              <el-button type="primary" @click="createTask" :disabled="!serviceRunning">
+              <el-button type="primary" @click="createTask">
                 <el-icon><Plus /></el-icon>
                 新建任务
               </el-button>
@@ -117,7 +100,7 @@
                         size="small" 
                         type="success"
                         @click="runTask(row)"
-                        :disabled="!row.enabled || !serviceRunning"
+                        :disabled="!row.enabled"
                       >
                         <el-icon><VideoPlay /></el-icon>
                         执行
@@ -125,7 +108,6 @@
                       <el-button 
                         size="small"
                         @click="editTask(row)"
-                        :disabled="!serviceRunning"
                       >
                         <el-icon><Edit /></el-icon>
                         编辑
@@ -134,7 +116,6 @@
                         size="small" 
                         :type="row.enabled ? 'warning' : 'success'"
                         @click="toggleEnable(row)"
-                        :disabled="!serviceRunning"
                       >
                         {{ row.enabled ? '禁用' : '启用' }}
                       </el-button>
@@ -142,7 +123,6 @@
                         size="small" 
                         type="danger"
                         @click="deleteTask(row)"
-                        :disabled="!serviceRunning"
                       >
                         <el-icon><Delete /></el-icon>
                         删除
@@ -360,15 +340,8 @@ const dialogVisible = ref(false)
 const isEdit = ref(false)
 const taskFormRef = ref(null)
 
-// 服务状态
-const serviceRunning = ref(false)
-const serviceStatus = ref({
-  total_runs: 0,
-  total_news: 0,
-  total_errors: 0
-})
-const uptime = ref(0)
-const uptimeTimer = ref(null)
+// 服务状态（仅用于显示）
+const serviceStatus = ref(null)
 
 // 标签页
 const activeTab = ref('collector')
@@ -473,80 +446,13 @@ const loadStatsSummary = async () => {
   }
 }
 
-// 加载服务状态
+// 加载服务状态（仅用于显示）
 const loadServiceStatus = async () => {
   try {
     const response = await axios.get(`${API_BASE}/api/collector/status`)
-    serviceRunning.value = response.data.status === 'running'
     serviceStatus.value = response.data
-    
-    if (serviceRunning.value && response.data.start_time) {
-      const startTime = new Date(response.data.start_time).getTime()
-      const updateUptime = () => {
-        const now = Date.now()
-        uptime.value = Math.floor((now - startTime) / 1000)
-      }
-      updateUptime()
-      
-      if (uptimeTimer.value) clearInterval(uptimeTimer.value)
-      uptimeTimer.value = setInterval(updateUptime, 1000)
-    } else {
-      uptime.value = 0
-      if (uptimeTimer.value) {
-        clearInterval(uptimeTimer.value)
-        uptimeTimer.value = null
-      }
-    }
   } catch (error) {
     console.error('加载服务状态失败:', error)
-  }
-}
-
-// 启动服务
-const handleStartService = async () => {
-  try {
-    // 从已启用的任务中提取股票代码
-    const enabledTasks = tasks.value.filter(task => task.enabled)
-    
-    // 提取股票代码（从 target_code 字段）
-    const stockCodes = enabledTasks
-      .filter(task => task.task_type === 'stock' && task.target_code)
-      .map(task => task.target_code)
-    
-    // 如果没有个股任务，使用默认值
-    if (stockCodes.length === 0) {
-      stockCodes.push('000001') // 默认使用上证指数
-    }
-    
-    await axios.post(`${API_BASE}/api/collector/start`, {
-      stock_codes: stockCodes,
-      immediate: false
-    })
-    ElMessage.success('采集服务已启动')
-    loadServiceStatus()
-  } catch (error) {
-    console.error('启动服务失败:', error)
-    ElMessage.error(error.response?.data?.detail || '启动服务失败')
-  }
-}
-
-// 停止服务
-const handleStopService = async () => {
-  try {
-    await ElMessageBox.confirm('确定要停止采集服务吗？', '确认停止', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-    
-    await axios.post(`${API_BASE}/api/collector/stop`)
-    ElMessage.success('采集服务已停止')
-    loadServiceStatus()
-  } catch (error) {
-    if (error !== 'cancel') {
-      console.error('停止服务失败:', error)
-      ElMessage.error(error.response?.data?.detail || '停止服务失败')
-    }
   }
 }
 

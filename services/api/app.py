@@ -16,6 +16,8 @@ from services.api.routes.predictor import router as predictor_router
 from services.api.routes.logs import router as logs_router
 from services.api.routes.sentiment import router as sentiment_router
 from services.api.routes.sentiment_tasks import router as sentiment_tasks_router
+from services.api.routes.agent import router as agent_router
+from services.api.routes.agent_logs import router as agent_logs_router
 from services.api.routes.websocket import websocket_endpoint
 from src.monitor.logger import services_logger
 import asyncio
@@ -46,6 +48,8 @@ app.include_router(predictor_router, prefix="/api")
 app.include_router(logs_router, prefix="/api")
 app.include_router(sentiment_router, prefix="/api")
 app.include_router(sentiment_tasks_router, prefix="/api")
+app.include_router(agent_router, prefix="/api")
+app.include_router(agent_logs_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws")(websocket_endpoint)

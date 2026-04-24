@@ -1,0 +1,102 @@
+database:
+  path: data/speculator.db
+logger:
+  root_dir: logs
+  level: info
+  log_to_file: true
+  log_to_console: true
+  rotation:
+    when: D
+    interval: 1
+    backup_count: 30
+market_data:
+  default_source: ths
+  cache:
+    enabled: true
+    dir: data/cache/market_data
+    max_size: 10000
+    persistence: true
+    ttl:
+      realtime_quote: 60
+      kline_minute: 30
+      kline_day: 300
+      kline_week: 600
+      kline_month: 600
+      basic_info: 86400
+      sector_list: 3600
+      sector_constituents: 1800
+      financial_report: 604800
+      default: 300
+predictor:
+  model_name: NeoQuasar/Kronos-mini
+  max_context: 2048
+  default_pred_len: 30
+  temperature: 1.0
+  top_p: 0.9
+mobile_control:
+  scrcpy:
+    max_size: 1280
+    max_fps: 30
+    bit_rate: 8M
+  device:
+    serial: null
+    connect_timeout: 10
+collector:
+  batch_size: 10
+  delay_between_requests: 1
+  max_retries: 3
+ports:
+  frontend: 3088
+  api: 8188
+  flower: 5556
+  redis: 6379
+llm:
+  model: qwen3.6-plus
+  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+  temperature: 0.1
+  max_tokens: 500
+  api_key: sk-dffca3ec0476461d8fdb8d5c0b48dee2
+  # 情绪分析 Prompt 模板（支持自定义）
+  # 变量：{title}, {content}, {source}
+  sentiment_prompt: |
+    你是一位专业的财经新闻分析师。请对以下新闻进行情绪分析：
+
+    【新闻标题】
+    {title}
+
+    【新闻内容】
+    {content}
+
+    【新闻来源】
+    {source}
+
+    请从以下维度进行分析：
+
+    1. **情绪标签**（三选一）：
+       - 正面：利好消息，可能推动股价/市场上涨
+       - 中性：客观报道，无明显倾向
+       - 负面：利空消息，可能导致股价/市场下跌
+
+    2. **情绪得分**（-1.0 到 1.0）：
+       - -1.0：极度负面
+       - 0.0：完全中性
+       - 1.0：极度正面
+       请根据情绪强度给出精确分数
+
+    3. **重要性得分**（0.0 到 1.0）：
+       综合考虑：
+       - 影响范围（公司/行业/宏观经济）
+       - 时效性（历史/预期/实时）
+       - 来源权威性（自媒体/一般媒体/权威媒体/官方）
+       - 内容深度（快讯/一般报道/深度分析）
+
+    4. **关键词**（3-5 个）：
+       提取新闻的核心关键词
+
+    请严格按以下 JSON 格式返回：
+    {{
+      "sentiment_label": "正面/中性/负面",
+      "sentiment_score": 0.75,
+      "importance_score": 0.68,
+      "keywords": ["关键词 1", "关键词 2", "关键词 3"]
+    }}

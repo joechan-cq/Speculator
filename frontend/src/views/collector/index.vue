@@ -4,9 +4,9 @@
       <template #header>
         <div class="card-header">
           <span class="title">采集服务监控</span>
-          <el-tag :type="isRunning ? 'success' : 'info'" size="large">
-            <el-icon><component :is="isRunning ? 'VideoPlay' : 'VideoPause'" /></el-icon>
-            {{ isRunning ? '运行中' : '已停止' }}
+          <el-tag :type="status.is_running ? 'success' : 'info'" size="large">
+            <el-icon><component :is="status.is_running ? 'VideoPlay' : 'VideoPause'" /></el-icon>
+            {{ status.is_running ? '自动运行中' : '未运行' }}
           </el-tag>
         </div>
       </template>
@@ -14,9 +14,16 @@
       <!-- 服务状态概览 -->
       <el-row :gutter="20" class="status-cards">
         <el-col :span="6">
-          <el-statistic title="运行时长" :value="uptime">
+          <el-statistic title="启用任务数" :value="status.enabled_tasks_count">
             <template #suffix>
-              <el-icon><Timer /></el-icon>
+              <el-icon><Setting /></el-icon>
+            </template>
+          </el-statistic>
+        </el-col>
+        <el-col :span="6">
+          <el-statistic title="运行中任务" :value="status.running_tasks_count">
+            <template #suffix>
+              <el-icon><VideoPlay /></el-icon>
             </template>
           </el-statistic>
         </el-col>
@@ -28,16 +35,9 @@
           </el-statistic>
         </el-col>
         <el-col :span="6">
-          <el-statistic title="采集新闻数" :value="totalNewsCollected">
+          <el-statistic title="采集新闻数" :value="status.total_collected">
             <template #suffix>
               <el-icon><DataLine /></el-icon>
-            </template>
-          </el-statistic>
-        </el-col>
-        <el-col :span="6">
-          <el-statistic title="错误次数" :value="status.total_errors">
-            <template #suffix>
-              <el-icon><Warning /></el-icon>
             </template>
           </el-statistic>
         </el-col>
@@ -46,23 +46,13 @@
       <!-- 控制按钮 -->
       <div class="control-panel">
         <el-button
-          v-if="!isRunning"
           type="primary"
           size="large"
-          @click="showStartDialog = true"
+          @click="handleCollectNow"
+          :loading="collecting"
         >
-          <el-icon><VideoPlay /></el-icon>
-          启动采集服务
-        </el-button>
-
-        <el-button
-          v-else
-          type="danger"
-          size="large"
-          @click="handleStop"
-        >
-          <el-icon><VideoPause /></el-icon>
-          停止采集服务
+          <el-icon><Document /></el-icon>
+          {{ collecting ? '采集中...' : '立即采集' }}
         </el-button>
 
         <el-button 
@@ -138,72 +128,37 @@
           </el-table-column>
         </el-table>
       </div>
-
-      <!-- 启动配置对话框 -->
-      <el-dialog
-        v-model="showStartDialog"
-        title="启动采集服务"
-        width="400px"
-      >
-        <el-alert
-          title="提示"
-          type="info"
-          :closable="false"
-          show-icon
-          class="start-hint"
-        >
-          启动采集服务后，系统将按照任务配置自动执行新闻采集任务。
-          <br><br>
-          请确保已在<b>采集任务管理</b>页面配置好采集任务。
-        </el-alert>
-
-        <template #footer>
-          <el-button @click="showStartDialog = false">取消</el-button>
-          <el-button type="primary" @click="handleStart">启动</el-button>
-        </template>
-      </el-dialog>
     </el-card>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ref, reactive, onMounted, onUnmounted } from 'vue'
+import { ElMessage } from 'element-plus'
 import { VideoPlay, VideoPause, Timer, Document, DataLine, Warning, List, Setting } from '@element-plus/icons-vue'
 import axios from 'axios'
 
 // 服务状态
-const isRunning = ref(false)
-const status = ref({
+const status = reactive({
+  is_running: false,
+  enabled_tasks_count: 0,
+  running_tasks_count: 0,
+  total_tasks_count: 0,
   total_runs: 0,
-  total_news: 0,
-  total_errors: 0,
-  start_time: null
+  total_collected: 0,
+  success_rate: 0,
+  last_run: null
 })
 
 const recentTasks = ref([])
 const runningTasks = ref([])
-const showStartDialog = ref(false)
-
-// 计算属性
-const uptime = computed(() => {
-  if (!status.value.start_time) return 0
-  const start = new Date(status.value.start_time)
-  const now = new Date()
-  const diff = Math.floor((now - start) / 1000) // 秒数
-  return diff
-})
-
-const totalNewsCollected = computed(() => {
-  return status.value.total_collected || 0
-})
+const collecting = ref(false)
 
 // 加载服务状态
 const loadStatus = async () => {
   try {
     const res = await axios.get('/api/collector/status')
-    isRunning.value = res.data.is_running
-    status.value = res.data
+    Object.assign(status, res.data)
   } catch (error) {
     console.error('加载状态失败:', error)
   }
@@ -229,34 +184,18 @@ const loadRunningTasks = async () => {
   }
 }
 
-// 启动服务
-const handleStart = async () => {
+// 立即采集
+const handleCollectNow = async () => {
   try {
-    await axios.post('/api/collector/start')
-    ElMessage.success('采集服务已启动')
-    showStartDialog.value = false
-    loadStatus()
+    collecting.value = true
+    const res = await axios.post('/api/collector/collect-now')
+    ElMessage.success(res.data.message || '采集完成')
+    await loadStatus()
+    await loadRecentTasks()
   } catch (error) {
-    ElMessage.error('启动失败：' + error.response?.data?.detail || error.message)
-  }
-}
-
-// 停止服务
-const handleStop = async () => {
-  try {
-    await ElMessageBox.confirm('确定要停止采集服务吗？', '提示', {
-      confirmButtonText: '确定',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-    
-    await axios.post('/api/collector/stop')
-    ElMessage.success('采集服务已停止')
-    loadStatus()
-  } catch (error) {
-    if (error !== 'cancel') {
-      ElMessage.error('停止失败：' + error.response?.data?.detail || error.message)
-    }
+    ElMessage.error('采集失败：' + error.response?.data?.detail || error.message)
+  } finally {
+    collecting.value = false
   }
 }
 
@@ -303,50 +242,47 @@ const getTypeLabel = (type) => {
 }
 
 // 格式化日期时间
-const formatDateTime = (datetimeStr) => {
-  if (!datetimeStr) return '-'
-  try {
-    const date = new Date(datetimeStr)
-    return date.toLocaleString('zh-CN', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
-    })
-  } catch (e) {
-    return datetimeStr
-  }
+const formatDateTime = (dateTime) => {
+  if (!dateTime) return '-'
+  const date = new Date(dateTime)
+  return date.toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
 }
 
-// 格式化运行时长
+// 格式化运行时间
 const formatRunningTime = (startTime) => {
   if (!startTime) return '-'
   const start = new Date(startTime)
   const now = new Date()
   const diff = Math.floor((now - start) / 1000) // 秒数
+  
   if (diff < 60) return `${diff}秒`
   if (diff < 3600) return `${Math.floor(diff / 60)}分钟`
-  return `${(diff / 3600).toFixed(1)}小时`
+  return `${Math.floor(diff / 3600)}小时${Math.floor((diff % 3600) / 60)}分钟`
 }
 
 // 定时刷新
-let refreshTimer = null
+let refreshInterval = null
 onMounted(() => {
   loadStatus()
   loadRecentTasks()
   loadRunningTasks()
-  refreshTimer = setInterval(() => {
+  
+  // 每 10 秒刷新一次状态
+  refreshInterval = setInterval(() => {
     loadStatus()
-    loadRecentTasks()
     loadRunningTasks()
-  }, 5000) // 每 5 秒刷新一次
+  }, 10000)
 })
 
 onUnmounted(() => {
-  if (refreshTimer) {
-    clearInterval(refreshTimer)
+  if (refreshInterval) {
+    clearInterval(refreshInterval)
   }
 })
 </script>
@@ -354,91 +290,69 @@ onUnmounted(() => {
 <style scoped lang="scss">
 .collector-service-container {
   padding: 20px;
+}
 
-  .box-card {
-    .card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
+.box-card {
+  margin-bottom: 20px;
+}
 
-      .title {
-        font-size: 18px;
-        font-weight: bold;
-      }
-    }
-
-    .status-cards {
-      margin-bottom: 30px;
-      padding: 20px 0;
-      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-      border-radius: 8px;
-      color: #fff;
-
-      :deep(.el-statistic) {
-        .el-statistic__title {
-          color: rgba(255, 255, 255, 0.8);
-        }
-        .el-statistic__content {
-          color: #fff;
-          font-weight: bold;
-        }
-      }
-    }
-
-    .control-panel {
-      display: flex;
-      gap: 12px;
-      margin-bottom: 30px;
-      padding: 20px;
-      background-color: #f5f7fa;
-      border-radius: 8px;
-    }
-
-    .recent-section {
-      .section-title {
-        font-size: 16px;
-        font-weight: bold;
-        margin-bottom: 16px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-
-      .task-item {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 8px;
-      }
-
-      .task-detail {
-        font-size: 13px;
-        color: #67c23a;
-      }
-
-      .task-error {
-        font-size: 13px;
-        color: #f56c6c;
-      }
-    }
-
-    .running-section {
-      margin-top: 30px;
-
-      .section-title {
-        font-size: 16px;
-        font-weight: bold;
-        margin-bottom: 16px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        color: #67c23a;
-      }
-    }
-
-    .start-hint {
-      margin-bottom: 20px;
-    }
+.card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  
+  .title {
+    font-size: 18px;
+    font-weight: bold;
   }
+}
+
+.status-cards {
+  margin-bottom: 20px;
+  
+  .el-statistic {
+    background: #f5f7fa;
+    padding: 15px;
+    border-radius: 4px;
+  }
+}
+
+.control-panel {
+  margin-bottom: 20px;
+  display: flex;
+  gap: 10px;
+}
+
+.recent-section,
+.running-section {
+  margin-top: 20px;
+  
+  .section-title {
+    font-size: 16px;
+    font-weight: bold;
+    margin-bottom: 15px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+}
+
+.task-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.task-detail {
+  font-size: 13px;
+  color: #606266;
+  margin-top: 5px;
+}
+
+.task-error {
+  font-size: 13px;
+  color: #f56c6c;
+  margin-top: 5px;
 }
 </style>

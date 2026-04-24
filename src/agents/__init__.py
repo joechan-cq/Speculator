@@ -1,0 +1,43 @@
+"""
+Agents Module
+智能体模块 - 提供各种 AI 智能体功能
+
+模块结构:
+├── base_agent.py          # Agent 基类
+├── base_tool.py           # Tool 基类
+├── tools/                 # 共享 Tools 目录
+│   ├── market_data_tool.py    # 行情数据工具 ✅ 已实现
+│   ├── financial_data_tool.py # 财务数据工具
+│   ├── news_tool.py           # 新闻查询工具
+│   ├── industry_tool.py       # 行业分析工具
+│   └── valuation_tool.py      # 估值分析工具
+└── stock_analyst_agent/   # 股票分析 Agent ✅ 已实现
+    ├── ai_agent.py        # AI 股票分析 Agent（真正的 Agent）
+    ├── prompts.py
+    └── models.py
+
+版本：0.1.0
+"""
+
+__version__ = "0.1.0"
+
+# 导出核心类
+from .base_tool import BaseTool, ToolRegistry, global_tool_registry
+from .base_agent import BaseAgent, SimpleAgent
+from .tools import MarketDataTool
+from .stock_analyst_agent import AIStockAnalystAgent
+
+__all__ = [
+    # 基类
+    "BaseTool",
+    "BaseAgent",
+    "ToolRegistry",
+    "global_tool_registry",
+    
+    # Tools
+    "MarketDataTool",
+    
+    # Agents
+    "SimpleAgent",
+    "AIStockAnalystAgent",
+]

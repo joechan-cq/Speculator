@@ -16,6 +16,7 @@ Speculator/
 │   └── storage/             # 数据存储模块 ✅ 已实现
 │   └── system_init.py       # 系统初始化模块 ✅ 已实现
 │   └── tasks/               # 任务模块 ✅ 已实现
+│   └── agents/              # 智能体模块
 ├── frontend/                # 前端管理页面 ✅ 已实现
 ├── services/                # 服务层（任务调度 + API） ✅ 实现中
 ├── config/                  # 配置文件目录 ✅ 已实现
