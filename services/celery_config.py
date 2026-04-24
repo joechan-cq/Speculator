@@ -22,7 +22,7 @@ celery_app = Celery(
     broker=f'redis://localhost:{config.ports.redis}/0',  # 使用 Redis 作为消息代理
     backend=f'redis://localhost:{config.ports.redis}/1',  # 使用 Redis 存储任务结果
     include=[
-        'src.collector.task_scheduler',  # 采集任务定义
+        'src.collector.collect_task_scheduler',  # 采集任务定义
     ]
 )
 
@@ -46,7 +46,7 @@ celery_app.conf.update(
     
     # 任务路由
     task_routes={
-        'src.collector.task_scheduler.*': {'queue': 'collector'},
+        'src.collector.collect_task_scheduler.*': {'queue': 'collector'},
     },
     
     # Worker 配置
@@ -57,7 +57,7 @@ celery_app.conf.update(
     beat_schedule={
         # 示例：每小时执行一次新闻采集（默认不启用，通过 API 动态控制）
         # 'collect-news-hourly': {
-        #     'task': 'src.collector.task_scheduler.collect_all_stocks',
+        #     'task': 'src.collector.collect_task_scheduler.collect_all_stocks',
         #     'schedule': 3600.0,  # 每 3600 秒
         # },
     },
