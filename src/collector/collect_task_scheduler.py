@@ -9,7 +9,7 @@ import redis
 import json
 
 from src.collector.collector import NewsCollector
-from src.collector.task_config_service import TaskConfigService
+from src.collector.collect_task_config_service import TaskConfigService
 from config import get_config
 
 logger = get_task_logger(__name__)
@@ -158,7 +158,7 @@ def execute_market_task(self, task_id: int):
         logger.info(f"开始执行市场采集任务：{task_id}")
         
         # 获取任务配置
-        from src.collector.task_config_service import TaskConfigService
+        from src.collector.collect_task_config_service import TaskConfigService
         with TaskConfigService() as service:
             task_config = service.get_task(task_id)
             data_sources = task_config.data_sources if task_config and task_config.data_sources else ['caixin']

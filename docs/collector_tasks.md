@@ -16,8 +16,8 @@
 src/
 ├── collector/
 │   ├── models.py                    # 任务配置数据模型
-│   ├── task_config_service.py       # 任务配置管理服务
-│   └── task_scheduler.py            # Celery 任务调度器
+│   ├── collect_task_config_service.py       # 任务配置管理服务
+│   └── collect_task_scheduler.py            # Celery 任务调度器
 └── services/
     └── api/
         └── routes/

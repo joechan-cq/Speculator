@@ -5,8 +5,8 @@ from fastapi import APIRouter, HTTPException, Body
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 
-from src.collector.task_config_service import TaskConfigService
-from src.collector.task_scheduler import run_task_by_config, get_task_status
+from src.collector.collect_task_config_service import TaskConfigService
+from src.collector.collect_task_scheduler import run_task_by_config, get_task_status
 from src.monitor.logger import services_logger
 from config import get_config
 

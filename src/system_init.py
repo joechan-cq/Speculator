@@ -141,7 +141,7 @@ class SystemInitializer:
         
         try:
             from services.services.sentiment_task_service import SentimentTaskService
-            from src.collector.task_config_service import TaskConfigService
+            from src.collector.collect_task_config_service import TaskConfigService
             
             sentiment_service = SentimentTaskService()
             collector_service = TaskConfigService()
