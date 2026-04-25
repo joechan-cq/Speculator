@@ -135,6 +135,39 @@ class StockInfo:
         if df.empty:
             raise ValueError("DataFrame 为空")
         
+        # 处理东方财富格式
+        if '项目' in df.columns and '值' in df.columns:
+            data_dict = dict(zip(df['项目'], df['值']))
+            return cls(
+                code=data_dict.get('股票代码', ''),
+                name=data_dict.get('股票简称', ''),
+                industry=data_dict.get('行业', ''),
+                area=data_dict.get('地区', ''),
+                market=data_dict.get('上市交易所', ''),
+                list_date=data_dict.get('上市时间', ''),
+                total_shares=float(data_dict.get('总股本', 0)),
+                circulating_shares=float(data_dict.get('流通股本', 0)),
+                pe_ratio=float(data_dict.get('市盈率-动态', 0)),
+                pb_ratio=float(data_dict.get('市净率', 0))
+            )
+        
+        # 处理巨潮资讯格式
+        if '公司名称' in df.columns:
+            row = df.iloc[0]
+            return cls(
+                code=row.get('A股代码', ''),
+                name=row.get('公司名称', ''),
+                industry=row.get('所属行业', ''),
+                area='',
+                market=row.get('所属市场', ''),
+                list_date=str(row.get('上市日期', '')),
+                total_shares=float(row.get('注册资金', 0)),
+                circulating_shares=0,
+                pe_ratio=0,
+                pb_ratio=0
+            )
+        
+        # 通用格式
         row = df.iloc[0]
         
         return cls(

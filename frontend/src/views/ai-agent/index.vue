@@ -248,6 +248,15 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElNotification } from 'element-plus'
 import { Search, TrendCharts, Document, Setting, VideoCamera, Clock, Connection, Warning, Check, Failed } from '@element-plus/icons-vue'
 import axios from 'axios'
+import MarkdownIt from 'markdown-it'
+
+// 初始化 Markdown 渲染器
+const md = new MarkdownIt({
+  html: true,
+  linkify: true,
+  typographer: true,
+  breaks: true
+})
 
 // API 基础 URL
 const API_BASE = '/api'
@@ -503,12 +512,12 @@ const startNormalAnalysis = async () => {
   }
 }
 
-// 格式化报告
+// 格式化报告（Markdown 渲染）
 const formatReport = (report) => {
   if (!report) return ''
   
-  // 将换行符转换为<br>
-  return report.replace(/\n/g, '<br>')
+  // 使用 markdown-it 渲染 Markdown 格式
+  return md.render(report)
 }
 
 // 获取价格样式类
@@ -752,9 +761,136 @@ const getTrendTag = (trend) => {
   }
   
   .full-text-content {
-    white-space: pre-wrap;
     line-height: 1.8;
     font-size: 14px;
+    
+    // Markdown 渲染样式
+    ::v-deep(h1),
+    ::v-deep(h2),
+    ::v-deep(h3),
+    ::v-deep(h4),
+    ::v-deep(h5),
+    ::v-deep(h6) {
+      margin-top: 20px;
+      margin-bottom: 10px;
+      font-weight: bold;
+      color: #303133;
+    }
+    
+    ::v-deep(h1) {
+      font-size: 24px;
+      border-bottom: 2px solid #409eff;
+      padding-bottom: 8px;
+    }
+    
+    ::v-deep(h2) {
+      font-size: 20px;
+      border-bottom: 1px solid #e9e9eb;
+      padding-bottom: 6px;
+    }
+    
+    ::v-deep(h3) {
+      font-size: 18px;
+    }
+    
+    ::v-deep(p) {
+      margin: 10px 0;
+      line-height: 1.8;
+    }
+    
+    ::v-deep(ul),
+    ::v-deep(ol) {
+      margin: 10px 0;
+      padding-left: 20px;
+      
+      li {
+        margin: 5px 0;
+        line-height: 1.6;
+      }
+    }
+    
+    ::v-deep(table) {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 15px 0;
+      background: #fff;
+      
+      th,
+      td {
+        border: 1px solid #e9e9eb;
+        padding: 10px;
+        text-align: left;
+      }
+      
+      th {
+        background: #f5f7fa;
+        font-weight: bold;
+        color: #303133;
+      }
+      
+      tr:nth-child(even) {
+        background: #fafafa;
+      }
+      
+      tr:hover {
+        background: #f0f9ff;
+      }
+    }
+    
+    ::v-deep(code) {
+      background: #f4f4f5;
+      padding: 2px 6px;
+      border-radius: 3px;
+      font-size: 13px;
+      color: #e6a23c;
+    }
+    
+    ::v-deep(pre) {
+      background: #282c34;
+      color: #abb2bf;
+      padding: 15px;
+      border-radius: 4px;
+      overflow-x: auto;
+      margin: 15px 0;
+      
+      code {
+        background: transparent;
+        padding: 0;
+        color: inherit;
+      }
+    }
+    
+    ::v-deep(blockquote) {
+      border-left: 4px solid #409eff;
+      padding: 10px 15px;
+      margin: 15px 0;
+      background: #ecf5ff;
+      color: #606266;
+    }
+    
+    ::v-deep(hr) {
+      border: none;
+      border-top: 1px solid #e9e9eb;
+      margin: 20px 0;
+    }
+    
+    ::v-deep(a) {
+      color: #409eff;
+      text-decoration: none;
+      
+      &:hover {
+        text-decoration: underline;
+      }
+    }
+    
+    ::v-deep(strong) {
+      font-weight: bold;
+      color: #303133;
+    }
+    
+    ::v-deep(em) {
+      font-style: italic;
+    }
   }
 }
 
@@ -803,13 +939,139 @@ const getTrendTag = (trend) => {
       border: 1px solid #e9e9eb;
       line-height: 1.8;
       font-size: 14px;
-      white-space: pre-wrap;
       max-height: 800px;
       overflow-y: auto;
       
-      // 确保报告内容可以完整显示
-      ::v-deep(br) {
+      // Markdown 渲染样式
+      ::v-deep(h1),
+      ::v-deep(h2),
+      ::v-deep(h3),
+      ::v-deep(h4),
+      ::v-deep(h5),
+      ::v-deep(h6) {
+        margin-top: 20px;
+        margin-bottom: 10px;
+        font-weight: bold;
+        color: #303133;
+      }
+      
+      ::v-deep(h1) {
+        font-size: 24px;
+        border-bottom: 2px solid #409eff;
+        padding-bottom: 8px;
+      }
+      
+      ::v-deep(h2) {
+        font-size: 20px;
+        border-bottom: 1px solid #e9e9eb;
+        padding-bottom: 6px;
+      }
+      
+      ::v-deep(h3) {
+        font-size: 18px;
+      }
+      
+      ::v-deep(h4) {
+        font-size: 16px;
+      }
+      
+      ::v-deep(p) {
+        margin: 10px 0;
         line-height: 1.8;
+      }
+      
+      ::v-deep(ul),
+      ::v-deep(ol) {
+        margin: 10px 0;
+        padding-left: 20px;
+        
+        li {
+          margin: 5px 0;
+          line-height: 1.6;
+        }
+      }
+      
+      ::v-deep(table) {
+        width: 100%;
+        border-collapse: collapse;
+        margin: 15px 0;
+        background: #fff;
+        
+        th,
+        td {
+          border: 1px solid #e9e9eb;
+          padding: 10px;
+          text-align: left;
+        }
+        
+        th {
+          background: #f5f7fa;
+          font-weight: bold;
+          color: #303133;
+        }
+        
+        tr:nth-child(even) {
+          background: #fafafa;
+        }
+        
+        tr:hover {
+          background: #f0f9ff;
+        }
+      }
+      
+      ::v-deep(code) {
+        background: #f4f4f5;
+        padding: 2px 6px;
+        border-radius: 3px;
+        font-size: 13px;
+        color: #e6a23c;
+      }
+      
+      ::v-deep(pre) {
+        background: #282c34;
+        color: #abb2bf;
+        padding: 15px;
+        border-radius: 4px;
+        overflow-x: auto;
+        margin: 15px 0;
+        
+        code {
+          background: transparent;
+          padding: 0;
+          color: inherit;
+        }
+      }
+      
+      ::v-deep(blockquote) {
+        border-left: 4px solid #409eff;
+        padding: 10px 15px;
+        margin: 15px 0;
+        background: #ecf5ff;
+        color: #606266;
+      }
+      
+      ::v-deep(hr) {
+        border: none;
+        border-top: 1px solid #e9e9eb;
+        margin: 20px 0;
+      }
+      
+      ::v-deep(a) {
+        color: #409eff;
+        text-decoration: none;
+        
+        &:hover {
+          text-decoration: underline;
+        }
+      }
+      
+      ::v-deep(strong) {
+        font-weight: bold;
+        color: #303133;
+      }
+      
+      ::v-deep(em) {
+        font-style: italic;
       }
     }
   }
