@@ -289,26 +289,60 @@ class DataSourceManager:
 
 
 def get_realtime_data(symbol: str) -> 'pd.DataFrame':
-    """获取实时行情数据"""
+    """
+    获取实时行情数据（多数据源容错）
+    
+    优先使用东方财富，失败时切换到新浪财经
+    """
+    # 尝试东方财富
     try:
         df = ak.stock_zh_a_spot_em()
+        if not df.empty:
+            result = df[df['代码'] == symbol]
+            if not result.empty:
+                return result
+    except Exception as e:
+        print(f"东方财富获取失败，切换到新浪：{e}")
+    
+    # 尝试新浪财经
+    try:
+        df = ak.stock_zh_a_spot()
         if df.empty:
             return pd.DataFrame()
         
-        result = df[df['代码'] == symbol]
+        # 新浪接口代码格式为 sh600519 或 sz000858
+        if symbol.startswith(('6', '9')):
+            symbol_with_market = f"sh{symbol}"
+        else:
+            symbol_with_market = f"sz{symbol}"
+        
+        result = df[df['代码'] == symbol_with_market]
         return result
     except Exception as e:
-        print(f"获取实时行情失败：{e}")
+        print(f"新浪财经获取失败：{e}")
         return pd.DataFrame()
 
 
 def get_basic_info(symbol: str) -> 'pd.DataFrame':
-    """获取股票基本信息"""
+    """
+    获取股票基本信息（多数据源容错）
+    
+    优先使用东方财富，失败时切换到巨潮资讯
+    """
+    # 尝试东方财富
     try:
         df = ak.stock_individual_info_em(symbol=symbol)
+        if not df.empty:
+            return df
+    except Exception as e:
+        print(f"东方财富获取失败，切换到巨潮资讯：{e}")
+    
+    # 尝试巨潮资讯
+    try:
+        df = ak.stock_profile_cninfo(symbol=symbol)
         return df
     except Exception as e:
-        print(f"获取基本信息失败：{e}")
+        print(f"巨潮资讯获取失败：{e}")
         return pd.DataFrame()
 
 

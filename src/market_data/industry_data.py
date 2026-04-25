@@ -60,7 +60,7 @@ class IndustryDataService:
     
     def get_industry_quote(self, industry_name: str) -> pd.DataFrame:
         """
-        获取行业实时行情
+        获取行业实时行情（多数据源容错）
         
         Args:
             industry_name: 行业名称（如 "银行"、"新能源"）
@@ -73,14 +73,31 @@ class IndustryDataService:
             - 成交量、成交额
             - 领涨股、领跌股
         """
+        # 尝试东方财富
         try:
             df = ak.stock_board_industry_em(symbol=industry_name)
             
-            if df is None or df.empty:
+            if df is not None and not df.empty:
+                logger.info(f"获取行业 {industry_name} 行情成功（东方财富）")
+                return df
+        except Exception as e:
+            logger.warning(f"东方财富获取行业行情失败，切换到同花顺：{e}")
+        
+        # 尝试同花顺
+        try:
+            df_all = ak.stock_board_industry_summary_ths()
+            if df_all is None or df_all.empty:
                 logger.warning(f"行业 {industry_name} 行情数据为空")
                 return pd.DataFrame()
             
-            logger.info(f"获取行业 {industry_name} 行情成功")
+            # 查找匹配的行业
+            df = df_all[df_all['板块'].str.contains(industry_name, na=False)]
+            
+            if df.empty:
+                logger.warning(f"未找到行业 {industry_name}")
+                return pd.DataFrame()
+            
+            logger.info(f"获取行业 {industry_name} 行情成功（同花顺）")
             return df
             
         except Exception as e:
