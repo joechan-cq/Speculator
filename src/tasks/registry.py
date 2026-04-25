@@ -199,17 +199,43 @@ class TaskRegistry:
         # 合并结果
         return running_tasks + list(pending_by_type.values())
     
-    def remove_task(self, task_id: int):
-        """移除任务"""
-        if task_id in self._tasks:
-            del self._tasks[task_id]
-            services_logger.info(f"任务已从注册表移除：{task_id}")
+    def remove_task(self, task_id: int, task_type: str = None):
+        """移除任务
+        
+        Args:
+            task_id: 任务 ID
+            task_type: 任务类型（可选，如果指定则使用复合键移除）
+        """
+        if task_type:
+            task_key = f"{task_type}:{task_id}"
+            if task_key in self._tasks:
+                del self._tasks[task_key]
+                services_logger.info(f"任务已从注册表移除：{task_key}")
+        else:
+            # 兼容旧调用方式，遍历查找并移除
+            keys_to_remove = [k for k, t in self._tasks.items() if t.task_id == task_id]
+            for key in keys_to_remove:
+                del self._tasks[key]
+                services_logger.info(f"任务已从注册表移除：{key}")
+    
+    def unregister(self, task_key: str):
+        """通过键名移除任务（用于 API 删除操作）
+        
+        Args:
+            task_key: 任务键名，如 "collector:1" 或 "sentiment:2"
+        """
+        if task_key in self._tasks:
+            del self._tasks[task_key]
+            services_logger.info(f"任务已从注册表移除：{task_key}")
+        else:
+            services_logger.warning(f"任务键不存在，无法移除：{task_key}")
     
     def reload_task(self, task_id: int):
-        """重新加载单个任务"""
+        """重新加载单个任务（支持 sentiment 和 collector 两种类型）"""
         db = Database(config.database.path)
         
-        query = """
+        # 先尝试从 sentiment_task_config 加载
+        sentiment_query = """
             SELECT id, name, description, task_type,
                    time_range_hours, batch_size,
                    enabled
@@ -217,26 +243,61 @@ class TaskRegistry:
             WHERE id = :id AND is_deleted = FALSE
         """
         
-        cursor = db.execute(query, {'id': task_id})
+        cursor = db.execute(sentiment_query, {'id': task_id})
         row = cursor.fetchone()
         
-        if not row:
-            # 任务不存在，从注册表中移除
-            if task_id in self._tasks:
-                del self._tasks[task_id]
-                services_logger.info(f"任务已移除：{task_id}")
+        if row:
+            # 更新或创建 sentiment 任务
+            config_data = {
+                'description': row[2],
+                'time_range_hours': row[4],
+                'batch_size': row[5],
+            }
+            
+            task = self._create_sentiment_task(row[0], row[1], config_data, bool(row[6]))
+            task_key = f"sentiment:{task_id}"
+            self._tasks[task_key] = task
+            services_logger.info(f"任务已更新：{task_key}")
+            db.close()
             return
         
-        # 更新或创建任务
-        config_data = {
-            'description': row[2],
-            'time_range_hours': row[4],
-            'batch_size': row[5],
-        }
+        # 再尝试从 collector_task_config 加载
+        collector_query = """
+            SELECT id, name, description, task_type, target, target_code,
+                   data_sources, collection_interval,
+                   enabled
+            FROM collector_task_config
+            WHERE id = :id AND is_deleted = FALSE
+        """
         
-        task = self._create_sentiment_task(row[0], row[1], config_data, bool(row[6]))
-        self._tasks[task_id] = task
-        services_logger.info(f"任务已更新：{task}")
+        cursor = db.execute(collector_query, {'id': task_id})
+        row = cursor.fetchone()
+        
+        if row:
+            # 更新或创建 collector 任务
+            config_data = {
+                'description': row[2],
+                'task_type': row[3],
+                'target': row[4],
+                'target_code': row[5],
+                'sources': row[6] if row[6] else [],
+                'collection_interval': row[7],
+            }
+            
+            task = self._create_collector_task(row[0], row[1], config_data, bool(row[8]))
+            task_key = f"collector:{task_id}"
+            self._tasks[task_key] = task
+            services_logger.info(f"任务已更新：{task_key}")
+            db.close()
+            return
+        
+        # 任务不存在，从注册表中移除
+        keys_to_remove = [k for k, t in self._tasks.items() if t.task_id == task_id]
+        for key in keys_to_remove:
+            del self._tasks[key]
+            services_logger.info(f"任务已移除：{key}")
+        
+        db.close()
 
 
 # 全局任务注册表实例

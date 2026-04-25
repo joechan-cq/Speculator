@@ -119,6 +119,7 @@ async def create_task(request: TaskCreateRequest):
         'collection_interval': request.collection_interval,
         'retry_times': request.retry_times,
         'retry_interval': request.retry_interval,
+        'data_sources': request.data_sources,
         'extra_params': request.extra_params,
         'enabled': True,
         'is_running': False
@@ -171,7 +172,7 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
                 await ws_manager.broadcast_event(
                     event_type='task_updated',
                     data={
-                        'task_id': task_id,
+                        'task_id': f'collector:{task_id}',
                         'task_name': task.name,
                         'updates': update_data
                     },
@@ -202,9 +203,10 @@ async def delete_task(task_id: int):
         # 同步从任务注册表中移除
         try:
             from src.tasks.registry import task_registry
-            registry_task_id = f"news_{task_id}"
-            task_registry.unregister(registry_task_id)
-            services_logger.info(f"已从任务注册表中移除：{registry_task_id}")
+            # 使用正确的复合键格式：task_type:id
+            registry_task_key = f"collector:{task_id}"
+            task_registry.unregister(registry_task_key)
+            services_logger.info(f"已从任务注册表中移除：{registry_task_key}")
         except Exception as e:
             services_logger.warning(f"从任务注册表移除失败：{e}")
         
@@ -214,7 +216,7 @@ async def delete_task(task_id: int):
             await ws_manager.broadcast_event(
                 event_type='task_deleted',
                 data={
-                    'task_id': f'news_{task_id}',
+                    'task_id': f'collector:{task_id}',
                     'action': 'deleted'
                 },
                 channel='tasks'
@@ -251,7 +253,7 @@ async def enable_task(task_id: int):
             await ws_manager.broadcast_event(
                 event_type='task_status_changed',
                 data={
-                    'task_id': f'news_{task_id}',
+                    'task_id': f'collector:{task_id}',
                     'task_name': task.name,
                     'enabled': True,
                     'action': 'enabled'
@@ -277,7 +279,7 @@ async def disable_task(task_id: int):
             from src.tasks.registry import task_registry
             
             # 从注册表移除任务
-            task_registry.remove_task(task_id)
+            task_registry.remove_task(task_id, task_type='collector')
             services_logger.info(f"已从注册表移除任务：{task_id}")
         except Exception as e:
             services_logger.warning(f"同步任务注册表失败：{e}")
@@ -288,7 +290,7 @@ async def disable_task(task_id: int):
             await ws_manager.broadcast_event(
                 event_type='task_status_changed',
                 data={
-                    'task_id': f'news_{task_id}',
+                    'task_id': f'collector:{task_id}',
                     'task_name': task.name,
                     'enabled': False,
                     'action': 'disabled'
@@ -329,7 +331,7 @@ async def toggle_enable_task(task_id: int):
             await ws_manager.broadcast_event(
                 event_type='task_status_changed',
                 data={
-                    'task_id': f'news_{task_id}',
+                    'task_id': f'collector:{task_id}',
                     'task_name': task.name,
                     'enabled': new_enabled,
                     'action': 'disabled' if not new_enabled else 'enabled'
