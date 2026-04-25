@@ -314,6 +314,7 @@ const logLines = computed(() => logContent.value.lines || [])
 
 const moduleLabels = {
   'collector': '新闻采集',
+  'sentiment': '情绪分析',
   'market_data': '行情数据',
   'storage': '数据存储',
   'mobile_control': '移动端控制',

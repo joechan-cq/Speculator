@@ -395,6 +395,36 @@ async def stop_task(task_id: int):
         return {'success': True, 'task': task.to_dict()}
 
 
+@router.post("/{task_id}/cancel")
+async def cancel_task(task_id: int):
+    """
+    取消正在执行的任务
+    
+    Args:
+        task_id: 任务 ID
+        
+    Returns:
+        Dict: 取消结果
+    """
+    from src.collector.collect_task_scheduler import cancel_task_by_config
+    from src.collector.collect_task_config_service import TaskConfigService
+    
+    with TaskConfigService() as service:
+        task = service.get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        if not task.is_running:
+            raise HTTPException(status_code=400, detail="任务未在执行中，无法取消")
+    
+    cancel_task_by_config(task_id)
+    
+    return {
+        'success': True,
+        'message': '任务已取消'
+    }
+
+
 @router.get("/stats/summary")
 async def get_stats_summary():
     """

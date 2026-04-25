@@ -50,6 +50,8 @@ class BaseTask(ABC):
         self.success_runs = 0
         self.failed_runs = 0
         self.schedule_interval: Optional[float] = None  # 调度间隔（秒），用于定时任务
+        self._cancel_flag = False  # 取消标志
+        self._asyncio_task = None  # asyncio.Task 引用
     
     @abstractmethod
     async def execute(self) -> Dict[str, Any]:
@@ -105,6 +107,24 @@ class BaseTask(ABC):
     def mark_stopped(self):
         """标记任务为停止状态"""
         self.status = TaskStatus.PENDING
+    
+    def cancel(self):
+        """取消正在执行的任务"""
+        self._cancel_flag = True
+        services_logger.info(f"任务 {self.name} 已标记为取消")
+        
+        # 如果有 asyncio.Task 引用，尝试取消
+        if self._asyncio_task and not self._asyncio_task.done():
+            self._asyncio_task.cancel()
+            services_logger.info(f"任务 {self.name} asyncio.Task 已取消")
+    
+    def is_cancelled(self) -> bool:
+        """检查任务是否被取消"""
+        return self._cancel_flag
+    
+    def reset_cancel_flag(self):
+        """重置取消标志（在任务开始前调用）"""
+        self._cancel_flag = False
     
     def to_dict(self) -> Dict[str, Any]:
         """将任务转换为字典"""

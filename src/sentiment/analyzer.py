@@ -8,8 +8,9 @@ from datetime import datetime
 from .models import SentimentResult
 from .llm_adapters.base import BaseLLMAdapter
 from .llm_adapters.openai_adapter import OpenAIAdapter
+from src.monitor.logger import sentiment_logger
 
-logger = logging.getLogger(__name__)
+logger = sentiment_logger.logger
 
 
 # 默认情绪分析 Prompt 模板（如果配置中没有提供）
@@ -115,41 +116,32 @@ class SentimentAnalyzer:
             
         Returns:
             SentimentResult: 情绪分析结果
+            
+        Raises:
+            Exception: 分析失败时抛出异常
         """
-        try:
-            # 构建 Prompt
-            prompt = self._build_prompt(news_item)
-            
-            # 调用大模型
-            messages = [{"role": "user", "content": prompt}]
-            response = self.llm.chat_with_json(messages)
-            
-            # 解析结果
-            result = self._parse_response(response, news_item)
-            
-            logger.info(
-                f"情绪分析完成：{news_item.title[:30]}... -> "
-                f"{result.sentiment_label} ({result.sentiment_score})"
-            )
-            
-            return result
-            
-        except Exception as e:
-            logger.error(f"情绪分析失败：{e}")
-            # 返回默认中性结果
-            return SentimentResult(
-                sentiment_label='中性',
-                sentiment_score=0.0,
-                importance_score=0.5,
-                keywords=[],
-                model_name=self.llm.get_model_name() if self.llm else 'unknown'
-            )
+        # 构建 Prompt
+        prompt = self._build_prompt(news_item)
+        
+        # 调用大模型
+        messages = [{"role": "user", "content": prompt}]
+        response = self.llm.chat_with_json(messages)
+        
+        # 解析结果
+        result = self._parse_response(response, news_item)
+        
+        logger.info(
+            f"情绪分析完成：{news_item.title[:30]}... -> "
+            f"{result.sentiment_label} ({result.sentiment_score})"
+        )
+        
+        return result
     
     def batch_analyze(
         self, 
         news_items: List[Any], 
         batch_size: int = 10
-    ) -> List[SentimentResult]:
+    ) -> List[tuple]:
         """
         批量分析新闻情绪
         
@@ -158,10 +150,11 @@ class SentimentAnalyzer:
             batch_size: 批次大小（默认 10）
             
         Returns:
-            List[SentimentResult]: 情绪分析结果列表
+            List[tuple]: 成功分析的结果列表，每项为 (news_item, SentimentResult)
         """
         results = []
         total = len(news_items)
+        failed_count = 0
         
         logger.info(f"开始批量情绪分析：共 {total} 条新闻，批次大小 {batch_size}")
         
@@ -172,19 +165,12 @@ class SentimentAnalyzer:
             for news_item in batch:
                 try:
                     result = self.analyze(news_item)
-                    results.append(result)
+                    results.append((news_item, result))
                 except Exception as e:
                     logger.error(f"分析新闻失败：{news_item.title[:30]}... - {e}")
-                    # 添加默认结果
-                    results.append(SentimentResult(
-                        sentiment_label='中性',
-                        sentiment_score=0.0,
-                        importance_score=0.5,
-                        keywords=[],
-                        model_name=self.llm.get_model_name() if self.llm else 'unknown'
-                    ))
+                    failed_count += 1
         
-        logger.info(f"批量情绪分析完成：成功 {len(results)}/{total} 条")
+        logger.info(f"批量情绪分析完成：成功 {len(results)}/{total} 条，失败 {failed_count} 条")
         return results
     
     def _build_prompt(self, news_item: Any) -> str:

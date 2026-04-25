@@ -58,12 +58,16 @@ class SimpleTaskScheduler:
         """检查并执行到期的任务"""
         now = datetime.now()
         
-        # 从注册表获取所有启用的情绪分析任务
-        all_tasks = task_registry.get_sentiment_enabled_tasks()
+        # 从注册表获取所有启用的任务（包括采集和情绪分析）
+        all_tasks = task_registry.get_enabled_tasks()
         
         for task in all_tasks:
             if task.status == TaskStatus.RUNNING:
                 # 任务正在执行，跳过
+                continue
+            
+            # 跳过没有设置调度间隔的任务（手动执行）
+            if not task.schedule_interval or task.schedule_interval <= 0:
                 continue
             
             # 检查是否到执行时间（如果有设置 next_run_time）
@@ -77,6 +81,10 @@ class SimpleTaskScheduler:
         try:
             await task.execute()
             services_logger.info(f"任务 {task.name} 执行完成")
+            
+            # 更新下次执行时间
+            if task.schedule_interval and task.schedule_interval > 0:
+                task.next_run_time = datetime.now() + timedelta(seconds=task.schedule_interval)
         except Exception as e:
             services_logger.error(f"任务 {task.name} 执行失败：{e}")
 

@@ -17,6 +17,7 @@ class LogService:
     # 支持的模块列表
     SUPPORTED_MODULES = [
         'collector',
+        'sentiment',
         'market_data',
         'storage',
         'mobile_control',

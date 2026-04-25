@@ -83,11 +83,11 @@ class NewsItem:
             NewsItem: 新闻项
         """
         keywords = []
-        keyword_str = row.get('keyword', '')
+        keyword_str = row.get('keyword', '') or row.get('关键词', '')
         if keyword_str:
             keywords = [k.strip() for k in keyword_str.split(';') if k.strip()]
         
-        publish_time = row.get('date')
+        publish_time = row.get('date') or row.get('发布时间')
         if isinstance(publish_time, str):
             try:
                 publish_time = datetime.strptime(publish_time, '%Y-%m-%d %H:%M:%S')
@@ -97,10 +97,10 @@ class NewsItem:
             publish_time = datetime.now()
         
         return cls(
-            title=row.get('title', ''),
-            content=row.get('content', ''),
-            source=row.get('source', source),
-            url=row.get('url', ''),
+            title=row.get('title', '') or row.get('新闻标题', ''),
+            content=row.get('content', '') or row.get('新闻内容', ''),
+            source=row.get('source', '') or row.get('文章来源', source),
+            url=row.get('url', '') or row.get('新闻链接', ''),
             publish_time=publish_time,
             news_type=news_type,
             target_code=target_code,

@@ -41,12 +41,12 @@ class SentimentTaskService:
         # 构建查询
         query = """
             SELECT id, name, description, task_type,
-                   time_range_hours, batch_size,
+                   time_range_hours, batch_size, schedule_interval,
                    enabled, total_runs, success_runs, failed_runs,
                    last_run, next_run, total_analyzed,
                    created_at, updated_at, created_by, is_deleted
             FROM sentiment_task_config
-            WHERE is_deleted = FALSE
+            WHERE (is_deleted = FALSE OR is_deleted IS NULL)
         """
         params = {}
         
@@ -72,7 +72,7 @@ class SentimentTaskService:
         # 获取总数
         count_query = """
             SELECT COUNT(*) FROM sentiment_task_config
-            WHERE is_deleted = FALSE
+            WHERE (is_deleted = FALSE OR is_deleted IS NULL)
         """
         count_cursor = db.execute(count_query, params)
         total = count_cursor.fetchone()[0]
@@ -95,12 +95,12 @@ class SentimentTaskService:
         
         query = """
             SELECT id, name, description, task_type,
-                   time_range_hours, batch_size,
+                   time_range_hours, batch_size, schedule_interval,
                    enabled, total_runs, success_runs, failed_runs,
                    last_run, next_run, total_analyzed,
                    created_at, updated_at, created_by, is_deleted
             FROM sentiment_task_config
-            WHERE id = :id AND is_deleted = FALSE
+            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
         """
         cursor = db.execute(query, {'id': task_id})
         row = cursor.fetchone()

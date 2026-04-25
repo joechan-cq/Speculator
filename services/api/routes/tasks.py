@@ -130,8 +130,8 @@ async def get_task_stats():
     enabled_tasks = sum(1 for t in all_tasks if t.enabled)
     
     # 计算成功率
-    total_runs = sum(t.total_runs for t in all_tasks)
-    success_runs = sum(t.success_runs for t in all_tasks)
+    total_runs = sum(t.total_runs or 0 for t in all_tasks)
+    success_runs = sum(t.success_runs or 0 for t in all_tasks)
     success_rate = round((success_runs / total_runs * 100), 2) if total_runs > 0 else 0.0
     
     return {
@@ -141,7 +141,7 @@ async def get_task_stats():
         'enabled_tasks': enabled_tasks,
         'total_runs': total_runs,
         'success_runs': success_runs,
-        'failed_runs': sum(t.failed_runs for t in all_tasks),
+        'failed_runs': sum(t.failed_runs or 0 for t in all_tasks),
         'success_rate': success_rate
     }
 

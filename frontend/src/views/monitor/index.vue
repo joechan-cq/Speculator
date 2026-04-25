@@ -159,7 +159,7 @@
         <el-card class="box-card">
           <template #header>
             <div class="card-header">
-              <span class="title">任务队列（情绪分析）</span>
+              <span class="title">任务队列</span>
               <el-button @click="refreshTasks" :loading="tasksLoading" circle size="small">
                 <el-icon><Refresh /></el-icon>
               </el-button>

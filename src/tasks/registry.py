@@ -2,6 +2,7 @@
 任务注册表
 统一管理所有任务的注册、查找和执行
 """
+import json
 from typing import Dict, List, Optional, Type
 from .base_task import BaseTask, TaskType, TaskStatus
 from .sentiment_task import SentimentAnalysisTask
@@ -50,7 +51,7 @@ class TaskRegistry:
                    last_run, next_run, total_analyzed,
                    created_at, updated_at, created_by, is_deleted
             FROM sentiment_task_config
-            WHERE is_deleted = FALSE AND enabled = TRUE
+            WHERE (is_deleted = FALSE OR is_deleted IS NULL) AND enabled = TRUE
         """
         
         cursor = db.execute(sentiment_query, {})
@@ -77,9 +78,9 @@ class TaskRegistry:
                 }
                 
                 task = self._create_sentiment_task(task_id, name, config_data, enabled)
-                task.total_runs = row[8]
-                task.success_runs = row[9]
-                task.failed_runs = row[10]
+                task.total_runs = row[8] or 0
+                task.success_runs = row[9] or 0
+                task.failed_runs = row[10] or 0
                 
                 # 使用复合键：task_type:id
                 task_key = f"sentiment:{task_id}"
@@ -98,7 +99,7 @@ class TaskRegistry:
                    last_run, next_run, total_collected,
                    created_at, updated_at, created_by, is_deleted
             FROM collector_task_config
-            WHERE is_deleted = FALSE AND enabled = TRUE
+            WHERE (is_deleted = FALSE OR is_deleted IS NULL) AND enabled = TRUE
         """
         
         cursor = db.execute(collector_query, {})
@@ -111,12 +112,20 @@ class TaskRegistry:
                 name = row[1]
                 enabled = bool(row[8])
                 
+                # 解析 data_sources（JSON 字符串转列表）
+                sources = []
+                if row[6]:
+                    try:
+                        sources = json.loads(row[6]) if isinstance(row[6], str) else row[6]
+                    except:
+                        sources = [row[6]] if row[6] else []
+                
                 config_data = {
                     'description': row[2],
                     'task_type': row[3],
                     'target': row[4],
                     'target_code': row[5],
-                    'sources': row[6] if row[6] else [],
+                    'sources': sources,
                     'collection_interval': row[7],
                     'total_runs': row[9],
                     'success_runs': row[10],
@@ -240,7 +249,7 @@ class TaskRegistry:
                    time_range_hours, batch_size,
                    enabled
             FROM sentiment_task_config
-            WHERE id = :id AND is_deleted = FALSE
+            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
         """
         
         cursor = db.execute(sentiment_query, {'id': task_id})
@@ -267,7 +276,7 @@ class TaskRegistry:
                    data_sources, collection_interval,
                    enabled
             FROM collector_task_config
-            WHERE id = :id AND is_deleted = FALSE
+            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
         """
         
         cursor = db.execute(collector_query, {'id': task_id})

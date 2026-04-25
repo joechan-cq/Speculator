@@ -44,7 +44,7 @@ class CollectorTask(BaseTask):
         try:
             db = Database(config.database.path)
             query = """
-                SELECT id, total_runs, success_runs, failed_runs, last_run
+                SELECT id, total_runs, success_runs, failed_runs, last_run, next_run
                 FROM collector_task_config
                 WHERE id = :id AND is_deleted = FALSE
             """
@@ -57,6 +57,14 @@ class CollectorTask(BaseTask):
                 self.failed_runs = row[3] or 0
                 if row[4]:
                     self.last_run_time = datetime.fromisoformat(row[4])
+                if row[5] and self.schedule_interval and self.schedule_interval > 0:
+                    next_run_time = datetime.fromisoformat(row[5])
+                    # 如果 next_run_time 是过去的时间，说明是系统重启，设置为当前时间 + 间隔
+                    # 避免系统启动时立即触发任务
+                    if next_run_time <= datetime.now():
+                        self.next_run_time = datetime.now() + timedelta(seconds=self.schedule_interval)
+                    else:
+                        self.next_run_time = next_run_time
         except Exception as e:
             services_logger.error(f"加载任务统计失败：{e}")
     
@@ -130,12 +138,20 @@ class CollectorTask(BaseTask):
             db = Database(config.database.path)
             total_count = sum(r.get('count', 0) for r in results.values())
             
+            # 更新下次执行时间
+            next_run = None
+            if self.schedule_interval and self.schedule_interval > 0:
+                from datetime import timedelta
+                next_run = (datetime.now() + timedelta(seconds=self.schedule_interval)).isoformat()
+                self.next_run_time = datetime.fromisoformat(next_run)
+            
             query = """
                 UPDATE collector_task_config
                 SET total_runs = :total_runs,
                     success_runs = :success_runs,
                     failed_runs = :failed_runs,
                     last_run = :last_run,
+                    next_run = :next_run,
                     total_collected = total_collected + :total_count
                 WHERE id = :id
             """
@@ -145,6 +161,7 @@ class CollectorTask(BaseTask):
                 'success_runs': self.success_runs,
                 'failed_runs': self.failed_runs,
                 'last_run': self.last_run_time.isoformat() if self.last_run_time else None,
+                'next_run': next_run,
                 'total_count': total_count
             })
             db.commit()

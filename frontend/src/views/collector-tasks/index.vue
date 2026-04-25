@@ -93,7 +93,7 @@
                     {{ row.last_run ? formatDateTime(row.last_run) : '从未' }}
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="320" fixed="right">
+                <el-table-column label="操作" width="400" fixed="right">
                   <template #default="{ row }">
                     <div class="action-buttons">
                       <el-button 
@@ -104,6 +104,15 @@
                       >
                         <el-icon><VideoPlay /></el-icon>
                         执行
+                      </el-button>
+                      <el-button 
+                        size="small" 
+                        type="warning"
+                        @click="cancelTask(row)"
+                        :disabled="!row.is_running"
+                      >
+                        <el-icon><VideoPause /></el-icon>
+                        取消
                       </el-button>
                       <el-button 
                         size="small"
@@ -154,6 +163,13 @@
                   </el-tag>
                 </template>
               </el-table-column>
+              <el-table-column label="运行状态" width="100">
+                <template #default="{ row }">
+                  <el-tag :type="row.is_running ? 'success' : 'info'" size="small">
+                    {{ row.is_running ? '运行中' : '空闲' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
               <el-table-column label="时间范围" width="120">
                 <template #default="{ row }">
                   {{ row.time_range_hours ? `${row.time_range_hours}小时` : '不限' }}
@@ -164,12 +180,21 @@
                   {{ row.batch_size }}
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="280" fixed="right">
+              <el-table-column label="操作" width="360" fixed="right">
                 <template #default="{ row }">
                   <div class="action-buttons">
                     <el-button size="small" type="success" @click="runSentimentTask(row)" :disabled="!row.enabled">
                       <el-icon><VideoPlay /></el-icon>
                       执行
+                    </el-button>
+                    <el-button 
+                      size="small" 
+                      type="warning" 
+                      @click="cancelSentimentTask(row)" 
+                      :disabled="!row.is_running"
+                    >
+                      <el-icon><VideoPause /></el-icon>
+                      取消
                     </el-button>
                     <el-button size="small" @click="editSentimentTask(row)">
                       <el-icon><Edit /></el-icon>
@@ -309,6 +334,11 @@
           <el-input-number v-model="sentimentForm.batch_size" :min="1" :max="100" :step="1" style="width: 100%" />
           <div class="form-tip">每批处理的新闻数量</div>
         </el-form-item>
+
+        <el-form-item label="调度间隔（秒）" prop="schedule_interval">
+          <el-input-number v-model="sentimentForm.schedule_interval" :min="0" :step="60" style="width: 100%" />
+          <div class="form-tip">自动执行间隔（秒），0 表示手动执行</div>
+        </el-form-item>
       </el-form>
 
       <template #footer>
@@ -366,7 +396,8 @@ const sentimentForm = reactive({
   name: '',
   description: '',
   time_range_hours: 24,
-  batch_size: 20
+  batch_size: 20,
+  schedule_interval: 0
 })
 
 // 情绪分析任务表单验证规则
@@ -535,6 +566,7 @@ const editSentimentTask = (row) => {
   sentimentForm.description = row.description || ''
   sentimentForm.time_range_hours = row.time_range_hours || 24
   sentimentForm.batch_size = row.batch_size || 20
+  sentimentForm.schedule_interval = row.schedule_interval || 0
   sentimentDialogVisible.value = true
 }
 
@@ -570,8 +602,7 @@ const runSentimentTask = async (row) => {
     const response = await axios.post(`${API_BASE}/api/sentiment-tasks/execute/${row.id}`)
     
     if (response.data.success) {
-      const result = response.data.data
-      ElMessage.success(`任务执行完成！共分析 ${result.total || 0} 条新闻，成功 ${result.analyzed || 0} 条，失败 ${result.failed || 0} 条`)
+      ElMessage.success('任务已启动，请在任务队列中查看执行状态')
       loadSentimentTasks()
     } else {
       ElMessage.warning(response.data.message || '任务执行失败')
@@ -584,6 +615,31 @@ const runSentimentTask = async (row) => {
   }
 }
 
+// 取消情绪分析任务
+const cancelSentimentTask = async (row) => {
+  try {
+    await ElMessageBox.confirm(`确定要取消情绪分析任务"${row.name}"吗？`, '确认取消', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    const response = await axios.post(`${API_BASE}/api/sentiment-tasks/cancel/${row.id}`)
+    
+    if (response.data.success) {
+      ElMessage.success('任务已取消')
+      loadSentimentTasks()
+    } else {
+      ElMessage.warning(response.data.message || '取消任务失败')
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('取消任务失败:', error)
+      ElMessage.error(error.response?.data?.detail || '取消任务失败')
+    }
+  }
+}
+
 // 重置情绪分析表单
 const resetSentimentForm = () => {
   Object.assign(sentimentForm, {
@@ -591,7 +647,8 @@ const resetSentimentForm = () => {
     name: '',
     description: '',
     time_range_hours: 24,
-    batch_size: 20
+    batch_size: 20,
+    schedule_interval: 0
   })
   if (sentimentFormRef.value) {
     sentimentFormRef.value.clearValidate()
@@ -613,6 +670,7 @@ const submitSentimentForm = async () => {
         description: sentimentForm.description,
         time_range_hours: sentimentForm.time_range_hours,
         batch_size: sentimentForm.batch_size,
+        schedule_interval: sentimentForm.schedule_interval,
         task_type: 'manual',
         enabled: true
       }
@@ -711,6 +769,26 @@ const runTask = async (row) => {
     if (error !== 'cancel') {
       console.error('执行任务失败:', error)
       ElMessage.error(error.response?.data?.detail || '执行任务失败')
+    }
+  }
+}
+
+// 取消任务
+const cancelTask = async (row) => {
+  try {
+    await ElMessageBox.confirm(`确定要取消任务"${row.name}"吗？`, '确认取消', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    await axios.post(`${API_BASE}/api/collector-tasks/${row.id}/cancel`)
+    ElMessage.success('任务已取消')
+    loadTasks()
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error('取消任务失败:', error)
+      ElMessage.error(error.response?.data?.detail || '取消任务失败')
     }
   }
 }
