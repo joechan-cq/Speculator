@@ -42,8 +42,8 @@ def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = No
             task_config = service.get_task(task_id)
             data_sources = task_config.data_sources if task_config and task_config.data_sources else ['eastmoney']
         
-        # 更新任务状态
-        update_task_status(task_id, 'running')
+        # 更新任务状态（包含 celery_task_id）
+        update_task_status(task_id, 'running', celery_task_id=self.request.id)
         
         # 执行采集
         collector = NewsCollector(db_path=config.database.path)
@@ -108,8 +108,8 @@ def execute_sector_task(self, task_id: int, sector_name: str):
             task_config = service.get_task(task_id)
             data_sources = task_config.data_sources if task_config and task_config.data_sources else ['eastmoney']
         
-        # 更新任务状态
-        update_task_status(task_id, 'running')
+        # 更新任务状态（包含 celery_task_id）
+        update_task_status(task_id, 'running', celery_task_id=self.request.id)
         
         # 执行采集
         collector = NewsCollector(db_path=config.database.path)
@@ -173,8 +173,8 @@ def execute_market_task(self, task_id: int):
             task_config = service.get_task(task_id)
             data_sources = task_config.data_sources if task_config and task_config.data_sources else ['caixin']
         
-        # 更新任务状态
-        update_task_status(task_id, 'running')
+        # 更新任务状态（包含 celery_task_id）
+        update_task_status(task_id, 'running', celery_task_id=self.request.id)
         
         # 执行采集
         collector = NewsCollector(db_path=config.database.path)
@@ -302,6 +302,53 @@ def update_task_status(task_id: int, status: str, **kwargs):
         7200,  # 2 小时后过期
         json.dumps(status_data, ensure_ascii=False)
     )
+
+
+def cancel_task_by_config(task_id: int):
+    """
+    取消正在执行的采集任务
+    
+    Args:
+        task_id: 任务配置 ID
+    """
+    from services.celery_config import celery_app
+    
+    # 从 Redis 获取当前执行的任务 ID
+    key = f"task:config:status:{task_id}"
+    status_data = redis_client.get(key)
+    
+    if not status_data:
+        logger.warning(f"任务 {task_id} 没有运行中的 Celery 任务")
+        return
+    
+    try:
+        status_info = json.loads(status_data)
+        celery_task_id = status_info.get('celery_task_id')
+        
+        if not celery_task_id:
+            logger.warning(f"任务 {task_id} 没有关联的 Celery 任务 ID")
+            return
+        
+        # 撤销 Celery 任务
+        celery_app.control.revoke(celery_task_id, terminate=True)
+        logger.info(f"已取消任务 {task_id} 的 Celery 任务 {celery_task_id}")
+        
+        # 更新状态
+        with TaskConfigService() as service:
+            service.stop_task(task_id)
+        
+        # 更新 Redis 状态
+        status_info['status'] = 'cancelled'
+        status_info['updated_at'] = datetime.now().isoformat()
+        redis_client.setex(
+            key,
+            7200,
+            json.dumps(status_info, ensure_ascii=False)
+        )
+        
+    except Exception as e:
+        logger.error(f"取消任务 {task_id} 失败：{e}")
+        raise
     
     # 发布状态更新事件
     redis_client.publish(

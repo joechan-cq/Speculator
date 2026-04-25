@@ -87,3 +87,5 @@ yarn-error.log*
 *.h5
 *.pt
 *.pth
+
+package-lock.json

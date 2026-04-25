@@ -20,7 +20,7 @@ class TaskConfigCreate(BaseModel):
     task_type: str = Field(default="manual", description="任务类型：manual/scheduled/trigger")
     time_range_hours: int = Field(default=24, description="时间范围（小时），0 表示不限")
     batch_size: int = Field(default=20, description="每批次处理数量", ge=1, le=100)
-    schedule_interval: float = Field(default=0, description="调度间隔（小时），0 表示手动执行", ge=0)
+    schedule_interval: float = Field(default=0, description="调度间隔（秒），0 表示手动执行", ge=0)
     enabled: bool = Field(default=True, description="是否启用")
 
 
@@ -31,7 +31,7 @@ class TaskConfigUpdate(BaseModel):
     task_type: Optional[str] = Field(None, description="任务类型：manual/scheduled/trigger")
     time_range_hours: Optional[int] = Field(None, description="时间范围（小时），0 表示不限")
     batch_size: Optional[int] = Field(None, description="每批次处理数量", ge=1, le=100)
-    schedule_interval: Optional[float] = Field(None, description="调度间隔（小时），0 表示手动执行", ge=0)
+    schedule_interval: Optional[float] = Field(None, description="调度间隔（秒），0 表示手动执行", ge=0)
     enabled: Optional[bool] = Field(None, description="是否启用")
 
 
@@ -46,15 +46,29 @@ async def get_task_configs(
 ):
     """获取情绪分析任务配置列表"""
     try:
+        from src.tasks.registry import task_registry
+        
         result = task_service.get_task_configs(
             enabled=enabled,
             task_type=task_type,
             page=page,
             page_size=page_size
         )
+        
+        # 添加实时状态
+        configs = result['data']
+        for config in configs:
+            task = task_registry.get_task(config['id'])
+            if task:
+                config['is_running'] = task.status.value == 'running'
+                config['status'] = task.status.value
+            else:
+                config['is_running'] = False
+                config['status'] = 'pending'
+        
         return {
             'success': True,
-            'data': result['data'],
+            'data': configs,
             'total': result['total'],
             'page': result['page'],
             'page_size': result['page_size']
@@ -157,22 +171,44 @@ async def execute_task(task_id: int):
         if not task:
             raise HTTPException(status_code=404, detail="任务不存在或未启用")
         
-        # 执行任务（异步）
-        import asyncio
-        result = await task.execute()
+        if task.status == TaskStatus.RUNNING:
+            raise HTTPException(status_code=400, detail="任务正在执行中")
         
-        if result.get('success'):
-            return {
-                'success': True,
-                'message': '任务执行成功',
-                'data': result
-            }
-        else:
-            return {
-                'success': False,
-                'message': result.get('error', '任务执行失败'),
-                'data': result
-            }
+        # 异步执行任务，不阻塞事件循环
+        import asyncio
+        asyncio.create_task(task.execute())
+        
+        return {
+            'success': True,
+            'message': '任务已启动，请在任务队列中查看执行状态'
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/cancel/{task_id}", summary="取消任务")
+async def cancel_task(task_id: int):
+    """取消正在执行的情绪分析任务"""
+    try:
+        from src.tasks.registry import task_registry
+        
+        # 从注册表获取任务
+        task = task_registry.get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在或未启用")
+        
+        if task.status != TaskStatus.RUNNING:
+            raise HTTPException(status_code=400, detail="任务未在执行中，无法取消")
+        
+        # 取消任务
+        task.cancel()
+        
+        return {
+            'success': True,
+            'message': '任务已取消'
+        }
     except HTTPException:
         raise
     except Exception as e:

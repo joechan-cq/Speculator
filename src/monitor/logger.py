@@ -157,6 +157,11 @@ def get_services_logger(level: str = 'info') -> Logger:
     return get_logger('services', level)
 
 
+def get_sentiment_logger(level: str = 'info') -> Logger:
+    """获取情绪分析模块日志记录器"""
+    return get_logger('sentiment', level)
+
+
 def get_agent_logger(level: str = 'info') -> Logger:
     """获取 Agent 模块日志记录器"""
     return get_logger('agent', level)
@@ -170,4 +175,5 @@ mobile_control_logger = get_mobile_control_logger()
 system_logger = get_system_logger()
 predictor_logger = get_predictor_logger()
 services_logger = get_services_logger()
+sentiment_logger = get_sentiment_logger()
 agent_logger = get_agent_logger()

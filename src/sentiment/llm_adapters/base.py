@@ -5,7 +5,9 @@ from abc import ABC, abstractmethod
 from typing import Optional, List, Dict, Any
 import logging
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import sentiment_logger
+
+logger = sentiment_logger.logger
 
 
 class BaseLLMAdapter(ABC):
@@ -69,19 +71,31 @@ class BaseLLMAdapter(ABC):
         else:
             messages = [system_message] + messages
         
+        # 记录请求内容
+        logger.info(f"LLM JSON 请求 - 模型: {self.model}")
+        for msg in messages:
+            role = msg.get('role', 'unknown')
+            content = msg.get('content', '')
+            logger.info(f"  [{role}]: {content[:500]}{'...' if len(content) > 500 else ''}")
+        
         response = self.chat(messages, **kwargs)
+        
+        # 记录原始响应
+        logger.info(f"LLM 原始响应: {response[:500]}{'...' if len(response) > 500 else ''}")
         
         # 尝试解析 JSON
         try:
             # 清理响应，提取 JSON 部分
-            response = response.strip()
-            if response.startswith('```json'):
-                response = response[7:]
-            if response.endswith('```'):
-                response = response[:-3]
-            response = response.strip()
+            cleaned = response.strip()
+            if cleaned.startswith('```json'):
+                cleaned = cleaned[7:]
+            if cleaned.endswith('```'):
+                cleaned = cleaned[:-3]
+            cleaned = cleaned.strip()
             
-            return json.loads(response)
+            result = json.loads(cleaned)
+            logger.info(f"JSON 解析成功: {json.dumps(result, ensure_ascii=False)[:200]}")
+            return result
         except Exception as e:
             logger.error(f"解析 JSON 失败：{e}, 响应内容：{response}")
             raise ValueError(f"模型返回格式错误：{response}")
