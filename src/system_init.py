@@ -225,9 +225,9 @@ class SystemInitializer:
         if not cls.init_data_sources():
             services_logger.warning("数据源管理器初始化失败，但系统可以继续运行")
         
-        # 步骤 5: 初始化默认任务（可选）
-        if not cls.init_default_tasks():
-            services_logger.warning("默认任务初始化失败，但系统可以继续运行")
+        # 步骤 5: 初始化默认任务（已禁用）
+        # if not cls.init_default_tasks():
+        #     services_logger.warning("默认任务初始化失败，但系统可以继续运行")
         
         services_logger.info("=" * 60)
         services_logger.info("系统初始化完成")
