@@ -44,7 +44,7 @@ class NewsCollectorService:
         ]
         
         enabled_tasks = [t for t in collector_tasks if t.enabled]
-        running_tasks = [t for t in collector_tasks if t.is_running]
+        running_tasks = [t for t in collector_tasks if t.status.value == 'running']
         
         # 判断服务是否"运行中"（有启用的任务且在运行）
         is_running = len(enabled_tasks) > 0 and len(running_tasks) > 0

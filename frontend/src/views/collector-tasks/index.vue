@@ -201,7 +201,7 @@
         </el-form-item>
         
         <el-form-item label="任务类型" prop="task_type">
-          <el-select v-model="form.task_type" placeholder="请选择任务类型" style="width: 100%" :disabled="isEdit">
+          <el-select v-model="form.task_type" placeholder="请选择任务类型" style="width: 100%" :disabled="isEdit" @change="handleTaskTypeChange">
             <el-option label="个股新闻" value="stock" />
             <el-option label="板块新闻" value="sector" />
             <el-option label="市场新闻" value="market" />
@@ -389,6 +389,15 @@ const form = reactive({
   data_sources: ['eastmoney']
 })
 
+// 任务类型切换时重置数据源
+const handleTaskTypeChange = (type) => {
+  if (type === 'market') {
+    form.data_sources = ['eastmoney_all']
+  } else {
+    form.data_sources = ['eastmoney']
+  }
+}
+
 // 表单验证规则
 const rules = {
   name: [
@@ -484,7 +493,12 @@ const editTask = (row) => {
   if (row.data_sources && row.data_sources.length > 0) {
     form.data_sources = row.data_sources
   } else {
-    form.data_sources = ['eastmoney']
+    // 根据任务类型设置默认数据源
+    if (row.task_type === 'market') {
+      form.data_sources = ['eastmoney_all']
+    } else {
+      form.data_sources = ['eastmoney']
+    }
   }
   
   dialogVisible.value = true

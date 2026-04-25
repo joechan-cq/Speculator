@@ -70,18 +70,24 @@ Write-Host ""
 
 # 启动 Celery Worker
 Write-Host "👷 启动 Celery Worker..." -ForegroundColor Cyan
-# 开发环境：使用 4 个并发进程（节省资源）
-# 生产环境可改为：--concurrency=$env:NUMBER_OF_PROCESSORS 或直接省略使用默认值
+# Windows 兼容性：使用 solo 池（Windows 不支持 prefork 池）
 # 监听 collector 和 predictor 队列
+$LogDir = Join-Path $ProjectRoot "logs"
+if (!(Test-Path $LogDir)) {
+    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+}
+$WorkerLogFile = Join-Path $LogDir "celery-worker.log"
 $WorkerArgs = @(
     "-A", "services.celery_config",
     "worker",
     "--loglevel=info",
-    "--concurrency=4",
-    "-Q", "collector,predictor"
+    "--pool=solo",
+    "-Q", "collector,predictor",
+    "-f", $WorkerLogFile
 )
 $script:WorkerProcess = Start-Process -FilePath "celery" -ArgumentList $WorkerArgs -PassThru -NoNewWindow
-Write-Host "✅ Worker 已启动 (PID: $($script:WorkerProcess.Id), 并发数：4, 队列：collector,predictor)" -ForegroundColor Green
+Write-Host "✅ Worker 已启动 (PID: $($script:WorkerProcess.Id), 池：solo, 队列：collector,predictor)" -ForegroundColor Green
+Write-Host "   日志文件：$WorkerLogFile" -ForegroundColor Gray
 Write-Host ""
 
 # 等待 2 秒

@@ -37,12 +37,17 @@ def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = No
     try:
         logger.info(f"开始执行个股采集任务：{task_id} - {stock_code}")
         
+        # 获取任务配置
+        with TaskConfigService() as service:
+            task_config = service.get_task(task_id)
+            data_sources = task_config.data_sources if task_config and task_config.data_sources else ['eastmoney']
+        
         # 更新任务状态
         update_task_status(task_id, 'running')
         
         # 执行采集
         collector = NewsCollector(db_path=config.database.path)
-        result = collector.collect_stock_news(stock_code, stock_name)
+        result = collector.collect_stock_news(stock_code, stock_name, sources=data_sources)
         
         # 更新统计
         with TaskConfigService() as service:
@@ -98,12 +103,17 @@ def execute_sector_task(self, task_id: int, sector_name: str):
     try:
         logger.info(f"开始执行板块采集任务：{task_id} - {sector_name}")
         
+        # 获取任务配置
+        with TaskConfigService() as service:
+            task_config = service.get_task(task_id)
+            data_sources = task_config.data_sources if task_config and task_config.data_sources else ['eastmoney']
+        
         # 更新任务状态
         update_task_status(task_id, 'running')
         
         # 执行采集
         collector = NewsCollector(db_path=config.database.path)
-        result = collector.collect_sector_news(sector_name)
+        result = collector.collect_sector_news(sector_name, sources=data_sources)
         
         # 更新统计
         with TaskConfigService() as service:
