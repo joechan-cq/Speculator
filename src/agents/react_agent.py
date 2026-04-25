@@ -574,7 +574,7 @@ class ReActAgent(ABC):
                             "type": "tool_result",
                             "tool": tool_name,
                             "success": True,
-                            "result": result_str[:500] if len(result_str) > 500 else result_str,
+                            "result": result_str,
                             "iteration": iteration
                         }
                         
