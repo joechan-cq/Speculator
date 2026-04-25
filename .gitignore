@@ -42,10 +42,10 @@ htmlcov/
 .nox/
 
 # Logs
-logs/
+/logs/
 
 # Data
-data/
+/data/
 
 # Kronos model directory
 Kronos/
