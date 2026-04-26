@@ -1,14 +1,19 @@
 """
 简单任务调度器
-定期检查并执行到期的任务
+定期检查任务到期时间，通过 Celery 提交执行
 """
 import asyncio
+import json
+import redis
 from datetime import datetime, timedelta
 from typing import Dict, List
 
 from .registry import task_registry
 from .base_task import TaskStatus
 from src.monitor.logger import services_logger
+
+# Redis 连接
+redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
 
 
 class SimpleTaskScheduler:
@@ -54,39 +59,73 @@ class SimpleTaskScheduler:
                 services_logger.error(f"调度器执行出错：{e}")
                 await asyncio.sleep(self.check_interval)
     
+    def _is_task_running(self, task_id: int) -> bool:
+        """检查任务是否正在运行（从 Redis 读取）"""
+        try:
+            redis_key = f"task:status:{task_id}"
+            redis_data = redis_client.get(redis_key)
+            if redis_data:
+                status_info = json.loads(redis_data)
+                return status_info.get('status') == 'running'
+        except Exception:
+            pass
+        return False
+    
     async def _check_and_execute_tasks(self):
         """检查并执行到期的任务"""
         now = datetime.now()
         
-        # 从注册表获取所有启用的任务（包括采集和情绪分析）
+        # 从注册表获取所有启用的任务
         all_tasks = task_registry.get_enabled_tasks()
         
         for task in all_tasks:
-            if task.status == TaskStatus.RUNNING:
-                # 任务正在执行，跳过
-                continue
-            
             # 跳过没有设置调度间隔的任务（手动执行）
             if not task.schedule_interval or task.schedule_interval <= 0:
                 continue
             
-            # 检查是否到执行时间（如果有设置 next_run_time）
-            if task.next_run_time and task.next_run_time <= now:
-                services_logger.info(f"任务 {task.name} 到期，开始执行")
-                # 异步执行任务
-                asyncio.create_task(self._execute_task(task))
-    
-    async def _execute_task(self, task):
-        """执行单个任务"""
-        try:
-            await task.execute()
-            services_logger.info(f"任务 {task.name} 执行完成")
+            # 检查是否到执行时间
+            if not task.next_run_time or task.next_run_time > now:
+                continue
             
-            # 更新下次执行时间
-            if task.schedule_interval and task.schedule_interval > 0:
-                task.next_run_time = datetime.now() + timedelta(seconds=task.schedule_interval)
+            # 从 Redis 检查是否正在运行
+            if self._is_task_running(task.task_id):
+                continue
+            
+            # 提交到 Celery
+            self._submit_to_celery(task)
+    
+    def _submit_to_celery(self, task):
+        """将任务提交到 Celery"""
+        try:
+            if task.task_type.value == 'sentiment':
+                from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
+                celery_task = execute_sentiment_task.apply_async(
+                    args=[
+                        task.task_id,
+                        task.name,
+                        task.time_range_hours,
+                        task.batch_size,
+                        task.schedule_interval
+                    ],
+                    queue='sentiment'
+                )
+                services_logger.info(
+                    f"调度器提交情绪分析任务到 Celery：{task.name} "
+                    f"(ID: {task.task_id}), Celery Task ID: {celery_task.id}"
+                )
+            
+            elif task.task_type.value == 'collector':
+                from src.collector.collect_task_scheduler import run_task_by_config
+                run_task_by_config(task)
+                services_logger.info(
+                    f"调度器提交采集任务到 Celery：{task.name} (ID: {task.task_id})"
+                )
+            
+            else:
+                services_logger.warning(f"未知的任务类型：{task.task_type.value}")
+        
         except Exception as e:
-            services_logger.error(f"任务 {task.name} 执行失败：{e}")
+            services_logger.error(f"提交任务到 Celery 失败：{task.name} - {e}")
 
 
 # 全局调度器实例

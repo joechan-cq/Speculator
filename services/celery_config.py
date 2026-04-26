@@ -23,6 +23,7 @@ celery_app = Celery(
     backend=f'redis://localhost:{config.ports.redis}/1',  # 使用 Redis 存储任务结果
     include=[
         'src.collector.collect_task_scheduler',  # 采集任务定义
+        'src.sentiment.sentiment_task_scheduler',  # 情绪分析任务定义
     ]
 )
 
@@ -47,6 +48,7 @@ celery_app.conf.update(
     # 任务路由
     task_routes={
         'src.collector.collect_task_scheduler.*': {'queue': 'collector'},
+        'src.sentiment.sentiment_task_scheduler.*': {'queue': 'sentiment'},
     },
     
     # Worker 配置

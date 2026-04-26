@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query
 from typing import Optional
 from pydantic import BaseModel, Field
 from services.services.sentiment_task_service import SentimentTaskService
+from src.monitor.logger import services_logger
 
 router = APIRouter(prefix="/sentiment-tasks", tags=["情绪分析任务"])
 
@@ -46,6 +47,8 @@ async def get_task_configs(
 ):
     """获取情绪分析任务配置列表"""
     try:
+        import redis
+        import json
         from src.tasks.registry import task_registry
         
         result = task_service.get_task_configs(
@@ -55,13 +58,22 @@ async def get_task_configs(
             page_size=page_size
         )
         
-        # 添加实时状态
+        # 从 Redis 获取实时状态（多 worker 环境下内存状态不一致）
+        redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+        
         configs = result['data']
         for config in configs:
-            task = task_registry.get_task(config['id'])
-            if task:
-                config['is_running'] = task.status.value == 'running'
-                config['status'] = task.status.value
+            redis_key = f"task:status:{config['id']}"
+            redis_data = redis_client.get(redis_key)
+            
+            if redis_data:
+                try:
+                    status_info = json.loads(redis_data)
+                    config['is_running'] = status_info.get('status') == 'running'
+                    config['status'] = status_info.get('status', 'pending')
+                except:
+                    config['is_running'] = False
+                    config['status'] = 'pending'
             else:
                 config['is_running'] = False
                 config['status'] = 'pending'
@@ -92,6 +104,9 @@ async def get_task_config(task_id: int):
     except HTTPException:
         raise
     except Exception as e:
+        import traceback
+        services_logger.error(f"执行情绪分析任务失败：{task_id} - {str(e)}")
+        services_logger.error(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -162,29 +177,58 @@ async def delete_task_config(task_id: int):
 
 @router.post("/execute/{task_id}", summary="执行任务")
 async def execute_task(task_id: int):
-    """立即执行情绪分析任务"""
+    """立即执行情绪分析任务（通过 Celery）"""
     try:
+        import redis
+        import json
         from src.tasks.registry import task_registry
+        from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
         
-        # 从注册表获取任务
-        task = task_registry.get_task(task_id)
+        # 从注册表获取任务配置
+        task = task_registry.get_task(task_id, task_type='sentiment')
         if not task:
             raise HTTPException(status_code=404, detail="任务不存在或未启用")
         
-        if task.status == TaskStatus.RUNNING:
-            raise HTTPException(status_code=400, detail="任务正在执行中")
+        # 从 Redis 检查实时状态
+        redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+        redis_key = f"task:status:{task_id}"
+        redis_data = redis_client.get(redis_key)
+        if redis_data:
+            try:
+                status_info = json.loads(redis_data)
+                if status_info.get('status') == 'running':
+                    raise HTTPException(status_code=400, detail="任务正在执行中")
+            except json.JSONDecodeError:
+                pass
         
-        # 异步执行任务，不阻塞事件循环
-        import asyncio
-        asyncio.create_task(task.execute())
+        # 提交到 Celery 队列
+        celery_task = execute_sentiment_task.apply_async(
+            args=[
+                task_id,
+                task.name,
+                task.time_range_hours,
+                task.batch_size,
+                task.schedule_interval
+            ],
+            queue='sentiment'
+        )
+        
+        services_logger.info(
+            f"情绪分析任务已提交到 Celery：{task_id} - {task.name}, "
+            f"Celery Task ID: {celery_task.id}"
+        )
         
         return {
             'success': True,
-            'message': '任务已启动，请在任务队列中查看执行状态'
+            'message': '任务已提交到执行队列，请在任务队列中查看执行状态',
+            'celery_task_id': celery_task.id
         }
     except HTTPException:
         raise
     except Exception as e:
+        import traceback
+        services_logger.error(f"执行情绪分析任务失败：{task_id} - {str(e)}")
+        services_logger.error(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -192,18 +236,41 @@ async def execute_task(task_id: int):
 async def cancel_task(task_id: int):
     """取消正在执行的情绪分析任务"""
     try:
-        from src.tasks.registry import task_registry
+        import redis
+        import json
+        from services.celery_config import celery_app
         
-        # 从注册表获取任务
-        task = task_registry.get_task(task_id)
-        if not task:
-            raise HTTPException(status_code=404, detail="任务不存在或未启用")
+        # 从 Redis 检查实时状态
+        redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+        redis_key = f"task:status:{task_id}"
+        redis_data = redis_client.get(redis_key)
         
-        if task.status != TaskStatus.RUNNING:
+        if not redis_data:
             raise HTTPException(status_code=400, detail="任务未在执行中，无法取消")
         
-        # 取消任务
-        task.cancel()
+        try:
+            status_info = json.loads(redis_data)
+        except json.JSONDecodeError:
+            raise HTTPException(status_code=400, detail="任务未在执行中，无法取消")
+        
+        if status_info.get('status') != 'running':
+            raise HTTPException(status_code=400, detail="任务未在执行中，无法取消")
+        
+        # 获取 Celery Task ID
+        celery_task_id = status_info.get('celery_task_id')
+        if celery_task_id:
+            # 撤销 Celery 任务
+            celery_app.control.revoke(celery_task_id, terminate=True, signal='SIGTERM')
+            services_logger.info(f"已撤销 Celery 任务：{celery_task_id}")
+        
+        # 更新状态为 pending
+        status_info['status'] = 'pending'
+        status_info['updated_at'] = json.dumps(None, default=str)
+        redis_client.setex(
+            redis_key,
+            3600,
+            json.dumps(status_info, ensure_ascii=False, default=str)
+        )
         
         return {
             'success': True,

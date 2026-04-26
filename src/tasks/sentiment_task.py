@@ -97,8 +97,9 @@ class SentimentAnalysisTask(BaseTask):
             
             sentiment_logger.info(f"任务 {self.name}：找到 {len(news_ids)} 条待分析新闻")
             
-            # 执行分析
-            result = self._execute_sentiment_analysis(news_ids)
+            # 执行分析（使用 to_thread 避免阻塞事件循环）
+            import asyncio
+            result = await asyncio.to_thread(self._execute_sentiment_analysis, news_ids)
             
             # 检查是否被取消
             if self.is_cancelled():

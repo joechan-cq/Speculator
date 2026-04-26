@@ -3,7 +3,7 @@
 继承自 BaseTask，实现新闻采集功能
 """
 from typing import Dict, Any, List
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from src.tasks.base_task import BaseTask, TaskType, TaskStatus
 from src.monitor.logger import services_logger

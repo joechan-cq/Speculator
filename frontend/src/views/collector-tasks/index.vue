@@ -944,6 +944,7 @@ const handleTaskEvent = (event) => {
     console.log(`任务 ${data.task_name} 发生变化，刷新列表`)
     loadTasks()
     loadServiceStatus()
+    loadSentimentTasks()
   }
 }
 </script>

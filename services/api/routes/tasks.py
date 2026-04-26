@@ -5,12 +5,19 @@
 from fastapi import APIRouter, HTTPException
 from typing import List, Dict, Any
 from datetime import datetime
+import json
+import redis
 
 from src.tasks.registry import task_registry
-from src.tasks.base_task import TaskStatus
+from src.tasks.base_task import TaskStatus, TaskType
+from src.storage.database import Database
+from config import get_config
 
+config = get_config()
 
 router = APIRouter(prefix="/tasks", tags=["任务管理"])
+
+redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
 
 
 @router.get("/list", response_model=List[Dict[str, Any]])
@@ -18,15 +25,119 @@ async def get_all_tasks():
     """
     获取所有任务（用于展示）
     
-    规则：
-    - 正在执行的任务：全部显示
-    - 待执行的任务：每种类型只显示下一个
+    直接从数据库查询，确保与任务配置页面数据一致
     
     Returns:
         List[Dict]: 任务列表
     """
-    tasks = task_registry.get_tasks_for_display()
-    return [task.to_dict() for task in tasks]
+    result = []
+    
+    # 从数据库查询情绪分析任务
+    db = Database(config.database.path)
+    
+    sentiment_query = """
+        SELECT id, name, description, task_type,
+               time_range_hours, batch_size, schedule_interval,
+               enabled, total_runs, success_runs, failed_runs,
+               last_run, next_run, total_analyzed
+        FROM sentiment_task_config
+        WHERE (is_deleted = FALSE OR is_deleted IS NULL)
+    """
+    
+    cursor = db.execute(sentiment_query, {})
+    for row in cursor.fetchall():
+        task_dict = {
+            'task_id': row[0],
+            'name': row[1],
+            'description': row[2],
+            'task_type': 'sentiment',
+            'time_range_hours': row[4],
+            'batch_size': row[5],
+            'schedule_interval': row[6],
+            'enabled': bool(row[7]),
+            'total_runs': row[8] or 0,
+            'success_runs': row[9] or 0,
+            'failed_runs': row[10] or 0,
+            'last_run': row[11],
+            'next_run': row[12],
+            'next_run_time': row[12],
+            'total_analyzed': row[13] or 0,
+            'interval': row[6],
+        }
+        
+        # 从 Redis 获取实时运行状态
+        try:
+            redis_key = f"task:status:{task_dict['task_id']}"
+            redis_data = redis_client.get(redis_key)
+            if redis_data:
+                status_info = json.loads(redis_data)
+                redis_status = status_info.get('status', 'pending')
+                task_dict['status'] = redis_status
+                task_dict['is_running'] = redis_status == 'running'
+                task_dict['celery_task_id'] = status_info.get('celery_task_id')
+            else:
+                task_dict['status'] = 'pending'
+                task_dict['is_running'] = False
+        except Exception:
+            task_dict['status'] = 'pending'
+            task_dict['is_running'] = False
+        
+        result.append(task_dict)
+    
+    # 从数据库查询采集任务
+    collector_query = """
+        SELECT id, name, description, task_type, target, target_code,
+               data_sources, collection_interval,
+               enabled, total_runs, success_runs, failed_runs,
+               last_run, next_run, total_collected
+        FROM collector_task_config
+        WHERE (is_deleted = FALSE OR is_deleted IS NULL)
+    """
+    
+    cursor = db.execute(collector_query, {})
+    for row in cursor.fetchall():
+        task_dict = {
+            'task_id': row[0],
+            'name': row[1],
+            'description': row[2],
+            'task_type': 'collector',
+            'collector_task_type': row[3],
+            'target': row[4],
+            'target_code': row[5],
+            'data_sources': row[6],
+            'collection_interval': row[7],
+            'enabled': bool(row[8]),
+            'total_runs': row[9] or 0,
+            'success_runs': row[10] or 0,
+            'failed_runs': row[11] or 0,
+            'last_run': row[12],
+            'next_run': row[13],
+            'next_run_time': row[13],
+            'total_collected': row[14] or 0,
+            'interval': row[7],
+        }
+        
+        # 从 Redis 获取实时运行状态
+        try:
+            redis_key = f"task:status:{task_dict['task_id']}"
+            redis_data = redis_client.get(redis_key)
+            if redis_data:
+                status_info = json.loads(redis_data)
+                redis_status = status_info.get('status', 'pending')
+                task_dict['status'] = redis_status
+                task_dict['is_running'] = redis_status == 'running'
+                task_dict['celery_task_id'] = status_info.get('celery_task_id')
+            else:
+                task_dict['status'] = 'pending'
+                task_dict['is_running'] = False
+        except Exception:
+            task_dict['status'] = 'pending'
+            task_dict['is_running'] = False
+        
+        result.append(task_dict)
+    
+    db.close()
+    return result
 
 
 @router.get("/{task_id}", response_model=Dict[str, Any])
@@ -50,7 +161,7 @@ async def get_task(task_id: str):
 @router.post("/{task_id}/start")
 async def start_task(task_id: str):
     """
-    启动任务
+    启动任务（通过 Celery）
     
     Args:
         task_id: 任务 ID
@@ -62,14 +173,37 @@ async def start_task(task_id: str):
     if not task.enabled:
         raise HTTPException(status_code=400, detail="任务已禁用")
     
-    if task.status == TaskStatus.RUNNING:
-        raise HTTPException(status_code=400, detail="任务正在执行中")
+    # 从 Redis 检查实时状态
+    try:
+        redis_key = f"task:status:{task.task_id}"
+        redis_data = redis_client.get(redis_key)
+        if redis_data:
+            status_info = json.loads(redis_data)
+            if status_info.get('status') == 'running':
+                raise HTTPException(status_code=400, detail="任务正在执行中")
+    except json.JSONDecodeError:
+        pass
     
-    # 异步执行任务
-    import asyncio
-    asyncio.create_task(task.execute())
+    # 根据任务类型提交到 Celery
+    if task.task_type == TaskType.SENTIMENT:
+        from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
+        celery_task = execute_sentiment_task.apply_async(
+            args=[
+                task.task_id,
+                task.name,
+                task.time_range_hours,
+                task.batch_size,
+                task.schedule_interval
+            ],
+            queue='sentiment'
+        )
+    elif task.task_type == TaskType.COLLECTOR:
+        from src.collector.collect_task_scheduler import run_task_by_config
+        run_task_by_config(task)
+    else:
+        raise HTTPException(status_code=400, detail=f"不支持的任务类型：{task.task_type.value}")
     
-    return {'success': True, 'message': '任务已启动'}
+    return {'success': True, 'message': '任务已提交到 Celery 队列'}
 
 
 @router.post("/{task_id}/stop")
@@ -84,7 +218,26 @@ async def stop_task(task_id: str):
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
     
-    task.mark_stopped()
+    # 从 Redis 获取 Celery Task ID 并撤销
+    try:
+        redis_key = f"task:status:{task.task_id}"
+        redis_data = redis_client.get(redis_key)
+        if redis_data:
+            status_info = json.loads(redis_data)
+            celery_task_id = status_info.get('celery_task_id')
+            if celery_task_id:
+                from services.celery_config import celery_app
+                celery_app.control.revoke(celery_task_id, terminate=True, signal='SIGTERM')
+            
+            # 更新状态
+            status_info['status'] = 'pending'
+            redis_client.setex(
+                redis_key,
+                3600,
+                json.dumps(status_info, ensure_ascii=False, default=str)
+            )
+    except Exception:
+        pass
     
     return {'success': True, 'message': '任务已停止'}
 
@@ -117,31 +270,72 @@ async def disable_task(task_id: str):
 @router.get("/stats/summary")
 async def get_task_stats():
     """
-    获取任务统计摘要
+    获取任务统计摘要（从数据库查询）
     
     Returns:
         Dict: 统计信息
     """
-    all_tasks = task_registry.get_all_tasks()
-    running_tasks = task_registry.get_running_tasks()
-    pending_tasks = task_registry.get_pending_tasks()
+    db = Database(config.database.path)
     
-    # 计算启用数量
-    enabled_tasks = sum(1 for t in all_tasks if t.enabled)
+    # 查询情绪分析任务统计
+    sentiment_query = """
+        SELECT COUNT(*) as total,
+               SUM(CASE WHEN enabled = TRUE THEN 1 ELSE 0 END) as enabled,
+               SUM(total_runs) as total_runs,
+               SUM(success_runs) as success_runs,
+               SUM(failed_runs) as failed_runs
+        FROM sentiment_task_config
+        WHERE (is_deleted = FALSE OR is_deleted IS NULL)
+    """
     
-    # 计算成功率
-    total_runs = sum(t.total_runs or 0 for t in all_tasks)
-    success_runs = sum(t.success_runs or 0 for t in all_tasks)
+    cursor = db.execute(sentiment_query, {})
+    sentiment_row = cursor.fetchone()
+    
+    # 查询采集任务统计
+    collector_query = """
+        SELECT COUNT(*) as total,
+               SUM(CASE WHEN enabled = TRUE THEN 1 ELSE 0 END) as enabled,
+               SUM(total_runs) as total_runs,
+               SUM(success_runs) as success_runs,
+               SUM(failed_runs) as failed_runs
+        FROM collector_task_config
+        WHERE (is_deleted = FALSE OR is_deleted IS NULL)
+    """
+    
+    cursor = db.execute(collector_query, {})
+    collector_row = cursor.fetchone()
+    
+    db.close()
+    
+    total_tasks = (sentiment_row[0] or 0) + (collector_row[0] or 0)
+    enabled_tasks = (sentiment_row[1] or 0) + (collector_row[1] or 0)
+    total_runs = (sentiment_row[2] or 0) + (collector_row[2] or 0)
+    success_runs = (sentiment_row[3] or 0) + (collector_row[3] or 0)
+    failed_runs = (sentiment_row[4] or 0) + (collector_row[4] or 0)
+    
+    # 从 Redis 统计运行中的任务
+    running_tasks = 0
+    try:
+        keys = redis_client.keys("task:status:*")
+        for key in keys:
+            data = redis_client.get(key)
+            if data:
+                status_info = json.loads(data)
+                if status_info.get('status') == 'running':
+                    running_tasks += 1
+    except Exception:
+        pass
+    
     success_rate = round((success_runs / total_runs * 100), 2) if total_runs > 0 else 0.0
     
     return {
-        'total_tasks': len(all_tasks),
-        'running_tasks': len(running_tasks),
-        'pending_tasks': len(pending_tasks),
+        'total_tasks': total_tasks,
+        'running_tasks': running_tasks,
+        'pending_tasks': total_tasks - running_tasks,
         'enabled_tasks': enabled_tasks,
         'total_runs': total_runs,
         'success_runs': success_runs,
-        'failed_runs': sum(t.failed_runs or 0 for t in all_tasks),
+        'failed_runs': failed_runs,
         'success_rate': success_rate
     }
 
