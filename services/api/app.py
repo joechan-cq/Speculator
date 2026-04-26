@@ -87,6 +87,10 @@ async def startup_event():
     """应用启动时执行"""
     services_logger.info("Speculator API 服务启动")
     
+    # 初始化 Celery 配置（确保 API 服务使用正确的 Redis broker）
+    from services.celery_config import celery_app
+    services_logger.info("Celery 应用已初始化")
+    
     # 使用 src 层的系统初始化模块
     from src.system_init import SystemInitializer
     

@@ -218,7 +218,7 @@ class SentimentTaskService:
     
     def execute_task(self, task_id: int) -> Dict[str, Any]:
         """
-        执行情绪分析任务
+        执行情绪分析任务（通过 Celery）
         
         Args:
             task_id: 任务配置 ID
@@ -239,48 +239,32 @@ class SentimentTaskService:
         log_id = self._create_task_log(task_id, task_config['name'])
         
         try:
-            # 创建任务实例并执行
-            from src.tasks.sentiment_task import SentimentAnalysisTask
-            
-            task = SentimentAnalysisTask(
-                task_id=task_id,
-                name=task_config['name'],
-                config_data=task_config,
-                enabled=task_config.get('enabled', True)
+            # 提交到 Celery
+            from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
+            celery_task = execute_sentiment_task.apply_async(
+                args=[
+                    task_id,
+                    task_config['name'],
+                    task_config.get('time_range_hours', 24),
+                    task_config.get('batch_size', 20),
+                    task_config.get('schedule_interval', 0)
+                ],
+                queue='sentiment'
             )
             
-            # 执行任务（异步）
-            import asyncio
-            result = asyncio.run(task.execute())
+            logger.info(
+                f"情绪分析任务已提交到 Celery：{task_id} - {task_config['name']}, "
+                f"Celery Task ID: {celery_task.id}"
+            )
             
-            # 更新日志
-            if result.get('success'):
-                self._update_task_log(
-                    log_id,
-                    'success',
-                    result.get('total', 0),
-                    result.get('analyzed', 0),
-                    result.get('failed', 0)
-                )
-                
-                # 更新任务统计
-                self._update_task_stats(task_id, result)
-                
-                return result
-            else:
-                self._update_task_log(
-                    log_id,
-                    'failed',
-                    result.get('total', 0),
-                    0,
-                    0,
-                    result.get('error', '未知错误')
-                )
-                
-                return result
+            return {
+                'success': True,
+                'message': '任务已提交到 Celery 队列',
+                'celery_task_id': celery_task.id
+            }
                 
         except Exception as e:
-            logger.error(f"执行情绪分析任务失败：{e}")
+            logger.error(f"提交情绪分析任务失败：{e}")
             self._update_task_log(log_id, 'failed', 0, 0, 0, str(e))
             
             return {

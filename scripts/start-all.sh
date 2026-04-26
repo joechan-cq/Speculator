@@ -56,10 +56,14 @@ echo ""
 echo "👷 启动 Celery Worker..."
 # 开发环境：使用 4 个并发进程（节省资源）
 # 生产环境可改为：--concurrency=$(sysctl -n hw.ncpu) 或直接省略使用默认值
-# 监听 collector 和 predictor 队列
-celery -A services.celery_config worker --loglevel=info --concurrency=4 -Q collector,predictor &
+# 监听 collector、sentiment 和 predictor 队列
+# 使用 --workdir 确保使用项目根目录，避免数据库路径问题
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_DIR"
+celery -A services.celery_config worker --loglevel=info --concurrency=4 -Q collector,sentiment,predictor &
 WORKER_PID=$!
-echo "✅ Worker 已启动 (PID: $WORKER_PID, 并发数：4, 队列：collector,predictor)"
+echo "✅ Worker 已启动 (PID: $WORKER_PID, 并发数：4, 队列：collector,sentiment,predictor)"
 echo ""
 
 # 等待 2 秒

@@ -13,7 +13,7 @@ from src.monitor.logger import services_logger
 redis_client = redis.Redis(
     host='localhost',
     port=6379,
-    db=3,
+    db=2,
     decode_responses=True
 )
 
@@ -118,8 +118,9 @@ async def redis_pubsub_listener():
                     
                     # 广播给所有 WebSocket 客户端
                     await manager.broadcast({
-                        'type': 'status_update',
-                        'channel': channel,
+                        'type': 'event',
+                        'event': 'task_status_changed',
+                        'channel': 'tasks',
                         'data': message_data
                     })
                     

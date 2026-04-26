@@ -3,7 +3,7 @@
 """
 import sqlite3
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 from src.monitor import get_storage_logger
 
 # 获取日志记录器
@@ -71,13 +71,13 @@ class Database:
         self._conn.commit()
         logger.info("数据库表结构初始化完成")
     
-    def execute(self, sql: str, params: tuple = None):
+    def execute(self, sql: str, params: Union[tuple, dict] = None):
         """
         执行 SQL 语句
         
         Args:
             sql: SQL 语句
-            params: 参数元组
+            params: 参数元组或字典
             
         Returns:
             cursor: 游标对象

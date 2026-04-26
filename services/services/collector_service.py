@@ -127,7 +127,7 @@ class NewsCollectorService:
     
     def _trigger_immediate_collection(self, stock_codes: List[str]) -> Dict[str, Any]:
         """
-        触发立即采集
+        触发立即采集（通过 Celery）
         
         Args:
             stock_codes: 股票代码列表
@@ -135,27 +135,20 @@ class NewsCollectorService:
         Returns:
             任务信息
         """
-        from src.tasks.collector_task import CollectorTask
+        from src.collector.collect_task_scheduler import execute_stock_task
         
-        task = CollectorTask(
-            task_id=0,  # 临时任务 ID
-            name='临时采集任务',
-            config_data={
-                'target': 'stock',
-                'target_code': stock_codes[0] if stock_codes else '',
-                'sources': ['eastmoney'],
-                'collect_interval': 1.0
-            },
-            enabled=True
-        )
+        # 提交到 Celery
+        for stock_code in stock_codes:
+            execute_stock_task.apply_async(
+                args=[0, stock_code, None],
+                queue='collector'
+            )
         
-        # 执行任务（异步）
-        import asyncio
-        result = asyncio.run(task.execute())
+        services_logger.info(f"已提交 {len(stock_codes)} 个股票的采集任务到 Celery")
         
         return {
-            'success': result.get('success', False),
-            'message': result.get('message', '采集完成')
+            'success': True,
+            'message': f'已提交 {len(stock_codes)} 个采集任务到 Celery 队列'
         }
     
     def _get_task_stats(self) -> Dict[str, Any]:

@@ -4,9 +4,8 @@
 from fastapi import APIRouter, HTTPException, Query, Body
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
-import asyncio
 
-from src.tasks.sentiment_task import SentimentAnalysisTask
+from src.sentiment.sentiment_task_scheduler import execute_sentiment_analysis_core
 from src.storage.database import Database
 from config import get_config
 from src.monitor.logger import services_logger
@@ -36,7 +35,7 @@ class SentimentRetryRequest(BaseModel):
 @router.post("/analyze")
 async def analyze_sentiment(request: SentimentAnalyzeRequest):
     """
-    批量分析新闻情绪
+    批量分析新闻情绪（同步执行，适用于少量新闻）
     
     Args:
         request: 分析请求
@@ -47,19 +46,12 @@ async def analyze_sentiment(request: SentimentAnalyzeRequest):
     services_logger.info(f"收到情绪分析请求：{len(request.news_ids)} 条新闻")
     
     try:
-        # 创建临时任务并执行
-        task = SentimentAnalysisTask(
-            task_id=0,  # 临时任务
-            name='API 手动分析',
-            config_data={
-                'batch_size': request.batch_size,
-                'time_range_hours': 0  # 不限制时间
-            },
-            enabled=True
+        result = execute_sentiment_analysis_core(
+            task_id=0,
+            task_name='API 手动分析',
+            news_ids=request.news_ids,
+            batch_size=request.batch_size
         )
-        
-        # 执行任务（后台运行）
-        result = await task.execute()
         
         return {
             'success': result.get('success', False),
@@ -88,19 +80,26 @@ async def analyze_latest_sentiment(request: SentimentAnalyzeLatestRequest):
     services_logger.info(f"收到分析最新新闻请求：最近 {request.hours} 小时")
     
     try:
-        # 创建临时任务并执行
-        task = SentimentAnalysisTask(
-            task_id=0,  # 临时任务
-            name='分析最新新闻',
-            config_data={
-                'batch_size': request.batch_size,
-                'time_range_hours': request.hours
-            },
-            enabled=True
-        )
+        # 查询待分析的新闻
+        from src.sentiment.sentiment_task_scheduler import query_news_for_analysis
+        news_ids = query_news_for_analysis(task_id=0, time_range_hours=request.hours)
         
-        # 执行任务（后台运行）
-        result = await task.execute()
+        if not news_ids:
+            return {
+                'success': True,
+                'message': '没有待分析的新闻',
+                'hours': request.hours,
+                'total': 0,
+                'analyzed': 0,
+                'failed': 0
+            }
+        
+        result = execute_sentiment_analysis_core(
+            task_id=0,
+            task_name='分析最新新闻',
+            news_ids=news_ids,
+            batch_size=request.batch_size
+        )
         
         return {
             'success': result.get('success', False),
