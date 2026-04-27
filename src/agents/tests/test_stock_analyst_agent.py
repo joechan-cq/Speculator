@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
 from src.agents.stock_analyst_agent import StockAnalystAgent
-from src.agents import SimpleAgent, MarketDataTool
+from src.agents import MarketDataTool
 
 
 def test_stock_analyst_agent_basic():
@@ -126,43 +126,6 @@ def test_stock_analyst_agent_basic():
     print("=" * 60)
 
 
-def test_simple_agent():
-    """测试 SimpleAgent"""
-    print("\n" + "="*60)
-    print("测试 SimpleAgent")
-    print("="*60)
-    
-    # 创建 SimpleAgent
-    agent = SimpleAgent()
-    
-    # 注册 MarketDataTool
-    market_tool = MarketDataTool()
-    agent.register_tool(market_tool)
-    
-    print(f"\nAgent 信息:")
-    print(f"  名称：{agent.name}")
-    print(f"  已注册工具：{agent.list_tools()}")
-    
-    # 测试工具调用
-    print("\n" + "-"*60)
-    print("测试：通过 SimpleAgent 调用 MarketDataTool")
-    print("-"*60)
-    
-    result = agent.execute(
-        tool_name="market_data",
-        action="quote",
-        symbol="600519"
-    )
-    
-    if "error" in result:
-        print(f"❌ 调用失败：{result['error']}")
-    else:
-        print(f"✅ 调用成功:")
-        print(f"   股票名称：{result['name']}")
-        print(f"   当前价格：{result['current_price']:.2f}")
-        print(f"   涨跌幅：{result['change_percent']:.2f}%")
-
-
 def test_error_handling():
     """测试错误处理"""
     print("\n" + "="*60)
@@ -196,7 +159,6 @@ if __name__ == "__main__":
     try:
         # 运行所有测试
         test_stock_analyst_agent_basic()
-        test_simple_agent()
         test_error_handling()
         
         print("\n" + "="*60)

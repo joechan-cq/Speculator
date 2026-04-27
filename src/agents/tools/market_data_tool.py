@@ -5,7 +5,7 @@ Market Data Tool
 基于 src.market_data 模块封装
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Callable
 import pandas as pd
 import logging
 
@@ -30,6 +30,52 @@ class MarketDataTool(BaseTool):
     name = "market_data"
     description = "获取股票、板块、指数的行情数据，包括实时价格、K 线、成交量等"
     
+    # 工具方法列表：(工具名, 功能描述, 实现方法名, 参数说明, 返回说明)
+    tools = [
+        (
+            "quote",
+            "获取单个股票实时行情",
+            "get_quote",
+            {"symbol": "股票代码（如 '600519'）", "use_cache": "是否使用缓存（默认 True）"},
+            {"name": "股票名称", "current_price": "当前价格", "change_percent": "涨跌幅", "volume": "成交量", "amount": "成交额"}
+        ),
+        (
+            "kline",
+            "获取 K 线数据",
+            "get_kline",
+            {"symbol": "股票代码", "period": "周期（daily/weekly/monthly）", "days": "天数", "use_cache": "是否使用缓存"},
+            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表"}
+        ),
+        (
+            "info",
+            "获取股票基本信息",
+            "get_info",
+            {"symbol": "股票代码", "use_cache": "是否使用缓存"},
+            {"code": "股票代码", "name": "股票名称", "market": "市场", "industry": "行业"}
+        ),
+        (
+            "batch_quote",
+            "批量获取行情",
+            "get_batch_quote",
+            {"symbols": "股票代码列表", "use_cache": "是否使用缓存"},
+            {"count": "成功获取的股票数量", "quotes": "行情数据字典"}
+        ),
+        (
+            "sector_quote",
+            "获取板块行情",
+            "get_sector_quote",
+            {"sector_name": "板块名称（如 '沪深A股'）"},
+            {"count": "股票数量", "quotes": "板块内股票行情列表"}
+        ),
+        (
+            "summary",
+            "获取股票数据摘要（便捷方法）",
+            "get_summary",
+            {"symbol": "股票代码"},
+            {"symbol": "股票代码", "name": "股票名称", "current_price": "当前价格", "change_percent": "涨跌幅"}
+        ),
+    ]
+    
     def __init__(self, enable_cache: bool = True):
         """
         初始化行情数据工具
@@ -43,6 +89,17 @@ class MarketDataTool(BaseTool):
     def _initialize(self):
         """初始化工具"""
         logger.info("MarketDataTool 初始化完成")
+    
+    def get_tool_methods(self) -> Dict[str, Callable]:
+        """获取工具方法字典"""
+        return {
+            "get_quote": self.get_quote,
+            "get_kline": self.get_kline,
+            "get_info": self.get_info,
+            "get_batch_quote": self.get_batch_quote,
+            "get_sector_quote": self.get_sector_quote,
+            "get_summary": self.get_summary,
+        }
     
     def get_quote(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
         """
@@ -283,19 +340,6 @@ class MarketDataTool(BaseTool):
         except Exception as e:
             logger.error(f"K 线数据转换失败：{e}")
             return []
-    
-    def validate_params(self, **kwargs) -> bool:
-        """
-        验证参数
-        
-        Args:
-            **kwargs: 待验证的参数
-        
-        Returns:
-            参数是否有效
-        """
-        # 默认实现
-        return True
     
     def get_summary(self, symbol: str) -> Dict[str, Any]:
         """

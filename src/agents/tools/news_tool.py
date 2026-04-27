@@ -5,7 +5,7 @@ News Tool
 基于 src.storage 模块封装
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Callable
 from datetime import datetime, timedelta
 import logging
 
@@ -32,6 +32,52 @@ class NewsTool(BaseTool):
     name = "news"
     description = "查询新闻数据，包括新闻列表、详情、情绪分析结果等"
     
+    # 工具方法列表：(工具名, 功能描述, 实现方法名, 参数说明, 返回说明)
+    tools = [
+        (
+            "list",
+            "查询新闻列表",
+            "get_list",
+            {"news_type": "新闻类型", "target_code": "目标股票代码", "sentiment_label": "情绪标签（positive/neutral/negative）", "hours": "最近 N 小时", "limit": "返回数量限制"},
+            {"count": "新闻数量", "news": "新闻列表"}
+        ),
+        (
+            "detail",
+            "查询单条新闻详情",
+            "get_detail",
+            {"news_id": "新闻 ID"},
+            {"news_id": "新闻 ID", "title": "标题", "content": "内容", "source": "来源", "publish_time": "发布时间"}
+        ),
+        (
+            "sentiment",
+            "查询新闻的情绪分析结果",
+            "get_sentiment",
+            {"news_id": "新闻 ID"},
+            {"news_id": "新闻 ID", "sentiment_label": "情绪标签", "sentiment_score": "情绪分数"}
+        ),
+        (
+            "search_keyword",
+            "根据关键词搜索新闻",
+            "search_keyword",
+            {"keyword": "搜索关键词", "limit": "返回数量限制"},
+            {"count": "新闻数量", "news": "新闻列表"}
+        ),
+        (
+            "recent",
+            "查询最近 N 小时的新闻",
+            "get_recent",
+            {"hours": "最近 N 小时", "limit": "返回数量限制"},
+            {"count": "新闻数量", "news": "新闻列表"}
+        ),
+        (
+            "summary",
+            "获取新闻摘要（便捷方法）",
+            "get_summary",
+            {"news_id": "新闻 ID"},
+            {"news_id": "新闻 ID", "title": "标题", "source": "来源", "publish_time": "发布时间", "sentiment": "情绪分析结果"}
+        ),
+    ]
+    
     def __init__(self):
         """初始化新闻查询工具"""
         super().__init__()
@@ -40,11 +86,22 @@ class NewsTool(BaseTool):
         """初始化工具"""
         logger.info("NewsTool 初始化完成")
     
+    def get_tool_methods(self) -> Dict[str, Callable]:
+        """获取工具方法字典"""
+        return {
+            "get_list": self.get_list,
+            "get_detail": self.get_detail,
+            "get_sentiment": self.get_sentiment,
+            "search_keyword": self.search_keyword,
+            "get_recent": self.get_recent,
+            "get_summary": self.get_summary,
+        }
+    
     def get_list(
         self,
-        news_type: str = None,
-        target_code: str = None,
-        sentiment_label: str = None,
+        news_type: Optional[str] = None,
+        target_code: Optional[str] = None,
+        sentiment_label: Optional[str] = None,
         hours: int = 24,
         limit: int = 20
     ) -> Dict[str, Any]:
@@ -372,19 +429,6 @@ class NewsTool(BaseTool):
         except Exception as e:
             logger.error(f"查询最近新闻失败：{e}")
             return {"error": str(e)}
-    
-    def validate_params(self, **kwargs) -> bool:
-        """
-        验证参数
-        
-        Args:
-            **kwargs: 待验证的参数
-        
-        Returns:
-            参数是否有效
-        """
-        # 默认实现
-        return True
     
     def get_summary(self, news_id: int) -> Dict[str, Any]:
         """

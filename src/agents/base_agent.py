@@ -84,33 +84,6 @@ class BaseAgent(ABC):
         """
         return self._tools.get(tool_name)
     
-    def call_tool(self, tool_name: str, **kwargs) -> Any:
-        """
-        调用工具
-        
-        Args:
-            tool_name: 工具名称
-            **kwargs: 工具参数
-        
-        Returns:
-            工具执行结果
-        """
-        tool = self.get_tool(tool_name)
-        if not tool:
-            error_msg = f"工具 {tool_name} 未注册"
-            logger.error(error_msg)
-            return {"error": error_msg}
-        
-        try:
-            logger.info(f"Agent {self.name} 调用工具 {tool_name}")
-            result = tool.execute(**kwargs)
-            logger.info(f"工具 {tool_name} 调用成功")
-            return result
-        except Exception as e:
-            error_msg = f"工具 {tool_name} 调用失败：{e}"
-            logger.error(error_msg)
-            return {"error": error_msg}
-    
     def list_tools(self) -> List[str]:
         """
         列出所有已注册的工具
@@ -136,48 +109,3 @@ class BaseAgent(ABC):
     
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(name={self.name}, tools={self.list_tools()})"
-
-
-class SimpleAgent(BaseAgent):
-    """
-    简单 Agent - 用于演示和测试
-    
-    这个 Agent 可以直接调用已注册的工具，不做额外的处理
-    适合用于测试 Tools 的功能
-    """
-    
-    name = "simple_agent"
-    description = "一个简单的 Agent，用于演示工具调用"
-    
-    def execute(self, tool_name: str, action: str, **kwargs) -> Any:
-        """
-        执行工具调用
-        
-        Args:
-            tool_name: 工具名称
-            action: 工具动作
-            **kwargs: 其他参数
-        
-        Returns:
-            执行结果
-        """
-        # 构建参数
-        params = {"action": action, **kwargs}
-        
-        # 调用工具
-        result = self.call_tool(tool_name, **params)
-        
-        return result
-    
-    def query(self, tool_name: str, **kwargs) -> Any:
-        """
-        便捷查询方法
-        
-        Args:
-            tool_name: 工具名称
-            **kwargs: 查询参数
-        
-        Returns:
-            查询结果
-        """
-        return self.execute(tool_name=tool_name, **kwargs)
