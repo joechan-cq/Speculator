@@ -7,7 +7,13 @@ from typing import Any, Dict, Optional
 import logging
 
 from ..react_agent import ReActAgent, AgentResult
-from ..tools import MarketDataTool
+from ..tools import (
+    MarketDataTool,
+    FinancialDataTool,
+    IndustryTool,
+    ValuationTool,
+    NewsTool
+)
 from ..llm_client import LLMClient, get_llm_client
 from .prompts import AI_STOCK_ANALYST_PROMPT
 
@@ -15,20 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 class AIStockAnalystAgent(ReActAgent):
-    """
-    AI 股票分析 Agent（真正的 Agent）
-    
-    特点：
-    - AI 自主决定调用哪些工具
-    - AI 根据工具返回结果决定下一步行动
-    - 支持多轮推理和分析
-    
-    可用工具：
-    - market_data_quote: 获取实时行情
-    - market_data_info: 获取基本信息
-    - market_data_kline: 获取 K 线数据
-    """
-    
+  
     name = "ai_stock_analyst_agent"
     description = "AI 股票分析 Agent - 基于 ReAct 模式的智能股票分析"
     
@@ -57,6 +50,22 @@ class AIStockAnalystAgent(ReActAgent):
         # 注册 MarketDataTool
         market_tool = MarketDataTool(enable_cache=self.enable_cache)
         self.register_tool_from_base_tool(market_tool)
+        
+        # 注册 FinancialDataTool
+        financial_tool = FinancialDataTool()
+        self.register_tool_from_base_tool(financial_tool)
+        
+        # 注册 IndustryTool
+        industry_tool = IndustryTool()
+        self.register_tool_from_base_tool(industry_tool)
+        
+        # 注册 ValuationTool
+        valuation_tool = ValuationTool()
+        self.register_tool_from_base_tool(valuation_tool)
+        
+        # 注册 NewsTool
+        news_tool = NewsTool()
+        self.register_tool_from_base_tool(news_tool)
         
         logger.info(f"AIStockAnalystAgent 初始化完成，已注册工具：{list(self._tools.keys())}")
     
@@ -225,7 +234,7 @@ class AIStockAnalystAgent(ReActAgent):
     
     def _build_tools_description(self) -> str:
         """
-        动态构建工具描述（基于实际注册的工具）
+        动态构建工具描述（基于实际注册的工具及其元数据）
         
         Returns:
             工具描述文本
@@ -233,13 +242,29 @@ class AIStockAnalystAgent(ReActAgent):
         if not self._tools:
             return "## 可用工具\n\n当前没有可用的工具。"
         
-        tools_info = "## 可用工具\n\n你可以使用以下工具来获取股票数据（工具会自动调用，无需手动计算）：\n"
+        tools_info = "## 可用工具\n\n你可以使用以下工具来获取股票数据（工具会自动调用，无需手动计算）：\n\n"
         
         for tool_name, tool_def in self._tools.items():
-            tools_info += f"- **{tool_name}**: {tool_def.description}\n"
+            tools_info += f"### {tool_name}\n"
+            tools_info += f"**描述**: {tool_def.description}\n\n"
+            
+            # 从工具的 tools 元组中获取方法信息
+            if hasattr(tool_def, 'tools') and tool_def.tools:
+                tools_info += "**可用方法**:\n"
+                for tool_method in tool_def.tools:
+                    method_name, method_desc, impl_name, params, returns = tool_method
+                    tools_info += f"- **{method_name}**: {method_desc}\n"
+                    if params:
+                        params_str = ", ".join([f"{k}: {v}" for k, v in params.items()])
+                        tools_info += f"  - 参数: {params_str}\n"
+                    if returns:
+                        returns_str = ", ".join([f"{k}: {v}" for k, v in returns.items()])
+                        tools_info += f"  - 返回: {returns_str}\n"
+                tools_info += "\n"
+            else:
+                tools_info += "\n"
         
-        tools_info += """
-工具使用方法：
+        tools_info += """工具使用方法：
 - 当你需要数据时，直接调用相应工具
 - 系统会自动执行工具调用并返回结果
 - 基于工具返回的数据进行分析
