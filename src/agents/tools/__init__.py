@@ -12,6 +12,7 @@ from .news_api_tool import NewsAPITool
 from .financial_data_tool import FinancialDataTool
 from .industry_tool import IndustryTool
 from .valuation_tool import ValuationTool
+from .android_control_tool import AndroidControlTool
 
 __all__ = [
     "BaseTool",
@@ -23,4 +24,5 @@ __all__ = [
     "FinancialDataTool",
     "IndustryTool",
     "ValuationTool",
+    "AndroidControlTool",
 ]
