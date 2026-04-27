@@ -3,8 +3,8 @@ Base Tool
 Tool 基类 - 所有工具的抽象基类
 """
 
-from abc import ABC, abstractmethod
-from typing import Any, Dict, Optional, List
+from abc import ABC
+from typing import Any, Dict, List, Tuple, Callable, Optional
 import logging
 
 logger = logging.getLogger(__name__)
@@ -22,6 +22,18 @@ class BaseTool(ABC):
     # 工具参数定义（用于 LLM 理解如何调用）
     parameters: Dict[str, Any] = {}
     
+    # 工具方法列表：[(工具名, 功能描述, 实现方法名, 参数说明, 返回说明), ...]
+    # 例如：[
+    #     (
+    #         "quote",                              # 工具名
+    #         "获取股票实时行情",                    # 功能描述
+    #         "get_quote",                          # 实现方法名
+    #         {"symbol": "股票代码"},                # 参数说明
+    #         {"current_price": "当前价格", ...}     # 返回说明
+    #     )
+    # ]
+    tools: List[Tuple[str, str, str, Dict[str, str], Dict[str, str]]] = []
+    
     def __init__(self):
         """初始化工具"""
         self._initialized = False
@@ -37,34 +49,14 @@ class BaseTool(ABC):
         """
         pass
     
-    def execute(self, **kwargs) -> Any:
+    def get_tool_methods(self) -> Dict[str, Callable]:
         """
-        执行工具（可选实现）
-        
-        如果使用静态方法模式，可以不实现此方法
-        如果使用 action 分发模式，需要实现此方法
-        
-        Args:
-            **kwargs: 执行参数
+        获取工具方法字典
         
         Returns:
-            执行结果
+            {方法名: 方法对象} 的字典
         """
-        raise NotImplementedError("子类需要实现 execute 方法或直接使用静态方法")
-    
-    def validate_params(self, **kwargs) -> bool:
-        """
-        验证参数
-        
-        Args:
-            **kwargs: 待验证的参数
-        
-        Returns:
-            参数是否有效
-        """
-        # 默认实现：总是返回 True
-        # 子类可以根据需要实现具体的验证逻辑
-        return True
+        return {}
     
     def get_info(self) -> Dict[str, Any]:
         """
@@ -77,7 +69,8 @@ class BaseTool(ABC):
             "name": self.name,
             "description": self.description,
             "parameters": self.parameters,
-            "initialized": self._initialized
+            "initialized": self._initialized,
+            "tools": self.tools
         }
     
     def __repr__(self) -> str:

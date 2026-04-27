@@ -183,7 +183,7 @@ class ReActAgent(ABC):
     
     def register_tool_from_base_tool(self, base_tool: BaseTool):
         """
-        从 BaseTool 注册工具（自动发现所有公开方法）
+        从 BaseTool 注册工具（基于 tools 列表显式声明）
         
         Args:
             base_tool: BaseTool 实例
@@ -193,28 +193,24 @@ class ReActAgent(ABC):
         # 获取工具名称和描述
         tool_name_prefix = base_tool.name
         
-        # 遍历所有公开方法（不以 _ 开头的方法）
-        for method_name, method in inspect.getmembers(base_tool, predicate=inspect.ismethod):
-            # 跳过私有方法和特殊方法
-            if method_name.startswith('_'):
+        # 获取工具方法字典
+        tool_methods = base_tool.get_tool_methods()
+        
+        # 遍历 tools 列表
+        for tool_name, tool_desc, method_name, param_desc, return_desc in base_tool.tools:
+            # 获取方法对象
+            method = tool_methods.get(method_name)
+            if not method:
+                logger.warning(f"工具 {tool_name_prefix}.{tool_name} 的方法 {method_name} 未找到")
                 continue
             
-            # 跳过基类方法
-            if method_name in ['execute', 'validate_params', 'get_info']:
-                continue
-            
-            # 去掉 get_ 前缀，使工具名称更简洁
-            clean_method_name = method_name
-            if clean_method_name.startswith('get_'):
-                clean_method_name = clean_method_name[4:]
-            
-            # 构建工具名称：tool_name + _ + method_name
-            full_tool_name = f"{tool_name_prefix}_{clean_method_name}"
+            # 构建工具名称：tool_name + _ + tool_name
+            full_tool_name = f"{tool_name_prefix}_{tool_name}"
             
             # 获取方法签名
             sig = inspect.signature(method)
             
-            # 构建参数 schema
+            # 构建参数 schema（使用元组中的参数说明）
             parameters = {
                 "type": "object",
                 "properties": {},
@@ -242,22 +238,27 @@ class ReActAgent(ABC):
                 # 判断是否必填（没有默认值或默认值为空）
                 is_required = param.default == inspect.Parameter.empty
                 
+                # 使用元组中的参数说明，如果没有则使用默认值
+                description = param_desc.get(param_name, f"{param_name} 参数")
+                
                 parameters["properties"][param_name] = {
                     "type": param_type,
-                    "description": f"{param_name} 参数"
+                    "description": description
                 }
                 
                 if is_required:
                     parameters["required"].append(param_name)
             
-            # 创建工具描述
-            method_doc = method.__doc__ or ""
-            description = method_doc.strip().split('\n')[0] if method_doc else f"调用 {full_tool_name}"
+            # 构建完整描述（功能描述 + 返回说明）
+            full_description = tool_desc
+            if return_desc:
+                returns_text = "；返回字段：" + ", ".join([f"{k}({v})" for k, v in return_desc.items()])
+                full_description += returns_text
             
             # 注册工具
             self.register_tool(
                 name=full_tool_name,
-                description=description,
+                description=full_description,
                 parameters=parameters,
                 func=method
             )
