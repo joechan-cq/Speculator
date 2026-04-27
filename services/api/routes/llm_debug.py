@@ -145,6 +145,11 @@ def _build_system_prompt(tools):
 - 当需要数据或执行操作时，调用相应工具
 - 工具调用格式：{"tool": "工具名", "method": "方法名", "args": {参数}}
 - 工具返回结果后，基于结果进行分析和回答
+- **重要：如果某个工具执行失败，最多重试 1 次。如果重试后仍然失败，停止调用该工具并告知用户失败原因**
+- **避免无限循环：不要反复调用同一个失败的工具**
+- **操作后必须确认：每次执行控制类操作（如点击、输入、滑动）后，必须调用 screenshot 工具确认手机状态是否符合预期**
+- **不要重复操作：如果截图显示目标已达成，立即停止操作并告知用户**
+- **高效执行：截图 → 分析 → 操作 → 截图确认，最多 2 轮完成简单任务**
 """
     
     if tools:
@@ -202,6 +207,8 @@ async def _call_llm(llm_config, messages, tools):
         logger.info(f"📦 工具定义: {[td['function']['name'] for td in tool_defs]}")
 
     max_iterations = 5
+    failed_tool_retry_count = {}  # 记录失败工具的重试次数
+    
     for iteration in range(max_iterations):
         logger.info(f"\n{'='*40}")
         logger.info(f"🔄 第 {iteration + 1} 轮对话")
@@ -256,13 +263,28 @@ async def _call_llm(llm_config, messages, tools):
                                 for tc in delta["tool_calls"]:
                                     idx = tc.get("index", 0)
                                     if idx >= len(tool_calls_buffer):
-                                        tool_calls_buffer.append({"name": "", "arguments": ""})
+                                        tool_calls_buffer.append({
+                                            "name": "",
+                                            "arguments": "",
+                                            "_last_args": ""  # 记录上一次的 arguments 用于增量计算
+                                        })
                                     
                                     func = tc.get("function", {})
                                     if func.get("name"):
                                         tool_calls_buffer[idx]["name"] += func["name"]
                                     if func.get("arguments"):
-                                        tool_calls_buffer[idx]["arguments"] += func["arguments"]
+                                        new_args = func["arguments"]
+                                        last_args = tool_calls_buffer[idx].get("_last_args", "")
+                                        
+                                        # 处理增量：如果新值包含旧值，只追加增量部分
+                                        if new_args.startswith(last_args):
+                                            increment = new_args[len(last_args):]
+                                            tool_calls_buffer[idx]["arguments"] += increment
+                                        else:
+                                            # 如果不匹配，直接追加（兼容真正的增量模式）
+                                            tool_calls_buffer[idx]["arguments"] += new_args
+                                        
+                                        tool_calls_buffer[idx]["_last_args"] = new_args
 
                         except json.JSONDecodeError:
                             continue
@@ -293,6 +315,22 @@ async def _call_llm(llm_config, messages, tools):
             else:
                 prefix, method = tool_name, tool_name
 
+            # 检查工具失败重试次数
+            retry_count = failed_tool_retry_count.get(tool_name, 0)
+            if retry_count >= 1:
+                logger.warning(f"  ⛔ 工具 {tool_name} 已达到最大重试次数，跳过执行")
+                yield {
+                    "type": "tool_blocked", 
+                    "tool": tool_name, 
+                    "message": f"工具 {tool_name} 已失败 {retry_count} 次，不再重试"
+                }
+                # 添加系统提示阻止继续调用
+                messages.append({
+                    "role": "system",
+                    "content": f"⚠️ 工具 {tool_name} 已失败 {retry_count} 次，请不要再次调用该工具。请基于已有信息回答用户。"
+                })
+                continue
+
             logger.info(f"  ⚡ 调用工具: {tool_name}")
             logger.info(f"     参数: {json.dumps(args, ensure_ascii=False)}")
             yield {"type": "tool_call", "tool": tool_name, "arguments": args}
@@ -308,8 +346,13 @@ async def _call_llm(llm_config, messages, tools):
                 if 'screenshot_base64' in result:
                     result_display['screenshot_base64'] = '<base64 image data>'
                 logger.info(f"     结果: {json.dumps(result_display, ensure_ascii=False)}")
+                # 成功后重置重试计数
+                failed_tool_retry_count.pop(tool_name, None)
             else:
                 logger.info(f"     错误: {result.get('error')}")
+                # 记录失败次数
+                failed_tool_retry_count[tool_name] = retry_count + 1
+                logger.info(f"     📊 失败次数: {failed_tool_retry_count[tool_name]}/1")
             
             yield {"type": "tool_result", "tool": tool_name, "success": success, "result": result}
             
@@ -339,6 +382,34 @@ async def _call_llm(llm_config, messages, tools):
                 }
             
             messages.append(tool_message)
+            
+            # 控制类操作成功后，自动截图确认操作结果
+            control_methods = ['tap', 'input_text', 'swipe', 'press_key', 'scroll']
+            if success and method in control_methods:
+                logger.info(f"  📸 控制操作完成，等待 2 秒后截图确认状态...")
+                # 等待 2 秒让页面动画完成后再截图
+                screenshot_result = await _execute_tool(tools, 'android_control', 'screenshot', {"delay": 2})
+                
+                if "screenshot_base64" in screenshot_result:
+                    logger.info(f"  ✅ 截图确认成功")
+                    screenshot_message = {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "image_url",
+                                "image_url": {
+                                    "url": f"data:image/png;base64,{screenshot_result['screenshot_base64']}"
+                                }
+                            },
+                            {
+                                "type": "text",
+                                "text": f"操作后的屏幕状态：{json.dumps({k: v for k, v in screenshot_result.items() if k != 'screenshot_base64'}, ensure_ascii=False)}"
+                            }
+                        ]
+                    }
+                    messages.append(screenshot_message)
+                else:
+                    logger.warning(f"  ⚠️ 截图确认失败：{screenshot_result.get('error')}")
 
 
 async def _execute_tool(tools, tool_name, method, args):
