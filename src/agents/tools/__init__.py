@@ -9,9 +9,9 @@ from ..base_tool import BaseTool, ToolRegistry, global_tool_registry
 from .market_data_tool import MarketDataTool
 from .news_tool import NewsTool
 from .news_api_tool import NewsAPITool
-# from .financial_data_tool import FinancialDataTool
-# from .industry_tool import IndustryTool
-# from .valuation_tool import ValuationTool
+from .financial_data_tool import FinancialDataTool
+from .industry_tool import IndustryTool
+from .valuation_tool import ValuationTool
 
 __all__ = [
     "BaseTool",
@@ -20,7 +20,7 @@ __all__ = [
     "MarketDataTool",
     "NewsTool",
     "NewsAPITool",
-    # "FinancialDataTool",
-    # "IndustryTool",
-    # "ValuationTool",
+    "FinancialDataTool",
+    "IndustryTool",
+    "ValuationTool",
 ]
