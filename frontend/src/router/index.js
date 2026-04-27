@@ -48,6 +48,12 @@ const routes = [
         name: 'Settings',
         component: () => import('@/views/settings/index.vue'),
         meta: { title: '系统设置', icon: 'Setting' }
+      },
+      {
+        path: '/debug',
+        name: 'Debug',
+        component: () => import('@/views/debug/index.vue'),
+        meta: { title: 'LLM 调试', icon: 'Tools' }
       }
     ]
   }
