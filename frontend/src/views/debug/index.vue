@@ -64,6 +64,15 @@
           </div>
           <div class="message-content">
             <div class="message-text thinking">思考中...</div>
+            <el-button 
+              type="danger" 
+              :icon="CircleClose" 
+              size="small" 
+              @click="stopChat"
+              class="stop-button"
+            >
+              停止
+            </el-button>
           </div>
         </div>
       </div>
@@ -90,8 +99,7 @@
             v-model="userInput"
             type="textarea"
             :rows="3"
-            placeholder="输入消息... (Shift+Enter 换行，Enter 发送)"
-            @keydown="handleKeyDown"
+            placeholder="输入消息... (Enter 换行，点击按钮发送)"
             :disabled="loading"
           />
         </div>
@@ -169,7 +177,7 @@
 <script setup>
 import { ref, reactive, onMounted, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Setting, User, Cpu, Picture, Close, Refresh } from '@element-plus/icons-vue'
+import { Setting, User, Cpu, Picture, Close, Refresh, CircleClose } from '@element-plus/icons-vue'
 import MarkdownIt from 'markdown-it'
 
 const md = new MarkdownIt({
@@ -187,6 +195,7 @@ const loading = ref(false)
 const userInput = ref('')
 const messages = ref([])
 const previewImage = ref(null)
+const abortController = ref(null)
 
 const availableTools = ref([
   { name: 'market_data', label: '行情数据', description: '获取股票实时行情、K 线等', enabled: true },
@@ -211,7 +220,7 @@ onMounted(() => {
   loadSettings()
 })
 
-const loadSettings = () => {
+const loadSettings = async () => {
   try {
     const saved = localStorage.getItem('debug_settings')
     if (saved) {
@@ -224,11 +233,37 @@ const loadSettings = () => {
           }
         })
       }
+      
+      // 同步配置到后端
+      if (settings.api_key) {
+        await syncConfigToBackend()
+      }
     }
   } catch (e) {
     console.error('加载配置失败:', e)
   }
   updateEnabledTools()
+}
+
+const syncConfigToBackend = async () => {
+  try {
+    await fetch(`${API_BASE}/debug/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        llm_config: {
+          base_url: settings.base_url,
+          api_key: settings.api_key,
+          model: settings.model,
+          temperature: settings.temperature,
+          max_tokens: settings.max_tokens
+        },
+        enabled_tools: enabledTools.value
+      })
+    })
+  } catch (e) {
+    console.error('同步配置到后端失败:', e)
+  }
 }
 
 const updateEnabledTools = () => {
@@ -275,13 +310,6 @@ const saveSettings = async () => {
 const renderMarkdown = (text) => {
   if (!text) return ''
   return md.render(text)
-}
-
-const handleKeyDown = (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault()
-    sendMessage()
-  }
 }
 
 const scrollToBottom = () => {
@@ -353,6 +381,8 @@ const sendMessage = async () => {
   loading.value = true
   scrollToBottom()
 
+  abortController.value = new AbortController()
+
   try {
     const conversationHistory = buildConversationHistory()
 
@@ -362,7 +392,8 @@ const sendMessage = async () => {
       body: JSON.stringify({
         messages: conversationHistory,
         enabled_tools: enabledTools.value
-      })
+      }),
+      signal: abortController.value.signal
     })
 
     if (!response.ok) {
@@ -402,16 +433,30 @@ const sendMessage = async () => {
       }
     }
   } catch (e) {
-    ElMessage.error('对话失败：' + e.message)
-    messages.value.push({
-      role: 'assistant',
-      content: `错误：${e.message}`,
-      tool_calls: [],
-      tool_results: []
-    })
+    if (e.name === 'AbortError') {
+      const lastMsg = messages.value[messages.value.length - 1]
+      if (lastMsg.role === 'assistant' && !lastMsg.content) {
+        lastMsg.content = '[已停止]'
+      }
+    } else {
+      ElMessage.error('对话失败：' + e.message)
+      messages.value.push({
+        role: 'assistant',
+        content: `错误：${e.message}`,
+        tool_calls: [],
+        tool_results: []
+      })
+    }
   } finally {
     loading.value = false
+    abortController.value = null
     scrollToBottom()
+  }
+}
+
+const stopChat = () => {
+  if (abortController.value) {
+    abortController.value.abort()
   }
 }
 
@@ -533,6 +578,7 @@ const handleStreamEvent = (event, assistantMsg) => {
       max-width: 70%;
       padding: 12px 16px;
       line-height: 1.6;
+      position: relative;
 
       .message-image {
         margin-bottom: 8px;
@@ -545,6 +591,10 @@ const handleStreamEvent = (event, assistantMsg) => {
           color: #909399;
           font-style: italic;
         }
+      }
+
+      .stop-button {
+        margin-top: 8px;
       }
 
       .tool-calls {
