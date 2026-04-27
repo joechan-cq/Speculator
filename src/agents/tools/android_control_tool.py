@@ -39,9 +39,12 @@ class AndroidControlTool(BaseTool):
     tools = [
         (
             "screenshot",
-            "截取当前屏幕，返回截图的 base64 编码。截图后由 LLM 自行分析页面内容",
+            "截取当前屏幕，返回截图的 base64 编码。截图后由 LLM 自行分析页面内容。默认等待 2 秒后截图以等待页面动画完成",
             "screenshot",
-            {"save_path": "可选，截图保存路径（默认不保存）"},
+            {
+                "save_path": "可选，截图保存路径（默认不保存）",
+                "delay": "可选，截图前等待时间（秒），用于等待动画完成（默认 2 秒）"
+            },
             {
                 "success": "截图是否成功",
                 "width": "截图宽度（像素）",
@@ -200,25 +203,38 @@ class AndroidControlTool(BaseTool):
             logger.error(f"断开连接异常：{e}")
             return {"success": False, "message": f"断开异常：{str(e)}"}
     
-    def screenshot(self, save_path: str = None) -> Dict[str, Any]:
+    def screenshot(self, save_path: str = None, delay: float = 2) -> Dict[str, Any]:
         """
         截取当前屏幕，返回截图数据供 LLM 分析
         
         Args:
             save_path: 可选，截图保存路径
+            delay: 截图前等待时间（秒），用于等待动画完成（默认 2 秒）
         
         Returns:
-            截图数据（包含 base64 编码）
+            截图数据（包含 base64 编码，压缩到 720p）
         """
         try:
             if not self._ensure_connected():
                 return {"error": "设备未连接，请先调用 connect 方法"}
+            
+            if delay > 0:
+                logger.info(f"等待 {delay} 秒后截图...")
+                time.sleep(delay)
             
             logger.info("正在截取屏幕...")
             
             screenshot = self.controller.get_screenshot()
             if screenshot is None:
                 return {"error": "截图失败"}
+            
+            # 压缩到 720p 以节省 token
+            target_width = 720
+            if screenshot.width > target_width:
+                ratio = target_width / screenshot.width
+                target_height = int(screenshot.height * ratio)
+                screenshot = screenshot.resize((target_width, target_height))
+                logger.info(f"截图已压缩: {screenshot.width}x{screenshot.height} -> {target_width}x{target_height}")
             
             # 转换为 base64
             buffered = io.BytesIO()
@@ -263,6 +279,12 @@ class AndroidControlTool(BaseTool):
         try:
             if not self._ensure_connected():
                 return {"error": "设备未连接"}
+            
+            # 类型转换：LLM 可能返回字符串类型
+            x = float(x)
+            y = float(y)
+            if isinstance(use_percent, str):
+                use_percent = use_percent.lower() in ('true', '1', 'yes')
             
             if use_percent:
                 logger.info(f"百分比点击：({x}, {y})")
