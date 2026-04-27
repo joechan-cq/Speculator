@@ -12,7 +12,7 @@ from .scrcpy_client import ScrcpyClient
 
 
 class DeviceController:
-    """Android 设备控制器 - 交易场景封装"""
+    """Android 设备控制器 """
     
     def __init__(self, serial: Optional[str] = None):
         """
@@ -246,94 +246,16 @@ class DeviceController:
         self.connected = False
 
 
-# 交易场景专用控制器
-class TradingController(DeviceController):
-    """交易场景控制器 - 封装交易 APP 常用操作"""
-    
-    def __init__(self, serial: Optional[str] = None, app_package: str = ""):
-        """
-        初始化交易控制器
-        
-        Args:
-            serial: 设备序列号
-            app_package: 交易 APP 包名
-        """
-        super().__init__(serial)
-        self.app_package = app_package
-        
-    def launch_app(self):
-        """启动交易 APP"""
-        if self.app_package:
-            self.client.device.shell(f"monkey -p {self.app_package} -c android.intent.category.LAUNCHER 1")
-            print(f"启动应用：{self.app_package}")
-    
-    def close_app(self):
-        """关闭交易 APP"""
-        if self.app_package:
-            self.client.device.shell(f"am force-stop {self.app_package}")
-            print(f"关闭应用：{self.app_package}")
-    
-    def refresh(self):
-        """刷新页面（下拉刷新）"""
-        self.swipe_by_percent(0.5, 0.2, 0.5, 0.8, duration=500)
-        print("执行下拉刷新")
-    
-    def buy_stock(self, stock_code: str, price: float, quantity: int):
-        """
-        买入股票（需要模板图片支持）
-        
-        Args:
-            stock_code: 股票代码
-            price: 买入价格
-            quantity: 买入数量
-        """
-        # 这是一个示例方法，实际使用需要配合模板图片
-        print(f"买入：{stock_code}, 价格：{price}, 数量：{quantity}")
-        # TODO: 实现具体的 UI 操作流程
-    
-    def sell_stock(self, stock_code: str, price: float, quantity: int):
-        """
-        卖出股票
-        
-        Args:
-            stock_code: 股票代码
-            price: 卖出价格
-            quantity: 卖出数量
-        """
-        print(f"卖出：{stock_code}, 价格：{price}, 数量：{quantity}")
-        # TODO: 实现具体的 UI 操作流程
-    
-    def get_stock_price(self, stock_code: str) -> Optional[float]:
-        """
-        获取股票当前价格（通过 OCR 识别）
-        
-        Args:
-            stock_code: 股票代码
-            
-        Returns:
-            股票价格，失败返回 None
-        """
-        # TODO: 实现 OCR 识别
-        print(f"获取股票价格：{stock_code}")
-        return None
-
-
 if __name__ == "__main__":
     # 使用示例
-    controller = TradingController(app_package="com.example.trading")
+    controller = DeviceController()
     
     if controller.connect():
-        # 启动 APP
-        controller.launch_app()
-        
         # 获取截图
         screenshot = controller.get_screenshot()
         if screenshot:
-            screenshot.save("trading_app.png")
-            print("交易 APP 截图已保存")
-        
-        # 刷新页面
-        controller.refresh()
+            screenshot.save("device_screenshot.png")
+            print("设备截图已保存")
         
         # 断开连接
         controller.disconnect()

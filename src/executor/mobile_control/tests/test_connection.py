@@ -11,7 +11,7 @@ project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
 from src.executor.mobile_control.scrcpy_client import ScrcpyClient
-from src.executor.mobile_control.device_controller import DeviceController, TradingController
+from src.executor.mobile_control.device_controller import DeviceController
 
 
 def test_scrcpy_client():
@@ -138,64 +138,6 @@ def test_device_controller():
         return False
 
 
-def test_trading_controller():
-    """测试 TradingController 交易场景功能"""
-    print("\n" + "=" * 60)
-    print("测试 3: TradingController 交易场景")
-    print("=" * 60)
-    
-    # 可以替换为你的交易 APP 包名
-    # 常见交易 APP 包名示例：
-    # - 同花顺：com.hexin.plat.android
-    # - 东方财富：com.eg.android.AlipayGphone (示例)
-    # - 华泰证券：com.htsc.android.mobiletrade
-    app_package = ""  # 留空则只测试基础功能
-    
-    controller = TradingController(app_package=app_package)
-    
-    try:
-        # 1. 连接
-        print("\n[1/4] 连接设备...")
-        if not controller.connect():
-            print("❌ 连接失败")
-            return False
-        print("✅ 连接成功")
-        
-        # 2. 启动 APP（如果指定了包名）
-        if app_package:
-            print(f"\n[2/4] 启动交易 APP: {app_package}")
-            controller.launch_app()
-            print("✅ APP 已启动")
-        else:
-            print("\n[2/4] 跳过 APP 启动（未指定包名）")
-        
-        # 3. 刷新操作
-        print("\n[3/4] 测试下拉刷新...")
-        controller.refresh()
-        print("✅ 刷新完成")
-        
-        # 4. 获取截图
-        print("\n[4/4] 获取当前界面截图...")
-        screenshot = controller.get_screenshot()
-        if screenshot:
-            screenshot.save("test_trading界面.png")
-            print("✅ 截图已保存到 test_trading 界面.png")
-        else:
-            print("❌ 截图失败")
-        
-        controller.disconnect()
-        print("\n✅ 测试完成")
-        
-        return True
-        
-    except Exception as e:
-        print(f"\n❌ 测试失败：{e}")
-        import traceback
-        traceback.print_exc()
-        controller.disconnect()
-        return False
-
-
 def check_adb_connection():
     """检查 ADB 连接状态"""
     print("=" * 60)
@@ -266,15 +208,8 @@ def main():
     
     # 3. 测试高级功能
     if not test_device_controller():
-        print("\n高级功能测试失败，跳过后续测试")
+        print("\n高级功能测试失败")
         return
-    
-    print("\n" + "-" * 60 + "\n")
-    
-    # 4. 测试交易场景（可选）
-    response = input("是否测试 TradingController？(y/n): ")
-    if response.lower() == 'y':
-        test_trading_controller()
     
     print("\n" + "=" * 60)
     print("✅ 所有测试已完成！")
@@ -282,7 +217,6 @@ def main():
     print("\n生成的测试文件:")
     print("  - test_screenshot.png")
     print("  - test_pil_screenshot.png")
-    print("  - test_trading 界面.png (如果执行了测试 3)")
     print("\n提示：查看截图确认操作是否成功")
 
 
