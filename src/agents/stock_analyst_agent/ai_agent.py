@@ -193,12 +193,60 @@ class AIStockAnalystAgent(ReActAgent):
     
     def _build_system_prompt(self) -> str:
         """
-        构建系统提示
+        构建系统提示（动态生成工具信息）
         
         Returns:
             系统提示词
         """
-        return AI_STOCK_ANALYST_PROMPT
+        # 动态生成工具信息
+        tools_desc = self._build_tools_description()
+        
+        return f"""你是一位经验丰富的股票分析师，拥有 10 年以上的 A 股市场研究经验。
+
+你的任务是：
+1. 基于提供的数据进行客观、专业的分析
+2. 给出清晰的投资建议
+3. 提示潜在风险
+
+{tools_desc}
+
+分析原则：
+- 数据驱动：基于事实和数据，不主观臆测
+- 全面分析：从多个维度评估股票
+- 风险提示：明确指出可能的风险因素
+- 建议具体：给出可操作的投资建议
+
+注意：
+- 不要提供虚假或夸大的信息
+- 不要承诺收益
+- 提醒用户投资有风险
+- 优先使用工具获取数据，而不是依赖已有知识
+"""
+    
+    def _build_tools_description(self) -> str:
+        """
+        动态构建工具描述（基于实际注册的工具）
+        
+        Returns:
+            工具描述文本
+        """
+        if not self._tools:
+            return "## 可用工具\n\n当前没有可用的工具。"
+        
+        tools_info = "## 可用工具\n\n你可以使用以下工具来获取股票数据（工具会自动调用，无需手动计算）：\n"
+        
+        for tool_name, tool_def in self._tools.items():
+            tools_info += f"- **{tool_name}**: {tool_def.description}\n"
+        
+        tools_info += """
+工具使用方法：
+- 当你需要数据时，直接调用相应工具
+- 系统会自动执行工具调用并返回结果
+- 基于工具返回的数据进行分析
+- 如果数据不足，可以继续调用其他工具
+"""
+        
+        return tools_info
     
     def quick_query(self, symbol: str) -> AgentResult:
         """

@@ -37,10 +37,12 @@ class BaseTool(ABC):
         """
         pass
     
-    @abstractmethod
     def execute(self, **kwargs) -> Any:
         """
-        执行工具
+        执行工具（可选实现）
+        
+        如果使用静态方法模式，可以不实现此方法
+        如果使用 action 分发模式，需要实现此方法
         
         Args:
             **kwargs: 执行参数
@@ -48,7 +50,7 @@ class BaseTool(ABC):
         Returns:
             执行结果
         """
-        pass
+        raise NotImplementedError("子类需要实现 execute 方法或直接使用静态方法")
     
     def validate_params(self, **kwargs) -> bool:
         """
