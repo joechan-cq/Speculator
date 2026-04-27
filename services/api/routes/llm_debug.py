@@ -6,7 +6,22 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 import json
-import asyncio
+import sys
+import logging
+
+# 配置根 logger 输出到控制台（如果还没有 handler）
+root_logger = logging.getLogger()
+if not root_logger.handlers:
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter(
+        fmt='[%(asctime)s] [%(levelname)s] [%(name)s] - %(message)s',
+        datefmt='%Y-%m-%d %H:%M:%S'
+    ))
+    root_logger.addHandler(handler)
+    root_logger.setLevel(logging.INFO)
+
+logger = logging.getLogger("llm_debug")
+logger.setLevel(logging.INFO)
 
 router = APIRouter(prefix="/debug", tags=["debug"])
 
@@ -66,27 +81,39 @@ async def debug_chat(req: DebugChatRequest):
     
     async def generate():
         try:
+            logger.info("=" * 60)
+            logger.info("🔧 [调试对话] 开始")
+            logger.info("=" * 60)
+            
             llm_config = _debug_config.get("llm_config")
             if not llm_config or not llm_config.get("api_key"):
+                logger.warning("⚠️ 未配置 LLM API Key")
                 yield f"data: {json.dumps({'type': 'error', 'message': '请先在设置中配置 LLM API Key'}, ensure_ascii=False)}\n\n"
                 return
 
             enabled_tool_names = req.enabled_tools or _debug_config.get("enabled_tools", [])
+            logger.info(f"📋 启用工具: {enabled_tool_names}")
             
             # 构建工具列表
             tools = _build_tools(enabled_tool_names)
+            logger.info(f"🔨 已加载 {len(tools)} 个工具实例")
             
             # 构建完整消息（系统提示 + 对话历史）
             messages = [
                 {"role": "system", "content": _build_system_prompt(tools)},
             ]
             messages.extend(req.messages)
+            logger.info(f"💬 对话历史: {len(req.messages)} 条消息")
 
             # 调用 LLM
             async for event in _call_llm(llm_config, messages, tools):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
+            logger.info("✅ [调试对话] 完成")
+            logger.info("=" * 60)
+
         except Exception as e:
+            logger.error(f"❌ [调试对话] 异常: {e}", exc_info=True)
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(generate(), media_type="text/event-stream")
@@ -149,6 +176,9 @@ async def _call_llm(llm_config, messages, tools):
     temperature = llm_config.get("temperature", 0.1)
     max_tokens = llm_config.get("max_tokens", 500)
     
+    logger.info(f"🤖 LLM 配置: model={model}, temperature={temperature}, max_tokens={max_tokens}")
+    logger.info(f"🔗 Base URL: {base_url}")
+    
     # 构建工具定义（OpenAI 格式）
     tool_defs = []
     for tool in tools:
@@ -167,9 +197,16 @@ async def _call_llm(llm_config, messages, tools):
                         }
                     }
                 })
+    
+    if tool_defs:
+        logger.info(f"📦 工具定义: {[td['function']['name'] for td in tool_defs]}")
 
     max_iterations = 5
     for iteration in range(max_iterations):
+        logger.info(f"\n{'='*40}")
+        logger.info(f"🔄 第 {iteration + 1} 轮对话")
+        logger.info(f"{'='*40}")
+        
         payload = {
             "model": model,
             "messages": messages,
@@ -189,10 +226,12 @@ async def _call_llm(llm_config, messages, tools):
         assistant_content = ""
         tool_calls_buffer = []
 
+        logger.info(f"📤 发送请求到 LLM...")
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream("POST", url, json=payload, headers=headers) as response:
                 if response.status_code != 200:
                     error_text = await response.aread()
+                    logger.error(f"❌ LLM 请求失败: {response.status_code} {error_text.decode()}")
                     yield {"type": "error", "message": f"LLM 请求失败: {response.status_code} {error_text.decode()}"}
                     return
 
@@ -230,10 +269,13 @@ async def _call_llm(llm_config, messages, tools):
 
         # 检查是否有工具调用
         if not tool_calls_buffer:
+            logger.info("✅ LLM 返回最终答案，无工具调用")
+            logger.info(f"📝 回答内容: {assistant_content[:200]}..." if len(assistant_content) > 200 else f"📝 回答内容: {assistant_content}")
             yield {"type": "done"}
             return
 
         # 执行工具调用
+        logger.info(f"🔧 LLM 请求调用 {len(tool_calls_buffer)} 个工具:")
         messages.append({"role": "assistant", "content": assistant_content})
         
         for tc in tool_calls_buffer:
@@ -251,24 +293,60 @@ async def _call_llm(llm_config, messages, tools):
             else:
                 prefix, method = tool_name, tool_name
 
+            logger.info(f"  ⚡ 调用工具: {tool_name}")
+            logger.info(f"     参数: {json.dumps(args, ensure_ascii=False)}")
             yield {"type": "tool_call", "tool": tool_name, "arguments": args}
 
             # 查找对应工具并执行
             result = await _execute_tool(tools, prefix, method, args)
             
-            yield {"type": "tool_result", "tool": tool_name, "success": "error" not in result, "result": result}
+            success = "error" not in result
+            logger.info(f"  {'✅' if success else '❌'} 工具执行{'成功' if success else '失败'}")
+            if success:
+                # 不打印完整的 base64 数据
+                result_display = {k: v for k, v in result.items() if k != 'screenshot_base64'}
+                if 'screenshot_base64' in result:
+                    result_display['screenshot_base64'] = '<base64 image data>'
+                logger.info(f"     结果: {json.dumps(result_display, ensure_ascii=False)}")
+            else:
+                logger.info(f"     错误: {result.get('error')}")
             
-            messages.append({
-                "role": "tool",
-                "tool_call_id": tool_name,
-                "content": json.dumps(result, ensure_ascii=False)
-            })
+            yield {"type": "tool_result", "tool": tool_name, "success": success, "result": result}
+            
+            # 构建工具结果消息
+            # 如果包含截图数据，转换为多模态格式供 VLM 分析
+            if "screenshot_base64" in result:
+                tool_message = {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": f"data:image/png;base64,{result['screenshot_base64']}"
+                            }
+                        },
+                        {
+                            "type": "text",
+                            "text": f"这是截图结果：{json.dumps({k: v for k, v in result.items() if k != 'screenshot_base64'}, ensure_ascii=False)}"
+                        }
+                    ]
+                }
+            else:
+                tool_message = {
+                    "role": "tool",
+                    "tool_call_id": tool_name,
+                    "content": json.dumps(result, ensure_ascii=False)
+                }
+            
+            messages.append(tool_message)
 
 
 async def _execute_tool(tools, tool_name, method, args):
     """执行工具调用（非阻塞）"""
     import asyncio
     import inspect
+    
+    logger.info(f"    🔍 查找工具实例: {tool_name}")
     
     tool_instance = None
     for t in tools:
@@ -277,10 +355,12 @@ async def _execute_tool(tools, tool_name, method, args):
             break
     
     if not tool_instance:
+        logger.warning(f"    ⚠️ 未找到工具: {tool_name}")
         return {"error": f"未找到工具：{tool_name}"}
     
     methods = tool_instance.get_tool_methods()
     if method not in methods:
+        logger.warning(f"    ⚠️ 工具 {tool_name} 没有方法 {method}")
         return {"error": f"工具 {tool_name} 没有方法 {method}"}
     
     try:
@@ -288,11 +368,11 @@ async def _execute_tool(tools, tool_name, method, args):
         
         # 检查是否是异步函数
         if inspect.iscoroutinefunction(tool_func):
-            # 异步方法，直接 await
+            logger.info(f"    🔄 异步执行: {tool_name}.{method}")
             return await tool_func(**args)
         else:
-            # 同步方法（如 ADB 操作、time.sleep 等），放到线程池执行避免阻塞事件循环
-            # asyncio.to_thread 会在后台线程中执行，不阻塞其他请求
+            logger.info(f"    🔄 同步执行（线程池）: {tool_name}.{method}")
             return await asyncio.to_thread(tool_func, **args)
     except Exception as e:
+        logger.error(f"    ❌ 工具执行异常: {e}", exc_info=True)
         return {"error": str(e)}

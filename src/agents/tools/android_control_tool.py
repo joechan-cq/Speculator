@@ -24,7 +24,7 @@ class AndroidControlTool(BaseTool):
     Android 设备控制工具
     
     提供以下能力：
-    - observe: 截图并返回页面结构化描述
+    - screenshot: 截取当前屏幕，返回 base64 图片数据
     - tap: 点击屏幕指定位置
     - input_text: 输入文本
     - swipe: 滑动屏幕
@@ -34,19 +34,19 @@ class AndroidControlTool(BaseTool):
     """
     
     name = "android_control"
-    description = "控制 Android 设备，包括截图观察、点击、输入、滑动、按键等操作，用于自动化操作手机 APP"
+    description = "控制 Android 设备，包括截图、点击、输入、滑动、按键等操作，用于自动化操作手机 APP"
     
     tools = [
         (
-            "observe",
-            "截取当前屏幕并返回页面状态描述，包括页面类型、可交互元素、关键数据",
-            "observe",
+            "screenshot",
+            "截取当前屏幕，返回截图的 base64 编码。截图后由 LLM 自行分析页面内容",
+            "screenshot",
             {"save_path": "可选，截图保存路径（默认不保存）"},
             {
-                "page_type": "页面类型（如 首页/交易页/行情页）",
-                "elements": "可交互元素列表",
-                "key_data": "关键数据（股价、金额等）",
-                "screenshot_base64": "截图的 base64 编码（可选）"
+                "success": "截图是否成功",
+                "width": "截图宽度（像素）",
+                "height": "截图高度（像素）",
+                "screenshot_base64": "截图的 base64 编码（PNG 格式）"
             }
         ),
         (
@@ -126,7 +126,7 @@ class AndroidControlTool(BaseTool):
     def get_tool_methods(self) -> Dict[str, Callable]:
         """获取工具方法字典"""
         return {
-            "observe": self.observe,
+            "screenshot": self.screenshot,
             "tap": self.tap,
             "input_text": self.input_text,
             "swipe": self.swipe,
@@ -200,15 +200,15 @@ class AndroidControlTool(BaseTool):
             logger.error(f"断开连接异常：{e}")
             return {"success": False, "message": f"断开异常：{str(e)}"}
     
-    def observe(self, save_path: str = None) -> Dict[str, Any]:
+    def screenshot(self, save_path: str = None) -> Dict[str, Any]:
         """
-        截取当前屏幕并返回页面状态描述
+        截取当前屏幕，返回截图数据供 LLM 分析
         
         Args:
             save_path: 可选，截图保存路径
         
         Returns:
-            页面状态描述
+            截图数据（包含 base64 编码）
         """
         try:
             if not self._ensure_connected():
@@ -220,12 +220,16 @@ class AndroidControlTool(BaseTool):
             if screenshot is None:
                 return {"error": "截图失败"}
             
+            # 转换为 base64
+            buffered = io.BytesIO()
+            screenshot.save(buffered, format="PNG")
+            screenshot_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
+            
             result = {
                 "success": True,
                 "width": screenshot.width,
                 "height": screenshot.height,
-                "timestamp": time.time(),
-                "description": "截图成功。请分析屏幕内容，识别当前页面类型、可交互元素和关键数据。"
+                "screenshot_base64": screenshot_base64
             }
             
             if save_path:
@@ -236,8 +240,8 @@ class AndroidControlTool(BaseTool):
             return result
             
         except Exception as e:
-            logger.error(f"截图观察失败：{e}")
-            return {"error": f"观察失败：{str(e)}"}
+            logger.error(f"截图失败：{e}")
+            return {"error": f"截图失败：{str(e)}"}
     
     def tap(
         self,
