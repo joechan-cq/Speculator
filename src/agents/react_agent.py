@@ -183,17 +183,36 @@ class ReActAgent(ABC):
     
     def register_tool_from_base_tool(self, base_tool: BaseTool):
         """
-        从 BaseTool 注册工具
+        从 BaseTool 注册工具（自动发现所有公开方法）
         
         Args:
             base_tool: BaseTool 实例
         """
-        # 获取工具信息
-        tool_info = base_tool.get_info()
+        import inspect
         
-        # 为每个 action 创建工具定义
-        for action_name, action_info in tool_info.get("actions", {}).items():
-            tool_name = f"{tool_info['name']}_{action_name}"
+        # 获取工具名称和描述
+        tool_name_prefix = base_tool.name
+        
+        # 遍历所有公开方法（不以 _ 开头的方法）
+        for method_name, method in inspect.getmembers(base_tool, predicate=inspect.ismethod):
+            # 跳过私有方法和特殊方法
+            if method_name.startswith('_'):
+                continue
+            
+            # 跳过基类方法
+            if method_name in ['execute', 'validate_params', 'get_info']:
+                continue
+            
+            # 去掉 get_ 前缀，使工具名称更简洁
+            clean_method_name = method_name
+            if clean_method_name.startswith('get_'):
+                clean_method_name = clean_method_name[4:]
+            
+            # 构建工具名称：tool_name + _ + method_name
+            full_tool_name = f"{tool_name_prefix}_{clean_method_name}"
+            
+            # 获取方法签名
+            sig = inspect.signature(method)
             
             # 构建参数 schema
             parameters = {
@@ -202,37 +221,45 @@ class ReActAgent(ABC):
                 "required": []
             }
             
-            # 添加 symbol 参数（所有工具都需要）
-            parameters["properties"]["symbol"] = {
-                "type": "string",
-                "description": "股票代码（6 位数字）"
-            }
-            parameters["required"].append("symbol")
-            
-            # 添加其他参数
-            for param in action_info.get("parameters", []):
-                if param["name"] != "symbol":
-                    parameters["properties"][param["name"]] = {
-                        "type": param.get("type", "string"),
-                        "description": param.get("description", "")
+            for param_name, param in sig.parameters.items():
+                # 跳过 self
+                if param_name == 'self':
+                    continue
+                
+                # 获取参数类型和默认值
+                param_type = "string"  # 默认类型
+                if param.annotation != inspect.Parameter.empty:
+                    type_map = {
+                        str: "string",
+                        int: "integer",
+                        float: "number",
+                        bool: "boolean",
+                        list: "array",
+                        dict: "object"
                     }
-                    if param.get("required", False):
-                        parameters["required"].append(param["name"])
+                    param_type = type_map.get(param.annotation, "string")
+                
+                # 判断是否必填（没有默认值或默认值为空）
+                is_required = param.default == inspect.Parameter.empty
+                
+                parameters["properties"][param_name] = {
+                    "type": param_type,
+                    "description": f"{param_name} 参数"
+                }
+                
+                if is_required:
+                    parameters["required"].append(param_name)
             
             # 创建工具描述
-            description = f"{action_info.get('description', '')}。{action_info.get('returns', '')}"
+            method_doc = method.__doc__ or ""
+            description = method_doc.strip().split('\n')[0] if method_doc else f"调用 {full_tool_name}"
             
-            # 创建包装函数
-            def create_wrapper(action: str, tool: BaseTool):
-                def wrapper(**kwargs):
-                    return tool.execute(action, **kwargs)
-                return wrapper
-            
+            # 注册工具
             self.register_tool(
-                name=tool_name,
+                name=full_tool_name,
                 description=description,
                 parameters=parameters,
-                func=create_wrapper(action_name, base_tool)
+                func=method
             )
     
     def get_available_tools(self) -> List[Dict[str, Any]]:

@@ -24,41 +24,11 @@ class MarketDataTool(BaseTool):
     - 获取 K 线数据
     - 获取股票基本信息
     - 获取板块行情
-    - 获取大盘指数
+    - 批量获取行情
     """
     
     name = "market_data"
     description = "获取股票、板块、指数的行情数据，包括实时价格、K 线、成交量等"
-    
-    parameters = {
-        "type": "object",
-        "properties": {
-            "action": {
-                "type": "string",
-                "description": "操作类型",
-                "enum": ["quote", "kline", "info", "batch_quote", "sector_quote"]
-            },
-            "symbol": {
-                "type": "string",
-                "description": "股票代码（如 600519）或板块名称（如 白酒）"
-            },
-            "period": {
-                "type": "string",
-                "description": "K 线周期",
-                "enum": ["minute", "5min", "15min", "30min", "60min", "daily", "weekly", "monthly"]
-            },
-            "days": {
-                "type": "integer",
-                "description": "获取 K 线的天数，默认 100"
-            },
-            "symbols": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "批量获取行情时的股票代码列表"
-            }
-        },
-        "required": ["action"]
-    }
     
     def __init__(self, enable_cache: bool = True):
         """
@@ -70,103 +40,11 @@ class MarketDataTool(BaseTool):
         self.market_data = MarketData(enable_cache=enable_cache)
         super().__init__()
     
-    def get_info(self) -> Dict[str, Any]:
-        """
-        获取工具信息（重写以支持 ReAct Agent）
-        
-        Returns:
-            工具信息字典，包含 actions 定义
-        """
-        return {
-            "name": self.name,
-            "description": self.description,
-            "parameters": self.parameters,
-            "initialized": self._initialized,
-            "actions": {
-                "quote": {
-                    "name": "quote",
-                    "description": "获取实时行情数据（当前价格、涨跌幅、成交量等）",
-                    "parameters": [
-                        {"name": "symbol", "type": "string", "description": "股票代码", "required": True}
-                    ],
-                    "returns": "返回当前价格、涨跌幅、成交量等行情数据"
-                },
-                "kline": {
-                    "name": "kline",
-                    "description": "获取 K 线数据（用于技术分析）",
-                    "parameters": [
-                        {"name": "symbol", "type": "string", "description": "股票代码", "required": True},
-                        {"name": "period", "type": "string", "description": "K 线周期（daily/weekly/monthly）", "required": False},
-                        {"name": "days", "type": "integer", "description": "获取天数", "required": False}
-                    ],
-                    "returns": "返回 K 线数据列表"
-                },
-                "info": {
-                    "name": "info",
-                    "description": "获取股票基本信息（公司名称、行业、PE、PB 等）",
-                    "parameters": [
-                        {"name": "symbol", "type": "string", "description": "股票代码", "required": True}
-                    ],
-                    "returns": "返回公司基本信息和财务指标"
-                },
-                "batch_quote": {
-                    "name": "batch_quote",
-                    "description": "批量获取多只股票行情",
-                    "parameters": [
-                        {"name": "symbols", "type": "array", "description": "股票代码列表", "required": True}
-                    ],
-                    "returns": "返回多只股票的行情数据"
-                },
-                "sector_quote": {
-                    "name": "sector_quote",
-                    "description": "获取板块行情（行业板块、概念板块）",
-                    "parameters": [
-                        {"name": "sector_name", "type": "string", "description": "板块名称", "required": True}
-                    ],
-                    "returns": "返回板块整体行情数据"
-                }
-            }
-        }
-    
     def _initialize(self):
         """初始化工具"""
         logger.info("MarketDataTool 初始化完成")
     
-    def execute(self, action: str, **kwargs) -> Any:
-        """
-        执行行情数据查询
-        
-        Args:
-            action: 操作类型
-                - quote: 获取单个股票实时行情
-                - kline: 获取 K 线数据
-                - info: 获取股票基本信息
-                - batch_quote: 批量获取行情
-                - sector_quote: 获取板块行情
-            **kwargs: 其他参数
-        
-        Returns:
-            查询结果
-        """
-        # 验证参数
-        if not self.validate_params(action=action, **kwargs):
-            raise ValueError("参数验证失败")
-        
-        # 根据 action 执行不同的操作
-        if action == "quote":
-            return self._get_quote(**kwargs)
-        elif action == "kline":
-            return self._get_kline(**kwargs)
-        elif action == "info":
-            return self._get_info(**kwargs)
-        elif action == "batch_quote":
-            return self._get_batch_quote(**kwargs)
-        elif action == "sector_quote":
-            return self._get_sector_quote(**kwargs)
-        else:
-            raise ValueError(f"未知的操作类型：{action}")
-    
-    def _get_quote(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
+    def get_quote(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
         """
         获取单个股票实时行情
         
@@ -205,7 +83,7 @@ class MarketDataTool(BaseTool):
             logger.error(f"获取股票 {symbol} 行情失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def _get_kline(
+    def get_kline(
         self,
         symbol: str,
         period: str = "daily",
@@ -253,7 +131,7 @@ class MarketDataTool(BaseTool):
             logger.error(f"获取股票 {symbol} K 线失败：{e}")
             return {"error": str(e), "symbol": symbol, "period": period}
     
-    def _get_info(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
+    def get_info(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
         """
         获取股票基本信息
         
@@ -290,7 +168,7 @@ class MarketDataTool(BaseTool):
             logger.error(f"获取股票 {symbol} 基本信息失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def _get_batch_quote(
+    def get_batch_quote(
         self,
         symbols: List[str],
         use_cache: bool = True
@@ -311,7 +189,7 @@ class MarketDataTool(BaseTool):
             result = {}
             for symbol in symbols:
                 try:
-                    quote_result = self._get_quote(symbol, use_cache)
+                    quote_result = self.get_quote(symbol, use_cache)
                     if "error" not in quote_result:
                         result[symbol] = quote_result
                 except Exception as e:
@@ -327,7 +205,7 @@ class MarketDataTool(BaseTool):
             logger.error(f"批量获取行情失败：{e}")
             return {"error": str(e)}
     
-    def _get_sector_quote(self, sector_name: str) -> Dict[str, Any]:
+    def get_sector_quote(self, sector_name: str) -> Dict[str, Any]:
         """
         获取板块行情
         
@@ -416,37 +294,7 @@ class MarketDataTool(BaseTool):
         Returns:
             参数是否有效
         """
-        action = kwargs.get("action")
-        
-        if action not in ["quote", "kline", "info", "batch_quote", "sector_quote"]:
-            logger.error(f"无效的 action: {action}")
-            return False
-        
-        # quote 需要 symbol
-        if action == "quote" and "symbol" not in kwargs:
-            logger.error("quote 操作需要 symbol 参数")
-            return False
-        
-        # kline 需要 symbol
-        if action == "kline" and "symbol" not in kwargs:
-            logger.error("kline 操作需要 symbol 参数")
-            return False
-        
-        # info 需要 symbol
-        if action == "info" and "symbol" not in kwargs:
-            logger.error("info 操作需要 symbol 参数")
-            return False
-        
-        # batch_quote 需要 symbols
-        if action == "batch_quote" and "symbols" not in kwargs:
-            logger.error("batch_quote 操作需要 symbols 参数")
-            return False
-        
-        # sector_quote 需要 sector_name
-        if action == "sector_quote" and "sector_name" not in kwargs:
-            logger.error("sector_quote 操作需要 sector_name 参数")
-            return False
-        
+        # 默认实现
         return True
     
     def get_summary(self, symbol: str) -> Dict[str, Any]:
@@ -463,13 +311,13 @@ class MarketDataTool(BaseTool):
             logger.info(f"获取股票 {symbol} 数据摘要...")
             
             # 获取行情
-            quote_result = self._get_quote(symbol)
+            quote_result = self.get_quote(symbol)
             
             # 获取基本信息
-            info_result = self._get_info(symbol)
+            info_result = self.get_info(symbol)
             
             # 获取 K 线（最近 30 天）
-            kline_result = self._get_kline(symbol, period="daily", days=30)
+            kline_result = self.get_kline(symbol, period="daily", days=30)
             
             summary = {
                 "symbol": symbol,
