@@ -26,15 +26,15 @@ const routes = [
         meta: { title: '数据查看', icon: 'DataLine' }
       },
       {
-        path: '/stock-analysis',
-        name: 'StockAnalysis',
-        component: () => import('@/views/stock-analysis/index.vue'),
+        path: '/kline-prediction',
+        name: 'KlinePrediction',
+        component: () => import('@/views/kline-prediction/index.vue'),
         meta: { title: 'K 线预测', icon: 'TrendCharts' }
       },
       {
-        path: '/ai-agent',
-        name: 'AIAgent',
-        component: () => import('@/views/ai-agent/index.vue'),
+        path: '/ai-stock-analysis',
+        name: 'AIStockAnalysis',
+        component: () => import('@/views/ai-stock-analysis/index.vue'),
         meta: { title: 'AI 股票分析', icon: 'ChatDotRound' }
       },
       {
