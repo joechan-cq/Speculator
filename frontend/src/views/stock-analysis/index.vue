@@ -218,13 +218,15 @@ const handlePredict = async () => {
   predictionResult.value = null
 
   try {
+    // 请求正序数据（最旧在前），表格自行倒序显示，图表直接使用
     const response = await axios.post(`${API_BASE}/api/predictor/predict`, {
       stock_code: form.stock_code,
       period: form.period,
       pred_len: form.pred_len,
       lookback_days: form.lookback_days,
       temperature: form.temperature,
-      top_p: form.top_p
+      top_p: form.top_p,
+      sort_order: 'asc'
     })
 
     predictionResult.value = response.data
@@ -254,7 +256,7 @@ const renderChart = () => {
   }
   chartInstance = echarts.init(chartRef.value)
 
-  // 准备数据
+  // 后端已返回正序数据（最旧在前），直接使用
   const historicalData = predictionResult.value.historical_data.map(item => [
     item.open,
     item.close,
@@ -263,10 +265,9 @@ const renderChart = () => {
   ])
 
   // 预测数据需要对齐到历史数据之后的位置
-  // 在预测数据前面填充空数组，使其与 x 轴索引对齐
   const predictionDataAligned = []
   for (let i = 0; i < historicalData.length; i++) {
-    predictionDataAligned.push([])  // 空数组表示无数据
+    predictionDataAligned.push([])
   }
   predictionResult.value.prediction_data.forEach(item => {
     predictionDataAligned.push([
@@ -276,6 +277,12 @@ const renderChart = () => {
       item.high
     ])
   })
+
+  // 构建日期数组用于 x 轴
+  const chartDates = [
+    ...predictionResult.value.historical_data.map(item => item.date),
+    ...predictionResult.value.prediction_data.map(item => item.date)
+  ]
 
   // 打印调试信息
   console.log('历史数据:', historicalData)
@@ -311,11 +318,23 @@ const renderChart = () => {
         const date = params[0].axisValue
         let html = `<div style="font-weight: bold">${date}</div>`
         params.forEach(param => {
-          const data = param.data
-          if (data && Array.isArray(data) && data.length >= 4) {
-            const color = data[1] <= data[0] ? '#ef232a' : '#14b14d'
+          const dataIndex = param.dataIndex
+          // 根据系列名称判断是历史数据还是预测数据
+          let value
+          if (param.seriesName === '历史 K 线') {
+            value = historicalData[dataIndex]
+          } else if (param.seriesName === '预测 K 线') {
+            value = predictionDataAligned[dataIndex]
+          }
+          
+          if (value && Array.isArray(value) && value.length >= 4) {
+            const open = value[0]
+            const close = value[1]
+            const low = value[2]
+            const high = value[3]
+            const color = close <= open ? '#ef232a' : '#14b14d'
             html += `<div style="color: ${color}">
-              ${param.seriesName}: 开${data[0]} 收${data[1]} 低${data[2]} 高${data[3]}
+              ${param.seriesName}: 开${open} 收${close} 低${low} 高${high}
             </div>`
           }
         })
@@ -334,7 +353,7 @@ const renderChart = () => {
     },
     xAxis: {
       type: 'category',
-      data: displayData.value.map(item => item.date),
+      data: chartDates,
       axisLabel: {
         rotate: 45,
         interval: Math.max(0, Math.floor(displayData.value.length / 20) - 1)

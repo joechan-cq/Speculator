@@ -32,7 +32,8 @@ class PredictorService:
         lookback_days: int = 365,
         temperature: float = 1.0,
         top_p: float = 0.9,
-        period: str = "daily"
+        period: str = "daily",
+        sort_order: str = "desc"
     ) -> Dict[str, Any]:
         """
         预测股票 K 线（调用下层模块）
@@ -44,6 +45,7 @@ class PredictorService:
             temperature: 采样温度
             top_p: Top P 参数
             period: K 线周期
+            sort_order: 数据排序（asc=正序，desc=倒序）
             
         Returns:
             预测结果
@@ -67,15 +69,18 @@ class PredictorService:
             top_p
         )
         
-        # 3. 准备响应数据
+        # 3. 准备响应数据（根据排序参数）
+        historical_data = self._prepare_historical_data(df, sort_order)
+        prediction_data = self._prepare_prediction_data(prediction_df, sort_order)
+        
         return {
             'stock_code': stock_code,
             'predict_time': datetime.now().isoformat(),
             'model_name': 'Kronos-small',
             'lookback': len(df),
             'pred_len': pred_len,
-            'historical_data': self._prepare_historical_data(df),
-            'prediction_data': self._prepare_prediction_data(prediction_df),
+            'historical_data': historical_data,
+            'prediction_data': prediction_data,
             'latest_prediction': prediction_df.iloc[-1].to_dict() if not prediction_df.empty else None
         }
     
@@ -103,7 +108,7 @@ class PredictorService:
         
         return pred_df
     
-    def _prepare_historical_data(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
+    def _prepare_historical_data(self, df: pd.DataFrame, sort_order: str = "desc") -> List[Dict[str, Any]]:
         """准备历史数据（转换为前端格式）"""
         result = []
         for date, row in df.iterrows():
@@ -116,9 +121,12 @@ class PredictorService:
                 'volume': int(row.get('volume', 0)),
                 'is_prediction': False
             })
-        return result
+        # 根据排序参数返回
+        if sort_order == "asc":
+            return result  # 正序（最旧在前）
+        return list(reversed(result))  # 倒序（最新在前）
     
-    def _prepare_prediction_data(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
+    def _prepare_prediction_data(self, df: pd.DataFrame, sort_order: str = "desc") -> List[Dict[str, Any]]:
         """准备预测数据（转换为前端格式）"""
         result = []
         for date, row in df.iterrows():
@@ -131,4 +139,7 @@ class PredictorService:
                 'volume': int(row.get('volume', 0)),
                 'is_prediction': True
             })
-        return result
+        # 根据排序参数返回
+        if sort_order == "asc":
+            return result  # 正序（最旧在前）
+        return list(reversed(result))  # 倒序（最新在前）
