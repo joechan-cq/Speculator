@@ -44,6 +44,10 @@ psutil>=5.9.0  # 系统监控
 requests>=2.31.0
 beautifulsoup4>=4.12.0
 
+# MCP (Model Context Protocol) - 用于连接外部 MCP Server
+mcp>=1.0.0
+duckduckgo-mcp-server>=0.2.0
+
 # K 线预测模块依赖（Kronos）
 # 注意：这些版本需要与 Kronos/requirements.txt 完全兼容
 einops==0.8.1
