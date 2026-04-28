@@ -11,26 +11,69 @@ cleanup() {
     echo "🛑 正在停止所有服务..."
     echo "=============================="
     
-    # 停止前端服务
+    # 1. 先停止前端服务（最快）
     if [[ -n $FRONTEND_PID ]]; then
         echo "⏹️  停止前端服务 (PID: $FRONTEND_PID)..."
-        kill $FRONTEND_PID 2>/dev/null
+        kill -TERM $FRONTEND_PID 2>/dev/null
+        sleep 1
+        kill -9 $FRONTEND_PID 2>/dev/null
         wait $FRONTEND_PID 2>/dev/null
     fi
     
-    # 停止 API 服务
+    # 2. 停止 API 服务（发送 SIGTERM，等待 5 秒，不行就 SIGKILL）
     if [[ -n $API_PID ]]; then
         echo "⏹️  停止 API 服务 (PID: $API_PID)..."
-        kill $API_PID 2>/dev/null
+        kill -TERM $API_PID 2>/dev/null
+        
+        # 等待最多 5 秒
+        for i in {1..5}; do
+            if ! kill -0 $API_PID 2>/dev/null; then
+                break
+            fi
+            sleep 1
+        done
+        
+        # 如果还在运行，强制杀死
+        if kill -0 $API_PID 2>/dev/null; then
+            echo "⚠️  API 服务未响应 SIGTERM，强制停止..."
+            kill -9 $API_PID 2>/dev/null
+        fi
         wait $API_PID 2>/dev/null
     fi
     
-    # 停止 Celery Worker
+    # 3. 停止 Celery Worker（先撤销任务，再停止进程）
     if [[ -n $WORKER_PID ]]; then
         echo "⏹️  停止 Celery Worker (PID: $WORKER_PID)..."
-        kill $WORKER_PID 2>/dev/null
+        
+        # 快速撤销任务（后台执行，不阻塞）
+        (
+            cd "$PROJECT_DIR"
+            python3 -c "
+from services.celery_config import celery_app
+try:
+    celery_app.control.purge()
+    print('   已清空 pending 任务', flush=True)
+except:
+    pass
+" 2>/dev/null &
+        )
+        
+        # 发送 SIGTERM，等待 3 秒
+        kill -TERM $WORKER_PID 2>/dev/null
+        sleep 3
+        
+        # 如果还在运行，强制杀死
+        if kill -0 $WORKER_PID 2>/dev/null; then
+            echo "⚠️  Worker 未响应 SIGTERM，强制停止..."
+            kill -9 $WORKER_PID 2>/dev/null
+        fi
         wait $WORKER_PID 2>/dev/null
     fi
+    
+    # 4. 清理可能残留的 uvicorn 子进程
+    echo "🧹 清理残留进程..."
+    pkill -9 -f "uvicorn.*services.api.app" 2>/dev/null
+    pkill -9 -f "vite.*frontend" 2>/dev/null
     
     echo ""
     echo "✅ 所有服务已停止"

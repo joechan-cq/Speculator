@@ -5,7 +5,7 @@ News API Tool
 基于 src.collector 模块封装
 """
 
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Dict, Callable
 import logging
 
 from ..base_tool import BaseTool

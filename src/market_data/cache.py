@@ -10,7 +10,6 @@ import json
 import time
 from pathlib import Path
 import threading
-import os
 from datetime import datetime
 import pandas as pd
 

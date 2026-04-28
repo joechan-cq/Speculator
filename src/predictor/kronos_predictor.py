@@ -2,9 +2,7 @@
 Kronos K 线预测器
 """
 import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
-from typing import Optional, Tuple
+from typing import Optional
 from pathlib import Path
 import sys
 
