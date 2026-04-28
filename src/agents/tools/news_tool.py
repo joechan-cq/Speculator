@@ -5,7 +5,7 @@ News Tool
 基于 src.storage 模块封装
 """
 
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Dict, Optional, Callable
 from datetime import datetime, timedelta
 import logging
 

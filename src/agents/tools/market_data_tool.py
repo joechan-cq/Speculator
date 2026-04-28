@@ -5,7 +5,7 @@ Market Data Tool
 基于 src.market_data 模块封装
 """
 
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Dict, List, Callable
 import pandas as pd
 import logging
 

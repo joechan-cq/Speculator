@@ -6,7 +6,7 @@ Capital Flow Service
 
 import akshare as ak
 import pandas as pd
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any
 import logging
 
 logger = logging.getLogger(__name__)

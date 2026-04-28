@@ -4,7 +4,7 @@ Market Data Models
 """
 
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List
 from datetime import datetime
 import pandas as pd
 

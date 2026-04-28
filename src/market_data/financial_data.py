@@ -6,8 +6,7 @@ Financial Data Service
 
 import akshare as ak
 import pandas as pd
-from typing import Dict, Any, Optional, List
-from datetime import datetime
+from typing import Dict, Any
 import logging
 
 logger = logging.getLogger(__name__)

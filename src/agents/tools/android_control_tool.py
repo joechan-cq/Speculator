@@ -5,7 +5,7 @@ Android 设备控制工具 - 提供屏幕截图、点击、输入、滑动等操
 基于 src.executor.mobile_control 模块封装
 """
 
-from typing import Any, Dict, List, Optional, Callable, Tuple
+from typing import Any, Dict, Optional, Callable
 import logging
 import time
 import base64

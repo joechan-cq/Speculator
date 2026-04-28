@@ -40,6 +40,10 @@ websockets>=12.0
 nest_asyncio>=1.6.0
 psutil>=5.9.0  # 系统监控
 
+# HTTP 请求和 HTML 解析（免费搜索工具）
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+
 # K 线预测模块依赖（Kronos）
 # 注意：这些版本需要与 Kronos/requirements.txt 完全兼容
 einops==0.8.1

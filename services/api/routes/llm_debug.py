@@ -60,10 +60,12 @@ async def get_debug_config():
 async def get_available_tools():
     """获取可用工具列表"""
     from src.agents.tools import (
-        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool
+        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool, FreeSearchEngineTool
     )
     
     tools = [
+        {"name": "common", "label": "通用工具", "description": "获取日期时间、数学计算等基础功能"},
+        {"name": "free_search", "label": "免费搜索", "description": "无需 API Key，使用 DuckDuckGo 搜索网页"},
         {"name": "market_data", "label": "行情数据", "description": "获取股票实时行情、K 线等"},
         {"name": "financial_data", "label": "财务数据", "description": "获取财务报表、指标等"},
         {"name": "industry", "label": "行业分析", "description": "获取行业板块数据"},
@@ -122,10 +124,12 @@ async def debug_chat(req: DebugChatRequest):
 def _build_tools(enabled_tool_names: List[str]):
     """构建工具实例列表"""
     from src.agents.tools import (
-        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool
+        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool, FreeSearchEngineTool
     )
     
     tool_map = {
+        "common": CommonTool(),
+        "free_search": FreeSearchEngineTool(),
         "market_data": MarketDataTool(),
         "financial_data": FinancialDataTool(),
         "industry": IndustryTool(),
@@ -142,7 +146,6 @@ def _build_system_prompt(tools):
     prompt = """你是一个智能助手，可以使用工具来帮助用户完成任务。
 
 工具使用规则：
-- 当需要数据或执行操作时，调用相应工具
 - 工具调用格式：{"tool": "工具名", "method": "方法名", "args": {参数}}
 - 工具返回结果后，基于结果进行分析和回答
 - **重要：如果某个工具执行失败，最多重试 1 次。如果重试后仍然失败，停止调用该工具并告知用户失败原因**
@@ -150,6 +153,15 @@ def _build_system_prompt(tools):
 - **操作后必须确认：每次执行控制类操作（如点击、输入、滑动）后，必须调用 screenshot 工具确认手机状态是否符合预期**
 - **不要重复操作：如果截图显示目标已达成，立即停止操作并告知用户**
 - **高效执行：截图 → 分析 → 操作 → 截图确认，最多 2 轮完成简单任务**
+
+重要原则：
+- **你不知道实时信息**：如当前日期、时间、天气、股票价格、新闻等，**必须调用工具获取**
+- **不要编造数据**：对于需要实时数据的问题，不要根据自己的知识回答，要调用工具
+- **只在需要实时数据或专业数据时调用工具**：如股票行情、财务数据、新闻等
+- **理解用户意图**：根据问题类型选择合适的工具，不要滥用工具
+
+特别注意：
+- **如果你没有合适的工具获取`实时`信息，应该诚实告知用户你不知道**
 """
     
     if tools:

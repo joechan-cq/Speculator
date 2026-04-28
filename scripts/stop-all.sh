@@ -58,80 +58,67 @@ if [[ $CONFIRM =~ ^[Yy]$ ]]; then
     echo ""
     echo "🛑 正在停止服务..."
     
-    # 停止前端
+    # 1. 先停止前端服务（最快）
     if [[ -n $FRONTEND_PID ]]; then
         echo "⏹️  停止前端服务..."
-        kill $FRONTEND_PID 2>/dev/null
+        kill -TERM $FRONTEND_PID 2>/dev/null
+        sleep 1
+        kill -9 $FRONTEND_PID 2>/dev/null
     fi
     
-    # 停止 API
+    # 2. 停止 API 服务（快速）
     if [[ -n $API_PID ]]; then
         echo "⏹️  停止 API 服务..."
-        kill $API_PID 2>/dev/null
-    fi
-    
-    # 停止 Worker（先撤销所有 Celery 任务，再优雅关闭）
-    if [[ -n $WORKER_PID ]]; then
-        echo "⏹️  停止 Celery Worker..."
+        kill -TERM $API_PID 2>/dev/null
         
-        # 先撤销所有 pending 和 running 的 Celery 任务
-        echo "   撤销所有待执行和运行中的任务..."
-        python3 -c "
-from services.celery_config import celery_app
-import redis
-import json
-
-# 撤销所有 pending 任务
-celery_app.control.purge()
-print('   已清空 pending 任务队列')
-
-# 清理 Redis 中的运行状态
-redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
-for key in redis_client.keys('task:status:*'):
-    data = redis_client.get(key)
-    if data:
-        status_info = json.loads(data)
-        if status_info.get('status') == 'running':
-            celery_task_id = status_info.get('celery_task_id')
-            if celery_task_id:
-                celery_app.control.revoke(celery_task_id, terminate=True, signal='TERM')
-            status_info['status'] = 'failed'
-            status_info['error'] = '系统停止，任务被中断'
-            redis_client.setex(key, 3600, json.dumps(status_info, ensure_ascii=False))
-print('   已清理 Redis 中的运行状态')
-" 2>/dev/null || echo "   ⚠️  任务撤销失败（继续停止 Worker）"
-        
-        # 优雅关闭 Worker（等待当前任务完成，最多 30 秒）
-        kill -TERM $WORKER_PID 2>/dev/null
-        
-        echo "   等待 Worker 优雅退出（最多 30 秒）..."
-        for i in $(seq 1 30); do
-            if ! pgrep -f "celery.*worker" > /dev/null 2>&1; then
-                echo "   Worker 已退出"
+        # 等待最多 5 秒
+        for i in {1..5}; do
+            if ! kill -0 $API_PID 2>/dev/null; then
                 break
             fi
             sleep 1
         done
+        
+        # 如果还在运行，强制杀死
+        if kill -0 $API_PID 2>/dev/null; then
+            echo "⚠️  API 未响应，强制停止..."
+            kill -9 $API_PID 2>/dev/null
+        fi
     fi
     
-    # 等待进程退出
-    sleep 1
-    
-    # 检查是否还有残留进程
-    if pgrep -f "vite|npm run dev" > /dev/null 2>&1; then
-        echo "⚠️  前端服务未完全停止，强制终止..."
-        pkill -9 -f "vite|npm run dev"
+    # 3. 停止 Worker（快速撤销任务 + 强制停止）
+    if [[ -n $WORKER_PID ]]; then
+        echo "⏹️  停止 Celery Worker..."
+        
+        # 后台快速撤销任务（不阻塞）
+        (
+            cd "$PROJECT_DIR"
+            python3 -c "
+from services.celery_config import celery_app
+try:
+    celery_app.control.purge()
+    print('   已清空 pending 任务', flush=True)
+except Exception as e:
+    print(f'   撤销任务失败：{e}', flush=True)
+" 2>/dev/null &
+        )
+        
+        # 发送 SIGTERM，等待 3 秒
+        kill -TERM $WORKER_PID 2>/dev/null
+        sleep 3
+        
+        # 如果还在运行，强制杀死
+        if kill -0 $WORKER_PID 2>/dev/null; then
+            echo "⚠️  Worker 未响应，强制停止..."
+            kill -9 $WORKER_PID 2>/dev/null
+        fi
     fi
     
-    if pgrep -f "uvicorn.*services.api.app" > /dev/null 2>&1; then
-        echo "⚠️  API 服务未完全停止，强制终止..."
-        pkill -9 -f "uvicorn.*services.api.app"
-    fi
-    
-    if pgrep -f "celery.*worker" > /dev/null 2>&1; then
-        echo "⚠️  Celery Worker 未完全停止，强制终止..."
-        pkill -9 -f "celery.*worker"
-    fi
+    # 4. 清理残留进程
+    echo "🧹 清理残留进程..."
+    pkill -9 -f "uvicorn.*services.api.app" 2>/dev/null
+    pkill -9 -f "vite.*frontend" 2>/dev/null
+    pkill -9 -f "celery.*worker" 2>/dev/null
     
     echo ""
     echo "✅ 所有服务已停止"

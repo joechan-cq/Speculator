@@ -7,7 +7,7 @@ Valuation Data Service
 import akshare as ak
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional
 import logging
 
 logger = logging.getLogger(__name__)

@@ -13,6 +13,8 @@ from .financial_data_tool import FinancialDataTool
 from .industry_tool import IndustryTool
 from .valuation_tool import ValuationTool
 from .android_control_tool import AndroidControlTool
+from .common_tool import CommonTool
+from .free_search_tool import FreeSearchEngineTool
 
 __all__ = [
     "BaseTool",
@@ -25,4 +27,6 @@ __all__ = [
     "IndustryTool",
     "ValuationTool",
     "AndroidControlTool",
+    "CommonTool",
+    "FreeSearchEngineTool",
 ]
