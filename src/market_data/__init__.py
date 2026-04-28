@@ -79,8 +79,15 @@ class KlineSourceManager:
             ),
         ]
     
-    def _fetch_em_kline(self, symbol: str, period: str = "daily", **kwargs) -> pd.DataFrame:
-        """东方财富 K 线数据"""
+    def _fetch_em_kline(self, symbol: str, period: str = "daily", start_date: str = None, end_date: str = None, **kwargs) -> pd.DataFrame:
+        """东方财富 K 线数据
+        
+        Args:
+            symbol: 股票代码
+            period: K 线周期
+            start_date: 开始日期（格式：YYYYMMDD）
+            end_date: 结束日期（格式：YYYYMMDD）
+        """
         period_map = {
             "daily": "daily",
             "weekly": "weekly",
@@ -96,10 +103,18 @@ class KlineSourceManager:
         }
         kline_type = period_map.get(period, "daily")
         
+        # 如果没有指定日期范围，默认获取所有数据
+        if start_date is None:
+            start_date = "19700101"
+        if end_date is None:
+            end_date = "20500101"
+        
         df = ak.stock_zh_a_hist(
             symbol=symbol,
             period=kline_type,
-            adjust="qfq"  # 前复权
+            adjust="qfq",  # 前复权
+            start_date=start_date,
+            end_date=end_date
         )
         
         if df.empty:
@@ -125,7 +140,7 @@ class KlineSourceManager:
         
         return df
     
-    def _fetch_ths_kline(self, symbol: str, period: str = "daily", **kwargs) -> pd.DataFrame:
+    def _fetch_ths_kline(self, symbol: str, period: str = "daily", start_date: str = None, end_date: str = None, **kwargs) -> pd.DataFrame:
         """同花顺 K 线数据（使用新浪接口）"""
         # 新浪接口需要市场标识：沪市 .sh，深市 .sz
         if symbol.startswith(('6', '9')):
@@ -154,9 +169,18 @@ class KlineSourceManager:
         df["date"] = pd.to_datetime(df["date"])
         df = df.set_index("date")
         
+        # 如果有日期范围要求，进行过滤
+        if start_date or end_date:
+            if start_date:
+                start = pd.to_datetime(start_date)
+                df = df[df.index >= start]
+            if end_date:
+                end = pd.to_datetime(end_date)
+                df = df[df.index <= end]
+        
         return df
     
-    def _fetch_sina_kline(self, symbol: str, period: str = "daily", **kwargs) -> pd.DataFrame:
+    def _fetch_sina_kline(self, symbol: str, period: str = "daily", start_date: str = None, end_date: str = None, **kwargs) -> pd.DataFrame:
         """新浪 K 线数据"""
         # 新浪接口需要市场标识：沪市 .sh，深市 .sz
         if symbol.startswith(('6', '9')):
@@ -184,6 +208,15 @@ class KlineSourceManager:
         
         df["date"] = pd.to_datetime(df["date"])
         df = df.set_index("date")
+        
+        # 如果有日期范围要求，进行过滤
+        if start_date or end_date:
+            if start_date:
+                start = pd.to_datetime(start_date)
+                df = df[df.index >= start]
+            if end_date:
+                end = pd.to_datetime(end_date)
+                df = df[df.index <= end]
         
         return df
     
@@ -424,7 +457,15 @@ class MarketData:
         )
     
     def get_kline(self, code: str, period: str = "daily", days: int = 100, use_cache: bool = True) -> 'pd.DataFrame':
-        """获取 K 线数据（多数据源容错）"""
+        """
+        获取 K 线数据（多数据源容错）
+        
+        缓存策略:
+        - 包含当日数据：缓存 60 秒（避免数据过时）
+        - 纯历史数据：根据周期缓存 5-10 分钟
+        """
+        from datetime import datetime
+        
         def _fetch_kline():
             df = self.kline_source_manager.get_kline(
                 symbol=code,
@@ -437,6 +478,7 @@ class MarketData:
         if not self.cache_manager or not use_cache:
             return _fetch_kline()
         
+        # 基础 TTL 映射
         ttl_map = {
             'minute': 30,
             '30min': 30,
@@ -448,12 +490,123 @@ class MarketData:
             'monthly': 600,
             'month': 600,
         }
-        ttl = ttl_map.get(period, 300)
+        base_ttl = ttl_map.get(period, 300)
         
+        # 检查是否包含当日数据
+        today = datetime.now().strftime('%Y%m%d')
         cache_key = f"kline:{code}:{period}:{days}"
+        
+        # 对于日线数据，检查最后一条数据的日期
+        if period in ['daily', 'day']:
+            try:
+                # 先获取一次数据检查日期（不缓存）
+                temp_df = _fetch_kline()
+                if not temp_df.empty:
+                    last_date = temp_df.index[-1].strftime('%Y%m%d')
+                    if last_date == today:
+                        # 包含当日数据，缩短缓存时间
+                        base_ttl = 60
+                        print(f"⚠️ K 线数据包含当日行情，缓存 {base_ttl} 秒")
+            except Exception as e:
+                # 检查失败，使用默认 TTL
+                pass
+        
         return self.cache_manager.get_or_set(
             cache_key,
             _fetch_kline,
+            ttl=base_ttl,
+            use_cache=use_cache
+        )
+    
+    def get_kline_by_date(
+        self, 
+        code: str, 
+        period: str = "daily", 
+        start_date: str = None, 
+        end_date: str = None,
+        use_cache: bool = True
+    ) -> 'pd.DataFrame':
+        """
+        按日期范围获取 K 线数据（优化版）
+        
+        说明:
+        - 东方财富接口：支持日期范围，直接在服务器端过滤，效率高
+        - 同花顺/新浪接口：下载全部数据后在本地过滤，效率较低
+        - 建议：优先使用东方财富接口，或启用缓存
+        
+        缓存策略:
+        - 历史数据（已收盘）：缓存 24 小时
+        - 当日数据（交易中）：缓存 60 秒（避免数据过时）
+        - 非交易日：缓存 24 小时
+        
+        Args:
+            code: 股票代码
+            period: K 线周期（daily/weekly/monthly）
+            start_date: 开始日期（格式：YYYY-MM-DD 或 YYYYMMDD）
+            end_date: 结束日期（格式：YYYY-MM-DD 或 YYYYMMDD）
+            use_cache: 是否使用缓存（建议启用）
+        
+        Returns:
+            DataFrame，包含指定日期范围内的 K 线数据
+        
+        Examples:
+            >>> md = MarketData()
+            >>> # 获取单日数据
+            >>> df = md.get_kline_by_date('600519', 'daily', '2026-04-27', '2026-04-27')
+            >>> # 获取月份数据
+            >>> df = md.get_kline_by_date('600519', 'daily', '2026-04-01', '2026-04-30')
+        """
+        from datetime import datetime, time
+        
+        def _fetch_kline_by_date():
+            # 格式化日期为 YYYYMMDD
+            if start_date:
+                start = start_date.replace('-', '')
+            else:
+                start = "19700101"
+            
+            if end_date:
+                end = end_date.replace('-', '')
+            else:
+                end = "20500101"
+            
+            df = self.kline_source_manager.get_kline(
+                symbol=code,
+                period=period,
+                start_date=start,
+                end_date=end
+            )
+            
+            if df.empty:
+                raise ValueError(f"无法获取股票 {code} 在 {start_date} 至 {end_date} 的 K 线数据")
+            
+            return df
+        
+        if not self.cache_manager or not use_cache:
+            return _fetch_kline_by_date()
+        
+        # 缓存键
+        cache_key = f"kline_date:{code}:{period}:{start_date}:{end_date}"
+        
+        # 动态计算缓存 TTL
+        # 检查 end_date 是否为今天（或包含今天）
+        today = datetime.now().strftime('%Y%m%d')
+        end_date_normalized = end_date.replace('-', '') if end_date else '20500101'
+        
+        # 判断是否为当日数据
+        is_today_data = (end_date_normalized == today)
+        
+        if is_today_data:
+            # 当日数据：缓存 60 秒（交易时段数据会实时更新）
+            ttl = 60
+            print(f"⚠️ 检测到当日数据，缓存 {ttl} 秒（避免数据过时）")
+        else:
+            # 历史数据：缓存 24 小时
+            ttl = 86400
+        
+        return self.cache_manager.get_or_set(
+            cache_key,
+            _fetch_kline_by_date,
             ttl=ttl,
             use_cache=use_cache
         )
@@ -532,6 +685,37 @@ class Stock:
     def kline(self, period: str = "daily", days: int = 100, use_cache: bool = True) -> 'pd.DataFrame':
         """获取 K 线数据"""
         return self.market_data.get_kline(self.code, period, days, use_cache=use_cache)
+    
+    def kline_by_date(
+        self, 
+        period: str = "daily", 
+        start_date: str = None, 
+        end_date: str = None,
+        use_cache: bool = True
+    ) -> 'pd.DataFrame':
+        """
+        按日期范围获取 K 线数据
+        
+        Args:
+            period: K 线周期（daily/weekly/monthly）
+            start_date: 开始日期（格式：YYYY-MM-DD 或 YYYYMMDD）
+            end_date: 结束日期（格式：YYYY-MM-DD 或 YYYYMMDD）
+            use_cache: 是否使用缓存
+        
+        Returns:
+            DataFrame，包含指定日期范围内的 K 线数据
+        
+        Examples:
+            >>> stock = Stock('600519')
+            >>> df = stock.kline_by_date('daily', '2026-04-01', '2026-04-30')
+        """
+        return self.market_data.get_kline_by_date(
+            self.code, 
+            period, 
+            start_date, 
+            end_date, 
+            use_cache
+        )
     
     def info(self, use_cache: bool = True) -> StockInfo:
         """获取基本信息"""

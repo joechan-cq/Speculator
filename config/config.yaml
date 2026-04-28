@@ -71,3 +71,4 @@ agent_llm:
   model: qwen3.6-plus
   max_tokens: 2000
   temperature: 0.4
+  timeout: 300  # LLM 请求超时时间（秒），默认 300 秒（5 分钟）

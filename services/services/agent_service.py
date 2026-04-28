@@ -55,7 +55,8 @@ class AgentService:
             base_url=self.llm_config.get("base_url", "https://api.openai.com/v1"),
             model=self.llm_config.get("model", "gpt-3.5-turbo"),
             max_tokens=self.llm_config.get("max_tokens", 2000),
-            temperature=self.llm_config.get("temperature", 0.7)
+            temperature=self.llm_config.get("temperature", 0.7),
+            timeout=self.llm_config.get("timeout", 300)  # 从配置读取，默认 300 秒
         )
     
     def _get_agent(self) -> AIStockAnalystAgent:
