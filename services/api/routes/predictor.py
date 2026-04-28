@@ -22,6 +22,7 @@ class PredictionRequest(BaseModel):
     temperature: float = Field(1.0, description="采样温度", ge=0.1, le=2.0)
     top_p: float = Field(0.9, description="Nucleus sampling 概率", ge=0.1, le=1.0)
     period: str = Field("daily", description="K 线周期：daily=日线，weekly=周线，monthly=月线", pattern="^(daily|weekly|monthly)$")
+    sort_order: str = Field("desc", description="数据排序：desc=倒序（最新在前），asc=正序（最旧在前）", pattern="^(asc|desc)$")
 
 
 class PredictionResponse(BaseModel):
@@ -58,7 +59,8 @@ async def predict_stock(request: PredictionRequest):
             lookback_days=request.lookback_days,
             temperature=request.temperature,
             top_p=request.top_p,
-            period=request.period
+            period=request.period,
+            sort_order=request.sort_order
         )
         
         return PredictionResponse(
