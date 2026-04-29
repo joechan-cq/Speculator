@@ -53,7 +53,45 @@
                 <el-tag :type="tr.success ? 'success' : 'danger'" size="small">
                   {{ tr.tool }}
                 </el-tag>
-                <pre class="result-content">{{ tr.result }}</pre>
+                <!-- K 线预测结果特殊展示 -->
+                <div v-if="isKlinePrediction(tr)" class="kline-prediction-card">
+                  <div class="prediction-header">
+                    <span class="stock-symbol">{{ tr.result.symbol }}</span>
+                    <span class="prediction-period">{{ tr.result.period }} | 预测 {{ tr.result.pred_len }} 根 K 线</span>
+                  </div>
+                  <div class="prediction-metrics">
+                    <div class="metric-item">
+                      <span class="metric-label">最新预测价</span>
+                      <span class="metric-value">{{ tr.result.latest_price }}</span>
+                    </div>
+                    <div class="metric-item">
+                      <span class="metric-label">预测涨跌幅</span>
+                      <span :class="['metric-value', tr.result.total_change >= 0 ? 'positive' : 'negative']">
+                        {{ tr.result.total_change >= 0 ? '+' : '' }}{{ tr.result.total_change }}%
+                      </span>
+                    </div>
+                    <div class="metric-item">
+                      <span class="metric-label">趋势判断</span>
+                      <el-tag :type="getTrendTagType(tr.result.trend)" size="small">
+                        {{ tr.result.trend_desc }}
+                      </el-tag>
+                    </div>
+                  </div>
+                  <el-collapse class="prediction-details">
+                    <el-collapse-item title="查看详细预测数据">
+                      <el-table :data="tr.result.predictions" size="small" stripe max-height="300">
+                        <el-table-column prop="date" label="日期" width="120" />
+                        <el-table-column prop="open" label="开盘" width="80" />
+                        <el-table-column prop="high" label="最高" width="80" />
+                        <el-table-column prop="low" label="最低" width="80" />
+                        <el-table-column prop="close" label="收盘" width="80" />
+                        <el-table-column prop="volume" label="成交量" width="100" />
+                      </el-table>
+                    </el-collapse-item>
+                  </el-collapse>
+                </div>
+                <!-- 其他工具结果原始展示 -->
+                <pre v-else class="result-content">{{ tr.result }}</pre>
               </div>
             </div>
           </div>
@@ -553,14 +591,40 @@ const handleStreamEvent = (event, assistantMsg) => {
       args: JSON.stringify(event.arguments)
     })
   } else if (event.type === 'tool_result') {
+    let resultData = event.success ? JSON.stringify(event.result, null, 2) : event.error
+    // 如果是 K 线预测结果，解析为对象方便前端展示
+    if (event.success && event.tool === 'kline_predictor') {
+      try {
+        resultData = typeof event.result === 'string' ? JSON.parse(event.result) : event.result
+      } catch (e) {
+        console.error('解析 K 线预测结果失败:', e)
+      }
+    }
     lastMsg.tool_results.push({
       tool: event.tool,
       success: event.success,
-      result: event.success ? JSON.stringify(event.result, null, 2) : event.error
+      result: resultData
     })
   } else if (event.type === 'error') {
     lastMsg.content += `\n\n[错误] ${event.message}`
   }
+}
+
+// 判断是否为 K 线预测结果
+const isKlinePrediction = (tr) => {
+  return tr.tool === 'kline_predictor' && tr.result && typeof tr.result === 'object' && tr.result.predictions
+}
+
+// 获取趋势标签类型
+const getTrendTagType = (trend) => {
+  const typeMap = {
+    'strong_bullish': 'success',
+    'bullish': 'success',
+    'neutral': 'info',
+    'bearish': 'danger',
+    'strong_bearish': 'danger'
+  }
+  return typeMap[trend] || 'info'
 }
 </script>
 
@@ -715,6 +779,76 @@ const handleStreamEvent = (event, assistantMsg) => {
             overflow: auto;
             white-space: pre-wrap;
             word-break: break-all;
+          }
+
+          .kline-prediction-card {
+            margin-top: 8px;
+            padding: 12px;
+            background: linear-gradient(135deg, #f5f7fa 0%, #e8ecf1 100%);
+            border-radius: 8px;
+            border: 1px solid #dcdfe6;
+
+            .prediction-header {
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              margin-bottom: 12px;
+              padding-bottom: 8px;
+              border-bottom: 1px solid #e4e7ed;
+
+              .stock-symbol {
+                font-size: 16px;
+                font-weight: bold;
+                color: #303133;
+              }
+
+              .prediction-period {
+                font-size: 12px;
+                color: #909399;
+              }
+            }
+
+            .prediction-metrics {
+              display: flex;
+              gap: 20px;
+              margin-bottom: 12px;
+
+              .metric-item {
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+
+                .metric-label {
+                  font-size: 12px;
+                  color: #909399;
+                  margin-bottom: 4px;
+                }
+
+                .metric-value {
+                  font-size: 16px;
+                  font-weight: bold;
+
+                  &.positive {
+                    color: #67c23a;
+                  }
+
+                  &.negative {
+                    color: #f56c6c;
+                  }
+                }
+              }
+            }
+
+            .prediction-details {
+              :deep(.el-collapse-item__header) {
+                font-size: 13px;
+                color: #409EFF;
+              }
+
+              :deep(.el-table) {
+                font-size: 12px;
+              }
+            }
           }
         }
       }

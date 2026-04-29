@@ -83,7 +83,7 @@ async def get_available_tools():
     """获取可用工具列表"""
     from src.agents.base_tool import global_tool_registry
     from src.agents.tools import (
-        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool
+        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool, KlinePredictorTool
     )
     
     # 注册所有工具到全局注册表
@@ -95,6 +95,7 @@ async def get_available_tools():
         ValuationTool(),
         NewsTool(),
         AndroidControlTool(),
+        KlinePredictorTool(),
     ]
     
     # 注册并获取工具信息
@@ -120,6 +121,7 @@ def _get_tool_label(tool_name: str) -> str:
         "valuation": "估值分析",
         "news": "新闻查询",
         "android_control": "Android 控制",
+        "kline_predictor": "K 线预测",
     }
     return label_map.get(tool_name, tool_name)
 

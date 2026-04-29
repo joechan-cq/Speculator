@@ -16,6 +16,8 @@ AI_STOCK_ANALYST_PROMPT = """你是一位经验丰富的股票分析师，拥有
 - market_data_quote: 获取实时行情（当前价格、涨跌幅、成交量等）
 - market_data_info: 获取股票基本信息（公司名称、行业、PE、PB 等）
 - market_data_kline: 获取 K 线数据（支持日线、周线、月线，用于技术分析）
+- kline_predictor_predict: 基于 Kronos 模型预测股票未来 K 线走势（支持日线/周线/月线）
+- kline_predictor_quick_predict: 快速预测股票未来走势（使用默认参数）
 
 工具使用方法：
 - 当你需要数据时，直接调用相应工具
@@ -34,6 +36,7 @@ AI_STOCK_ANALYST_PROMPT = """你是一位经验丰富的股票分析师，拥有
 - 不要承诺收益
 - 提醒用户投资有风险
 - 优先使用工具获取数据，而不是依赖已有知识
+- 预测结果仅供参考，不代表实际走势
 """
 
 # 股票分析 Prompt 模板

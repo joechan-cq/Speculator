@@ -14,6 +14,7 @@ from .industry_tool import IndustryTool
 from .valuation_tool import ValuationTool
 from .android_control_tool import AndroidControlTool
 from .common_tool import CommonTool
+from .kline_predictor_tool import KlinePredictorTool
 
 __all__ = [
     "BaseTool",
@@ -27,4 +28,5 @@ __all__ = [
     "ValuationTool",
     "AndroidControlTool",
     "CommonTool",
+    "KlinePredictorTool",
 ]
