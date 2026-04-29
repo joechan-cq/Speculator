@@ -13,7 +13,8 @@ from ..tools import (
     FinancialDataTool,
     IndustryTool,
     ValuationTool,
-    NewsTool
+    NewsTool,
+    KlinePredictorTool
 )
 from ..mcp import MCPToolConfig, global_mcp_registry
 from ..llm_client import LLMClient, get_llm_client
@@ -89,6 +90,10 @@ class AIStockAnalystAgent(ReActAgent):
         # 注册 NewsTool
         news_tool = NewsTool()
         self.register_tool_from_base_tool(news_tool)
+        
+        # 注册 KlinePredictorTool
+        kline_predictor_tool = KlinePredictorTool()
+        self.register_tool_from_base_tool(kline_predictor_tool)
         
         logger.info("✅ 已注册传统 Tools")
     

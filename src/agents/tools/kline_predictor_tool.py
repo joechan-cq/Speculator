@@ -1,0 +1,239 @@
+"""
+Kline Predictor Tool
+K 线预测工具 - 基于 Kronos 模型预测股票未来走势
+
+基于 src.predictor 模块封装
+"""
+
+from typing import Any, Dict, Optional, Callable
+import logging
+
+from ..base_tool import BaseTool
+from ...predictor import KlinePredictor
+from ...market_data import MarketData
+
+logger = logging.getLogger(__name__)
+
+
+class KlinePredictorTool(BaseTool):
+    """
+    K 线预测工具
+    
+    提供以下功能：
+    - 预测股票未来 K 线走势
+    - 支持多周期预测（日线/周线/月线）
+    - 支持自定义预测参数（温度、top_p）
+    - 返回预测数据和关键指标
+    """
+    
+    name = "kline_predictor"
+    description = "基于 Kronos 模型预测股票未来 K 线走势，支持日线、周线、月线等多周期预测"
+    
+    # 工具方法列表：(工具名, 功能描述, 实现方法名, 参数说明, 返回说明)
+    tools = [
+        (
+            "predict",
+            "预测股票未来 K 线",
+            "predict",
+            {
+                "symbol": "股票代码（如 '600519'）",
+                "pred_len": "预测长度（K 线数量，默认 7）",
+                "period": "K 线周期（daily/weekly/monthly，默认 daily）",
+                "temperature": "采样温度（0.1-2.0，越高越随机，默认 1.0）",
+                "top_p": "Top P 参数（0.1-1.0，默认 0.9）"
+            },
+            {
+                "symbol": "股票代码",
+                "period": "周期",
+                "pred_len": "预测长度",
+                "predictions": "预测数据列表",
+                "latest_price": "最新预测价格",
+                "price_change": "预测涨跌幅",
+                "trend": "趋势判断"
+            }
+        ),
+        (
+            "quick_predict",
+            "快速预测（使用默认参数）",
+            "quick_predict",
+            {"symbol": "股票代码", "pred_len": "预测长度（默认 7）"},
+            {"symbol": "股票代码", "predictions": "预测数据", "trend": "趋势"}
+        ),
+    ]
+    
+    def __init__(self, model_name: str = "NeoQuasar/Kronos-mini"):
+        """
+        初始化 K 线预测工具
+        
+        Args:
+            model_name: Kronos 模型名称
+        """
+        self.model_name = model_name
+        self.market_data = MarketData(enable_cache=True)
+        self._predictor = None
+        super().__init__()
+    
+    def _initialize(self):
+        """初始化工具"""
+        try:
+            self._predictor = KlinePredictor(model_name=self.model_name)
+            logger.info(f"KlinePredictorTool 初始化完成，模型：{self.model_name}")
+        except ImportError as e:
+            logger.warning(f"Kronos 模型未安装，预测功能将不可用：{e}")
+            self._predictor = None
+        except Exception as e:
+            logger.error(f"KlinePredictorTool 初始化失败：{e}")
+            self._predictor = None
+    
+    def get_tool_methods(self) -> Dict[str, Callable]:
+        """获取工具方法字典"""
+        return {
+            "predict": self.predict,
+            "quick_predict": self.quick_predict,
+        }
+    
+    def predict(
+        self,
+        symbol: str,
+        pred_len: int = 7,
+        period: str = "daily",
+        temperature: float = 1.0,
+        top_p: float = 0.9
+    ) -> Dict[str, Any]:
+        """
+        预测股票未来 K 线
+        
+        Args:
+            symbol: 股票代码
+            pred_len: 预测长度（K 线数量）
+            period: K 线周期（daily/weekly/monthly）
+            temperature: 采样温度
+            top_p: Top P 参数
+            
+        Returns:
+            预测结果字典
+        """
+        try:
+            if self._predictor is None:
+                return {
+                    "error": "Kronos 模型未安装，无法进行预测",
+                    "symbol": symbol,
+                    "suggestion": "请安装依赖：pip install torch transformers huggingface_hub"
+                }
+            
+            # 根据周期自动设置历史数据天数
+            lookback_map = {
+                "daily": 90,
+                "weekly": 180,
+                "monthly": 365
+            }
+            lookback_days = lookback_map.get(period, 90)
+            
+            logger.info(f"开始预测股票 {symbol}，周期：{period}，预测长度：{pred_len}，历史天数：{lookback_days}")
+            
+            # 1. 获取历史 K 线数据
+            df = self.market_data.get_kline(
+                code=symbol,
+                period=period,
+                days=lookback_days
+            )
+            
+            if df is None or df.empty:
+                return {
+                    "error": f"无法获取股票 {symbol} 的 K 线数据",
+                    "symbol": symbol,
+                    "period": period
+                }
+            
+            # 2. 执行预测
+            result = self._predictor.predict(
+                df=df,
+                pred_len=pred_len,
+                temperature=temperature,
+                top_p=top_p
+            )
+            
+            # 3. 构建返回数据
+            predictions = []
+            for idx, row in result.df.iterrows():
+                predictions.append({
+                    "date": idx.strftime("%Y-%m-%d"),
+                    "open": round(float(row.get("open", 0)), 2),
+                    "high": round(float(row.get("high", 0)), 2),
+                    "low": round(float(row.get("low", 0)), 2),
+                    "close": round(float(row.get("close", 0)), 2),
+                    "volume": int(row.get("volume", 0))
+                })
+            
+            # 4. 计算关键指标
+            latest_price = predictions[-1]["close"] if predictions else 0
+            first_price = predictions[0]["close"] if predictions else 0
+            price_change = ((latest_price - first_price) / first_price * 100) if first_price > 0 else 0
+            
+            # 获取历史最新价格用于对比
+            historical_latest = df.iloc[-1]["close"] if not df.empty else 0
+            total_change = ((latest_price - historical_latest) / historical_latest * 100) if historical_latest > 0 else 0
+            
+            # 趋势判断
+            if total_change > 5:
+                trend = "strong_bullish"
+                trend_desc = "强烈看涨"
+            elif total_change > 2:
+                trend = "bullish"
+                trend_desc = "看涨"
+            elif total_change > -2:
+                trend = "neutral"
+                trend_desc = "震荡"
+            elif total_change > -5:
+                trend = "bearish"
+                trend_desc = "看跌"
+            else:
+                trend = "strong_bearish"
+                trend_desc = "强烈看跌"
+            
+            return {
+                "symbol": symbol,
+                "period": period,
+                "pred_len": pred_len,
+                "lookback_days": lookback_days,
+                "predictions": predictions,
+                "latest_price": latest_price,
+                "first_price": first_price,
+                "historical_latest": round(float(historical_latest), 2),
+                "price_change": round(price_change, 2),
+                "total_change": round(total_change, 2),
+                "trend": trend,
+                "trend_desc": trend_desc,
+                "model_name": result.model_name
+            }
+            
+        except Exception as e:
+            logger.error(f"预测股票 {symbol} 失败：{e}")
+            return {
+                "error": str(e),
+                "symbol": symbol,
+                "period": period
+            }
+    
+    def quick_predict(
+        self,
+        symbol: str,
+        pred_len: int = 7
+    ) -> Dict[str, Any]:
+        """
+        快速预测（使用默认参数）
+        
+        Args:
+            symbol: 股票代码
+            pred_len: 预测长度
+            
+        Returns:
+            预测结果字典
+        """
+        return self.predict(
+            symbol=symbol,
+            pred_len=pred_len,
+            period="daily",
+            temperature=1.0,
+            top_p=0.9
+        )
