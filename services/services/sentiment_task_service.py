@@ -41,7 +41,7 @@ class SentimentTaskService:
         # 构建查询
         query = """
             SELECT id, name, description, task_type,
-                   time_range_hours, batch_size, schedule_interval,
+                   time_range_hours, batch_size, cron_expression,
                    enabled, total_runs, success_runs, failed_runs,
                    last_run, next_run, total_analyzed,
                    created_at, updated_at, created_by, is_deleted
@@ -95,7 +95,7 @@ class SentimentTaskService:
         
         query = """
             SELECT id, name, description, task_type,
-                   time_range_hours, batch_size, schedule_interval,
+                   time_range_hours, batch_size, cron_expression,
                    enabled, total_runs, success_runs, failed_runs,
                    last_run, next_run, total_analyzed,
                    created_at, updated_at, created_by, is_deleted
@@ -128,11 +128,11 @@ class SentimentTaskService:
         insert_sql = """
             INSERT INTO sentiment_task_config (
                 name, description, task_type,
-                time_range_hours, batch_size, schedule_interval,
+                time_range_hours, batch_size, cron_expression,
                 enabled, created_by
             ) VALUES (
                 :name, :description, :task_type,
-                :time_range_hours, :batch_size, :schedule_interval,
+                :time_range_hours, :batch_size, :cron_expression,
                 :enabled, :created_by
             )
         """
@@ -143,7 +143,7 @@ class SentimentTaskService:
             'task_type': config_data.get('task_type', 'manual'),
             'time_range_hours': config_data.get('time_range_hours', 24),
             'batch_size': config_data.get('batch_size', 20),
-            'schedule_interval': config_data.get('schedule_interval', 0),
+            'cron_expression': config_data.get('cron_expression'),
             'enabled': config_data.get('enabled', True),
             'created_by': config_data.get('created_by', 'system')
         })
@@ -172,7 +172,7 @@ class SentimentTaskService:
                 task_type = :task_type,
                 time_range_hours = :time_range_hours,
                 batch_size = :batch_size,
-                schedule_interval = :schedule_interval,
+                cron_expression = :cron_expression,
                 enabled = :enabled,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = :id
@@ -185,7 +185,7 @@ class SentimentTaskService:
             'task_type': config_data.get('task_type', existing['task_type']),
             'time_range_hours': config_data.get('time_range_hours', existing['time_range_hours']),
             'batch_size': config_data.get('batch_size', existing['batch_size']),
-            'schedule_interval': config_data.get('schedule_interval', existing.get('schedule_interval', 0)),
+            'cron_expression': config_data.get('cron_expression', existing.get('cron_expression')),
             'enabled': config_data.get('enabled', existing['enabled'])
         })
         
@@ -247,7 +247,7 @@ class SentimentTaskService:
                     task_config['name'],
                     task_config.get('time_range_hours', 24),
                     task_config.get('batch_size', 20),
-                    task_config.get('schedule_interval', 0)
+                    task_config.get('cron_expression')
                 ],
                 queue='sentiment'
             )
@@ -334,53 +334,26 @@ class SentimentTaskService:
     
     def _row_to_dict(self, row) -> Dict[str, Any]:
         """将行转换为字典"""
-        # 检查是否包含 schedule_interval 字段（新 schema）
-        has_schedule_interval = len(row) > 17
-        
-        if has_schedule_interval:
-            # 新 schema（包含 schedule_interval）
-            return {
-                'id': row[0],
-                'name': row[1],
-                'description': row[2],
-                'task_type': row[3],
-                'time_range_hours': row[4],
-                'batch_size': row[5],
-                'schedule_interval': row[6],
-                'enabled': bool(row[7]),
-                'total_runs': row[8],
-                'success_runs': row[9],
-                'failed_runs': row[10],
-                'last_run': row[11],
-                'next_run': row[12],
-                'total_analyzed': row[13],
-                'created_at': row[14],
-                'updated_at': row[15],
-                'created_by': row[16],
-                'is_deleted': bool(row[17])
-            }
-        else:
-            # 旧 schema（不包含 schedule_interval）
-            return {
-                'id': row[0],
-                'name': row[1],
-                'description': row[2],
-                'task_type': row[3],
-                'time_range_hours': row[4],
-                'batch_size': row[5],
-                'schedule_interval': 0,  # 默认值
-                'enabled': bool(row[6]),
-                'total_runs': row[7],
-                'success_runs': row[8],
-                'failed_runs': row[9],
-                'last_run': row[10],
-                'next_run': row[11],
-                'total_analyzed': row[12],
-                'created_at': row[13],
-                'updated_at': row[14],
-                'created_by': row[15],
-                'is_deleted': bool(row[16])
-            }
+        return {
+            'id': row[0],
+            'name': row[1],
+            'description': row[2],
+            'task_type': row[3],
+            'time_range_hours': row[4],
+            'batch_size': row[5],
+            'cron_expression': row[6],
+            'enabled': bool(row[7]),
+            'total_runs': row[8],
+            'success_runs': row[9],
+            'failed_runs': row[10],
+            'last_run': row[11],
+            'next_run': row[12],
+            'total_analyzed': row[13],
+            'created_at': row[14],
+            'updated_at': row[15],
+            'created_by': row[16],
+            'is_deleted': bool(row[17])
+        }
     
     def _log_row_to_dict(self, row) -> Dict[str, Any]:
         """将日志行转换为字典"""

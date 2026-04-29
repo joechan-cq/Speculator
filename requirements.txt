@@ -39,6 +39,7 @@ redis>=5.0.0
 websockets>=12.0
 nest_asyncio>=1.6.0
 psutil>=5.9.0  # 系统监控
+croniter>=1.3.0  # Cron 表达式解析
 
 # HTTP 请求和 HTML 解析（免费搜索工具）
 requests>=2.31.0

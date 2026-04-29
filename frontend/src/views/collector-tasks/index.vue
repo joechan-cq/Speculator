@@ -260,8 +260,15 @@
           <el-input v-model="form.target_name" placeholder="如：半导体" />
         </el-form-item>
 
-        <el-form-item label="采集间隔（秒）" prop="collection_interval">
-          <el-input-number v-model="form.collection_interval" :min="60" :step="60" style="width: 100%" />
+        <el-form-item label="Cron 表达式" prop="cron_expression">
+          <el-input v-model="form.cron_expression" placeholder="如：0 */2 * * *（每 2 小时）">
+            <template #append>
+              <a href="https://crontab.guru/" target="_blank" class="cron-help-link">
+                <el-icon><QuestionFilled /></el-icon>
+              </a>
+            </template>
+          </el-input>
+          <div class="form-tip">定时执行表达式，留空表示手动执行 | <a href="https://crontab.guru/" target="_blank" class="form-tip-link">Cron 表达式生成器</a></div>
         </el-form-item>
 
         <el-form-item label="重试次数" prop="retry_times">
@@ -335,9 +342,9 @@
           <div class="form-tip">每批处理的新闻数量</div>
         </el-form-item>
 
-        <el-form-item label="调度间隔（秒）" prop="schedule_interval">
-          <el-input-number v-model="sentimentForm.schedule_interval" :min="0" :step="60" style="width: 100%" />
-          <div class="form-tip">自动执行间隔（秒），0 表示手动执行</div>
+        <el-form-item label="Cron 表达式" prop="cron_expression">
+          <el-input v-model="sentimentForm.cron_expression" placeholder="如：0 */2 * * *（每 2 小时）" />
+          <div class="form-tip">定时执行表达式，留空表示手动执行</div>
         </el-form-item>
       </el-form>
 
@@ -354,7 +361,7 @@
 <script setup>
 import { ref, reactive, onMounted, onUnmounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus, Edit, Delete, VideoPlay, VideoPause, Timer, Document, DataLine, Warning } from '@element-plus/icons-vue'
+import { Plus, Edit, Delete, VideoPlay, VideoPause, Timer, Document, DataLine, Warning, QuestionFilled } from '@element-plus/icons-vue'
 import axios from 'axios'
 import wsService from '@/services/websocket'
 
@@ -397,7 +404,7 @@ const sentimentForm = reactive({
   description: '',
   time_range_hours: 24,
   batch_size: 20,
-  schedule_interval: 0
+  cron_expression: ''
 })
 
 // 情绪分析任务表单验证规则
@@ -415,6 +422,7 @@ const form = reactive({
   target_code: '',
   target_name: '',
   collection_interval: 3600,
+  cron_expression: '',
   retry_times: 3,
   retry_interval: 60,
   data_sources: ['eastmoney']
@@ -517,6 +525,7 @@ const editTask = (row) => {
   form.target_code = row.target_code || ''
   form.target_name = row.target_name || ''
   form.collection_interval = row.collection_interval
+  form.cron_expression = row.cron_expression || ''
   form.retry_times = row.retry_times
   form.retry_interval = row.retry_interval
   
@@ -566,7 +575,7 @@ const editSentimentTask = (row) => {
   sentimentForm.description = row.description || ''
   sentimentForm.time_range_hours = row.time_range_hours || 24
   sentimentForm.batch_size = row.batch_size || 20
-  sentimentForm.schedule_interval = row.schedule_interval || 0
+  sentimentForm.cron_expression = row.cron_expression || ''
   sentimentDialogVisible.value = true
 }
 
@@ -648,7 +657,7 @@ const resetSentimentForm = () => {
     description: '',
     time_range_hours: 24,
     batch_size: 20,
-    schedule_interval: 0
+    cron_expression: ''
   })
   if (sentimentFormRef.value) {
     sentimentFormRef.value.clearValidate()
@@ -670,7 +679,7 @@ const submitSentimentForm = async () => {
         description: sentimentForm.description,
         time_range_hours: sentimentForm.time_range_hours,
         batch_size: sentimentForm.batch_size,
-        schedule_interval: sentimentForm.schedule_interval,
+        cron_expression: sentimentForm.cron_expression || null,
         task_type: 'manual',
         enabled: true
       }
@@ -710,6 +719,7 @@ const submitForm = async () => {
         target_code: form.target_code,
         target_name: form.target_name,
         collection_interval: form.collection_interval,
+        cron_expression: form.cron_expression || null,
         retry_times: form.retry_times,
         retry_interval: form.retry_interval,
         data_sources: form.data_sources
@@ -1103,5 +1113,27 @@ const handleTaskEvent = (event) => {
   font-size: 12px;
   color: #909399;
   margin-top: 4px;
+}
+
+.form-tip-link {
+  color: #409eff;
+  text-decoration: none;
+  
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+.cron-help-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #409eff;
+  text-decoration: none;
+  cursor: pointer;
+  
+  &:hover {
+    color: #66b1ff;
+  }
 }
 </style>

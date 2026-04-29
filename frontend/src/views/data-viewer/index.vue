@@ -258,6 +258,12 @@
               {{ formatInterval(scope.row.collection_interval) }}
             </template>
           </el-table-column>
+          <el-table-column prop="cron_expression" label="Cron 表达式" width="150">
+            <template #default="scope">
+              <span v-if="scope.row.cron_expression">{{ scope.row.cron_expression }}</span>
+              <span v-else>手动执行</span>
+            </template>
+          </el-table-column>
           <el-table-column prop="enabled" label="状态" width="70">
             <template #default="scope">
               <el-tag size="small" :type="scope.row.enabled ? 'success' : 'info'">

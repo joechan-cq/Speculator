@@ -159,6 +159,7 @@ class CollectorTaskConfig(Base):
     is_running = Column(Boolean, default=False, comment='是否正在运行')
     
     # 调度信息
+    cron_expression = Column(String(50), comment='Cron 表达式（如：0 */2 * * * 表示每 2 小时）')
     last_run = Column(DateTime, comment='最后运行时间')
     next_run = Column(DateTime, comment='下次运行时间')
     schedule_id = Column(String(100), comment='定时任务 ID')
@@ -192,6 +193,7 @@ class CollectorTaskConfig(Base):
             'collection_interval': self.collection_interval,
             'retry_times': self.retry_times,
             'retry_interval': self.retry_interval,
+            'cron_expression': self.cron_expression,
             'enabled': self.enabled,
             'is_running': self.is_running,
             'last_run': self.last_run.isoformat() if self.last_run else None,

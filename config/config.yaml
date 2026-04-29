@@ -51,7 +51,7 @@ ports:
   flower: 5556
   redis: 6379
 llm:
-  model: qwen3.6-plus
+  model: qwen3.6-flash
   base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
   temperature: 0.1
   max_tokens: 500
@@ -68,15 +68,17 @@ llm:
 agent_llm:
   api_key: sk-dffca3ec0476461d8fdb8d5c0b48dee2
   base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  model: qwen3.6-plus
+  model: qwen3.6-flash
   max_tokens: 2000
   temperature: 0.4
-  timeout: 300  # LLM 请求超时时间（秒），默认 300 秒（5 分钟）
+  timeout: 300
 mcp:
-  enabled: true  # 是否启用 MCP Server
+  enabled: true
   servers:
     duckduckgo:
       enabled: true
       command: duckduckgo-mcp-server
-      args: ["--transport", "sse"]
-      port: 8555  # 从配置中读取端口
+      args:
+      - --transport
+      - sse
+      port: 8555

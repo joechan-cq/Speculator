@@ -8,6 +8,7 @@ from enum import Enum
 from typing import Dict, Any, Optional
 import json
 import redis
+from croniter import croniter
 from src.monitor.logger import services_logger
 
 
@@ -49,7 +50,7 @@ class BaseTask(ABC):
         self.total_runs = 0
         self.success_runs = 0
         self.failed_runs = 0
-        self.schedule_interval: Optional[float] = None  # 调度间隔（秒），用于定时任务
+        self.cron_expression: Optional[str] = None  # Cron 表达式，用于定时任务
         self._cancel_flag = False  # 取消标志
         self._asyncio_task = None  # asyncio.Task 引用
     
@@ -126,6 +127,30 @@ class BaseTask(ABC):
         """重置取消标志（在任务开始前调用）"""
         self._cancel_flag = False
     
+    def calculate_next_run_time(self, base_time: datetime = None) -> Optional[datetime]:
+        """
+        根据 Cron 表达式计算下次执行时间
+        
+        Args:
+            base_time: 基准时间，默认为当前时间
+        
+        Returns:
+            下次执行时间，如果没有设置 cron_expression 则返回 None
+        """
+        if not self.cron_expression:
+            return None
+        
+        try:
+            if base_time is None:
+                base_time = datetime.now()
+            
+            cron = croniter(self.cron_expression, base_time)
+            next_time = cron.get_next(datetime)
+            return next_time
+        except Exception as e:
+            services_logger.error(f"计算下次执行时间失败（{self.name}）：{e}")
+            return None
+    
     def to_dict(self) -> Dict[str, Any]:
         """将任务转换为字典"""
         return {
@@ -134,7 +159,7 @@ class BaseTask(ABC):
             'task_type': self.task_type.value,
             'status': self.status.value,
             'enabled': self.enabled,
-            'interval': self.schedule_interval,  # 调度间隔（秒）
+            'cron_expression': self.cron_expression,  # Cron 表达式
             'next_run_time': self.next_run_time.isoformat() if self.next_run_time else None,
             'last_run_time': self.last_run_time.isoformat() if self.last_run_time else None,
             'total_runs': self.total_runs,

@@ -27,25 +27,24 @@ class SentimentAnalysisTask(BaseTask):
         # 任务特定配置
         self.time_range_hours = config_data.get('time_range_hours', 24)
         self.batch_size = config_data.get('batch_size', 20)
-        self.schedule_interval = config_data.get('schedule_interval', 0)  # 调度间隔（秒），0 表示手动执行
+        self.cron_expression = config_data.get('cron_expression')  # Cron 表达式
         
         # 设置下次执行时间
-        if self.schedule_interval and self.schedule_interval > 0:
-            # 如果数据库中有 next_run_time，则使用它；否则设置为当前时间 + 间隔
+        if self.cron_expression:
+            # 如果数据库中有 next_run_time，则使用它；否则根据 cron 计算
             next_run = config_data.get('next_run')
             if next_run:
                 try:
                     next_run_time = datetime.fromisoformat(next_run)
-                    # 如果 next_run_time 是过去的时间，说明是系统重启，设置为当前时间 + 间隔
-                    # 避免系统启动时立即触发任务
+                    # 如果 next_run_time 是过去的时间，说明是系统重启，重新计算
                     if next_run_time <= datetime.now():
-                        self.next_run_time = datetime.now() + timedelta(seconds=self.schedule_interval)
+                        self.next_run_time = self.calculate_next_run_time()
                     else:
                         self.next_run_time = next_run_time
                 except:
-                    self.next_run_time = datetime.now() + timedelta(seconds=self.schedule_interval)
+                    self.next_run_time = self.calculate_next_run_time()
             else:
-                self.next_run_time = datetime.now() + timedelta(seconds=self.schedule_interval)
+                self.next_run_time = self.calculate_next_run_time()
     
     async def execute(self) -> Dict[str, Any]:
         """
@@ -349,8 +348,8 @@ class SentimentAnalysisTask(BaseTask):
     
     def _update_next_run_time(self):
         """更新下次执行时间并持久化到数据库"""
-        if self.schedule_interval and self.schedule_interval > 0:
-            self.next_run_time = datetime.now() + timedelta(seconds=self.schedule_interval)
+        if self.cron_expression:
+            self.next_run_time = self.calculate_next_run_time()
             
             # 持久化到数据库
             try:
@@ -365,7 +364,7 @@ class SentimentAnalysisTask(BaseTask):
                     WHERE id = :id
                 """
                 db.execute(update_sql, {
-                    'next_run': self.next_run_time.isoformat(),
+                    'next_run': self.next_run_time.isoformat() if self.next_run_time else None,
                     'last_run': self.last_run_time.isoformat() if self.last_run_time else None,
                     'total_runs': self.total_runs,
                     'success_runs': self.success_runs,

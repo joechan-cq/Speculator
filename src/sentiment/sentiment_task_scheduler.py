@@ -257,18 +257,24 @@ def _save_result_to_db(db, news_id: int, result):
         sentiment_logger.info(f"保存分析结果成功：新闻 ID={news_id}")
 
 
-def update_task_next_run_time(task_id: int, schedule_interval: int):
+def update_task_next_run_time(task_id: int, cron_expression: str):
     """
     更新任务下次执行时间
     
     Args:
         task_id: 任务 ID
-        schedule_interval: 调度间隔（秒）
+        cron_expression: Cron 表达式
     """
-    if not schedule_interval or schedule_interval <= 0:
+    if not cron_expression:
         return
     
-    next_run_time = datetime.now() + timedelta(seconds=schedule_interval)
+    try:
+        from croniter import croniter
+        cron = croniter(cron_expression, datetime.now())
+        next_run_time = cron.get_next(datetime)
+    except Exception as e:
+        sentiment_logger.error(f"计算下次执行时间失败：{e}")
+        return
     
     try:
         db = Database(config.database.path)
@@ -295,7 +301,7 @@ def execute_sentiment_task(
     task_name: str,
     time_range_hours: int = 24,
     batch_size: int = 20,
-    schedule_interval: int = 0
+    cron_expression: str = None
 ):
     """
     执行情绪分析任务（Celery 任务）
@@ -305,7 +311,7 @@ def execute_sentiment_task(
         task_name: 任务名称
         time_range_hours: 时间范围（小时）
         batch_size: 批次大小
-        schedule_interval: 调度间隔（秒），0 表示手动执行
+        cron_expression: Cron 表达式
     """
     try:
         sentiment_logger.info(f"开始执行情绪分析任务：{task_id} - {task_name}")

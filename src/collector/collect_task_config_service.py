@@ -152,7 +152,7 @@ class TaskConfigService:
     
     def disable_task(self, task_id: int) -> Optional[CollectorTaskConfig]:
         """禁用任务"""
-        return self.update_task(task_id, {'enabled': False})
+        return self.update_task(task_id, {'enabled': False, 'is_running': False})
     
     def start_task(self, task_id: int) -> Optional[CollectorTaskConfig]:
         """标记任务为运行中"""

@@ -227,9 +227,10 @@
                     <div v-else>-</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="执行间隔" width="100">
+                <el-table-column label="Cron 表达式" width="150">
                   <template #default="scope">
-                    {{ formatInterval(scope.row.interval) }}
+                    <span v-if="scope.row.cron_expression" class="cron-text">{{ scope.row.cron_expression }}</span>
+                    <span v-else class="cron-text">手动执行</span>
                   </template>
                 </el-table-column>
                 <el-table-column label="统计" width="150">
