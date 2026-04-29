@@ -28,18 +28,21 @@ router = APIRouter(prefix="/debug", tags=["debug"])
 # 全局调试配置
 _debug_config = {
     "llm_config": None,
-    "enabled_tools": []
+    "enabled_tools": [],
+    "enabled_mcp_servers": []
 }
 
 
 class DebugConfigRequest(BaseModel):
     llm_config: Dict[str, Any]
     enabled_tools: List[str]
+    enabled_mcp_servers: Optional[List[Dict[str, Any]]] = []
 
 
 class DebugChatRequest(BaseModel):
     messages: List[Dict[str, Any]]
     enabled_tools: Optional[List[str]] = []
+    enabled_mcp_servers: Optional[List[Dict[str, Any]]] = []
 
 
 @router.post("/config")
@@ -47,6 +50,25 @@ async def update_debug_config(req: DebugConfigRequest):
     """更新调试配置"""
     _debug_config["llm_config"] = req.llm_config.dict() if hasattr(req.llm_config, 'dict') else req.llm_config
     _debug_config["enabled_tools"] = req.enabled_tools
+    _debug_config["enabled_mcp_servers"] = req.enabled_mcp_servers or []
+    
+    # 显示配置选择信息
+    logger.info("=" * 60)
+    logger.info("⚙️ [配置已更新]")
+    logger.info(f"📦 已选择工具：{len(req.enabled_tools)} 个")
+    for tool_name in req.enabled_tools:
+        logger.info(f"   ✅ {tool_name}")
+    
+    if req.enabled_mcp_servers:
+        logger.info(f"🔌 已选择 MCP Server: {len(req.enabled_mcp_servers)} 个")
+        for server in req.enabled_mcp_servers:
+            server_name = server.get('name', 'unknown')
+            logger.info(f"   ✅ {server_name}")
+    else:
+        logger.info("🔌 未选择 MCP Server")
+    
+    logger.info("=" * 60)
+    
     return {"code": 200, "message": "配置已更新", "data": _debug_config}
 
 
@@ -59,21 +81,92 @@ async def get_debug_config():
 @router.get("/tools")
 async def get_available_tools():
     """获取可用工具列表"""
+    from src.agents.base_tool import global_tool_registry
     from src.agents.tools import (
-        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool, FreeSearchEngineTool
+        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool
     )
     
-    tools = [
-        {"name": "common", "label": "通用工具", "description": "获取日期时间、数学计算等基础功能"},
-        {"name": "free_search", "label": "免费搜索", "description": "无需 API Key，使用 DuckDuckGo 搜索网页"},
-        {"name": "market_data", "label": "行情数据", "description": "获取股票实时行情、K 线等"},
-        {"name": "financial_data", "label": "财务数据", "description": "获取财务报表、指标等"},
-        {"name": "industry", "label": "行业分析", "description": "获取行业板块数据"},
-        {"name": "valuation", "label": "估值分析", "description": "PE/PB/DCF 估值计算"},
-        {"name": "news", "label": "新闻查询", "description": "查询股票相关新闻"},
-        {"name": "android_control", "label": "Android 控制", "description": "控制 Android 设备"},
+    # 注册所有工具到全局注册表
+    tool_instances = [
+        CommonTool(),
+        MarketDataTool(),
+        FinancialDataTool(),
+        IndustryTool(),
+        ValuationTool(),
+        NewsTool(),
+        AndroidControlTool(),
     ]
-    return {"code": 200, "data": tools}
+    
+    # 注册并获取工具信息
+    tools_info = []
+    for tool in tool_instances:
+        global_tool_registry.register(tool)
+        tools_info.append({
+            "name": tool.name,
+            "label": _get_tool_label(tool.name),
+            "description": tool.description
+        })
+    
+    return {"code": 200, "data": tools_info}
+
+
+def _get_tool_label(tool_name: str) -> str:
+    """获取工具中文标签"""
+    label_map = {
+        "common": "通用工具",
+        "market_data": "行情数据",
+        "financial_data": "财务数据",
+        "industry": "行业分析",
+        "valuation": "估值分析",
+        "news": "新闻查询",
+        "android_control": "Android 控制",
+    }
+    return label_map.get(tool_name, tool_name)
+
+
+@router.get("/mcp-servers")
+async def get_available_mcp_servers():
+    """获取可用的 MCP Server 列表"""
+    from config import get_config
+    
+    config = get_config()
+    mcp_config = config.mcp if hasattr(config, 'mcp') else None
+    
+    if not mcp_config or not mcp_config.enabled:
+        return {"code": 200, "data": [], "message": "MCP 功能未启用"}
+    
+    servers_info = []
+    for server_name, server_config in mcp_config.servers.items():
+        # 判断连接类型：如果有 port 且 command 包含 transport 参数，则是 SSE
+        connection_type = "sse" if server_config.port else "stdio"
+        
+        servers_info.append({
+            "name": server_name,
+            "label": _get_mcp_server_label(server_name),
+            "description": _get_mcp_server_description(server_name),
+            "connection_type": connection_type,
+            "command": server_config.command,
+            "port": server_config.port,
+            "enabled": server_config.enabled
+        })
+    
+    return {"code": 200, "data": servers_info}
+
+
+def _get_mcp_server_label(server_name: str) -> str:
+    """获取 MCP Server 中文标签"""
+    label_map = {
+        "duckduckgo": "DuckDuckGo 搜索",
+    }
+    return label_map.get(server_name, server_name)
+
+
+def _get_mcp_server_description(server_name: str) -> str:
+    """获取 MCP Server 描述"""
+    desc_map = {
+        "duckduckgo": "使用 DuckDuckGo 进行网页搜索，无需 API Key",
+    }
+    return desc_map.get(server_name, "MCP Server")
 
 
 @router.post("/chat")
@@ -94,21 +187,23 @@ async def debug_chat(req: DebugChatRequest):
                 return
 
             enabled_tool_names = req.enabled_tools or _debug_config.get("enabled_tools", [])
-            logger.info(f"📋 启用工具: {enabled_tool_names}")
+            enabled_mcp_servers = req.enabled_mcp_servers or _debug_config.get("enabled_mcp_servers", [])
+            logger.info(f"📋 启用工具：{enabled_tool_names}")
+            logger.info(f"🔌 启用 MCP Server: {[s.get('name') for s in enabled_mcp_servers]}")
             
             # 构建工具列表
-            tools = _build_tools(enabled_tool_names)
-            logger.info(f"🔨 已加载 {len(tools)} 个工具实例")
+            tools, mcp_tool_infos = await _build_tools(enabled_tool_names, enabled_mcp_servers)
+            logger.info(f"🔨 已加载 {len(tools)} 个传统工具，{len(mcp_tool_infos) if mcp_tool_infos else 0} 个 MCP 工具")
             
             # 构建完整消息（系统提示 + 对话历史）
             messages = [
-                {"role": "system", "content": _build_system_prompt(tools)},
+                {"role": "system", "content": _build_system_prompt(tools, mcp_tool_infos)},
             ]
             messages.extend(req.messages)
             logger.info(f"💬 对话历史: {len(req.messages)} 条消息")
 
             # 调用 LLM
-            async for event in _call_llm(llm_config, messages, tools):
+            async for event in _call_llm(llm_config, messages, tools, mcp_tool_infos):
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
 
             logger.info("✅ [调试对话] 完成")
@@ -121,15 +216,16 @@ async def debug_chat(req: DebugChatRequest):
     return StreamingResponse(generate(), media_type="text/event-stream")
 
 
-def _build_tools(enabled_tool_names: List[str]):
+async def _build_tools(enabled_tool_names: List[str], enabled_mcp_servers: List[Dict[str, Any]] = []):
     """构建工具实例列表"""
     from src.agents.tools import (
-        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool, FreeSearchEngineTool
+        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool
     )
+    from src.agents.mcp import MCPToolConfig
+    from src.agents.mcp.tool_loader import MCPToolLoader
     
     tool_map = {
         "common": CommonTool(),
-        "free_search": FreeSearchEngineTool(),
         "market_data": MarketDataTool(),
         "financial_data": FinancialDataTool(),
         "industry": IndustryTool(),
@@ -138,10 +234,61 @@ def _build_tools(enabled_tool_names: List[str]):
         "android_control": AndroidControlTool(),
     }
     
-    return [tool_map[name] for name in enabled_tool_names if name in tool_map]
+    # 传统工具
+    tools = [tool_map[name] for name in enabled_tool_names if name in tool_map]
+    
+    # MCP 工具：直接连接并提取工具方法
+    mcp_loader = MCPToolLoader()
+    mcp_tool_infos = []
+    
+    for server_config in enabled_mcp_servers:
+        if not server_config.get('enabled', True):
+            continue
+        
+        try:
+            # 过滤掉不需要的字段，只保留 MCPToolConfig 需要的
+            config_dict = {
+                'name': server_config.get('name'),
+                'description': server_config.get('description', ''),
+                'connection_type': server_config.get('connection_type', 'sse'),  # 优先使用传入的 connection_type
+                'connection_params': server_config.get('connection_params', {})
+            }
+            
+            # 如果没有 connection_params，根据 connection_type 构建
+            if not config_dict['connection_params']:
+                if config_dict['connection_type'] == 'stdio' and server_config.get('command'):
+                    config_dict['connection_params'] = {
+                        'command': server_config.get('command'),
+                        'args': server_config.get('args', [])
+                    }
+                elif config_dict['connection_type'] == 'sse' and server_config.get('port'):
+                    # SSE 端点通常在 /sse 路径
+                    config_dict['connection_params'] = {
+                        'url': f"http://localhost:{server_config.get('port')}/sse"
+                    }
+            
+            mcp_config = MCPToolConfig(**config_dict)
+            tool_infos = await mcp_loader.load_from_server(mcp_config.name, mcp_config)
+            mcp_tool_infos.extend(tool_infos)
+            
+            if tool_infos:
+                logger.info(f"✅ 加载 MCP Server '{mcp_config.name}': {len(tool_infos)} 个工具")
+            else:
+                logger.warning(f"⚠️  MCP Server '{mcp_config.name}' 未找到工具")
+                
+        except Exception as e:
+            logger.error(f"❌ 加载 MCP Server 失败：{e}")
+            import traceback
+            traceback.print_exc()
+    
+    # 保存 MCP loader 到全局，供后续工具调用使用
+    global _mcp_loader
+    _mcp_loader = mcp_loader
+    
+    return tools, mcp_tool_infos
 
 
-def _build_system_prompt(tools):
+def _build_system_prompt(tools, mcp_tool_infos=None):
     """构建系统提示"""
     prompt = """你是一个智能助手，可以使用工具来帮助用户完成任务。
 
@@ -164,8 +311,9 @@ def _build_system_prompt(tools):
 - **如果你没有合适的工具获取`实时`信息，应该诚实告知用户你不知道**
 """
     
+    # 传统工具
     if tools:
-        prompt += "\n可用工具：\n"
+        prompt += "\n\n=== 传统工具 ===\n"
         for tool in tools:
             prompt += f"\n### {tool.name}\n"
             prompt += f"{tool.description}\n"
@@ -174,13 +322,28 @@ def _build_system_prompt(tools):
                     name, desc, impl, params, returns = t
                     prompt += f"- {name}: {desc}\n"
                     if params:
-                        prompt += f"  参数: {params}\n"
+                        prompt += f"  参数：{params}\n"
     
-    prompt += "\n请用中文回答，保持简洁专业。"
+    # MCP 工具
+    if mcp_tool_infos:
+        prompt += "\n\n=== MCP 工具 ===\n"
+        for tool_info in mcp_tool_infos:
+            params_desc = []
+            for param_name, param_schema in tool_info.input_schema.get("properties", {}).items():
+                param_type = param_schema.get("type", "string")
+                param_desc = param_schema.get("description", "")
+                params_desc.append(f"{param_name} ({param_type}): {param_desc}")
+            
+            prompt += f"\n### {tool_info.name}\n"
+            prompt += f"{tool_info.description}\n"
+            if params_desc:
+                prompt += f"  参数：{', '.join(params_desc)}\n"
+    
+    prompt += "\n\n请用中文回答，保持简洁专业。"
     return prompt
 
 
-async def _call_llm(llm_config, messages, tools):
+async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None):
     """调用 LLM 并处理工具调用"""
     import httpx
     
@@ -216,7 +379,24 @@ async def _call_llm(llm_config, messages, tools):
                 })
     
     if tool_defs:
-        logger.info(f"📦 工具定义: {[td['function']['name'] for td in tool_defs]}")
+        logger.info(f"📦 工具定义：{[td['function']['name'] for td in tool_defs]}")
+    
+    # 添加 MCP 工具定义
+    if mcp_tool_infos:
+        for tool_info in mcp_tool_infos:
+            tool_defs.append({
+                "type": "function",
+                "function": {
+                    "name": tool_info.name,
+                    "description": tool_info.description,
+                    "parameters": {
+                        "type": "object",
+                        "properties": tool_info.input_schema.get("properties", {}),
+                        "required": tool_info.input_schema.get("required", [])
+                    }
+                }
+            })
+        logger.info(f"🔌 MCP 工具定义：{[ti.name for ti in mcp_tool_infos]}")
 
     max_iterations = 5
     failed_tool_retry_count = {}  # 记录失败工具的重试次数
@@ -348,7 +528,7 @@ async def _call_llm(llm_config, messages, tools):
             yield {"type": "tool_call", "tool": tool_name, "arguments": args}
 
             # 查找对应工具并执行
-            result = await _execute_tool(tools, prefix, method, args)
+            result = await _execute_tool(tools, prefix, method, args, mcp_tool_infos)
             
             success = "error" not in result
             logger.info(f"  {'✅' if success else '❌'} 工具执行{'成功' if success else '失败'}")
@@ -424,12 +604,40 @@ async def _call_llm(llm_config, messages, tools):
                     logger.warning(f"  ⚠️ 截图确认失败：{screenshot_result.get('error')}")
 
 
-async def _execute_tool(tools, tool_name, method, args):
+async def _execute_tool(tools, tool_name, method, args, mcp_tool_infos=None):
     """执行工具调用（非阻塞）"""
     import asyncio
     import inspect
     
-    logger.info(f"    🔍 查找工具实例: {tool_name}")
+    # 1. 先尝试作为 MCP 工具执行
+    if mcp_tool_infos:
+        for tool_info in mcp_tool_infos:
+            if tool_info.name == tool_name:
+                try:
+                    logger.info(f"    🔌 执行 MCP 工具：{tool_name}")
+                    result = await tool_info.call_method(**args)
+                    
+                    # 将 MCP 的 CallToolResult 转换为字典
+                    if hasattr(result, 'content'):
+                        # CallToolResult 对象，提取 content
+                        result_data = {
+                            "content": [
+                                {"type": c.type, "text": c.text} if hasattr(c, 'text') else {"type": c.type, "data": c.data}
+                                for c in result.content
+                            ]
+                        }
+                    elif isinstance(result, dict):
+                        result_data = result
+                    else:
+                        result_data = {"result": str(result)}
+                    
+                    return {"success": True, "result": result_data}
+                except Exception as e:
+                    logger.error(f"    ❌ MCP 工具执行失败：{e}")
+                    return {"success": False, "error": str(e)}
+    
+    # 2. 作为传统工具执行
+    logger.info(f"    🔍 查找工具实例：{tool_name}")
     
     tool_instance = None
     for t in tools:

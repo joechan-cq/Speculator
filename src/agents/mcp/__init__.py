@@ -1,10 +1,19 @@
 """
-MCP Client 集成 - 连接外部 MCP Server
+MCP Integration - MCP 集成模块
 
-提供统一的 MCP Client 接口，用于连接和调用外部 MCP Server
+提供便捷的 MCP 工具加载和集成
 """
 
 from .client import MCPClient
-from .server_manager import MCPServerManager
+from .mcp_tool import MCPTool, MCPToolConfig
+from .registry import MCPRegistry, global_mcp_registry
+from . import mcp_config
 
-__all__ = ["MCPClient", "MCPServerManager"]
+__all__ = [
+    "MCPClient",
+    "MCPTool",
+    "MCPToolConfig",
+    "MCPRegistry",
+    "global_mcp_registry",
+    "mcp_config",
+]

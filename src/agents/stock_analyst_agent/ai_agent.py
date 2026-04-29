@@ -1,9 +1,10 @@
 """
 真正的 AI 股票分析 Agent
 基于 ReAct 模式，让 AI 主动调用工具进行分析
+支持 MCP (Model Context Protocol) 扩展
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, List
 import logging
 
 from ..react_agent import ReActAgent, AgentResult
@@ -14,6 +15,7 @@ from ..tools import (
     ValuationTool,
     NewsTool
 )
+from ..mcp import MCPToolConfig, global_mcp_registry
 from ..llm_client import LLMClient, get_llm_client
 from .prompts import AI_STOCK_ANALYST_PROMPT
 
@@ -29,7 +31,9 @@ class AIStockAnalystAgent(ReActAgent):
         self,
         llm_client: Optional[LLMClient] = None,
         max_iterations: int = 10,
-        enable_cache: bool = True
+        enable_cache: bool = True,
+        enable_mcp: bool = True,
+        mcp_servers: Optional[list] = None
     ):
         """
         初始化 AI 股票分析 Agent
@@ -38,7 +42,15 @@ class AIStockAnalystAgent(ReActAgent):
             llm_client: LLM 客户端
             max_iterations: 最大迭代次数
             enable_cache: 是否启用缓存
+            enable_mcp: 是否启用 MCP 工具
+            mcp_servers: MCP Server 配置列表
+                - 如果为 None 或空列表，不启用任何 MCP Server
+                - 如果有配置，使用自定义配置
+                - 可以从 mcp_config 导入：from src.agents.mcp import mcp_config
         """
+        self.enable_mcp = enable_mcp
+        # 只有当用户明确提供配置时才使用
+        self.mcp_servers_config = mcp_servers if mcp_servers else []
         super().__init__(
             llm_client=llm_client,
             max_iterations=max_iterations,
@@ -47,6 +59,17 @@ class AIStockAnalystAgent(ReActAgent):
     
     def _initialize(self):
         """初始化：注册工具"""
+        # 注册传统 Tools
+        self._register_traditional_tools()
+        
+        # 注册 MCP 工具（如果启用）
+        if self.enable_mcp:
+            self._register_mcp_tools()
+        
+        logger.info(f"AIStockAnalystAgent 初始化完成，已注册工具：{list(self._tools.keys())}")
+    
+    def _register_traditional_tools(self):
+        """注册传统 Tools"""
         # 注册 MarketDataTool
         market_tool = MarketDataTool(enable_cache=self.enable_cache)
         self.register_tool_from_base_tool(market_tool)
@@ -67,7 +90,94 @@ class AIStockAnalystAgent(ReActAgent):
         news_tool = NewsTool()
         self.register_tool_from_base_tool(news_tool)
         
-        logger.info(f"AIStockAnalystAgent 初始化完成，已注册工具：{list(self._tools.keys())}")
+        logger.info("✅ 已注册传统 Tools")
+    
+    def _register_mcp_tools(self):
+        """注册 MCP 工具"""
+        try:
+            # 如果用户没有配置 MCP Server，直接返回
+            if not self.mcp_servers_config:
+                logger.info("ℹ️  未配置 MCP Server，跳过 MCP 工具注册")
+                return
+            
+            # 注册所有配置的 MCP Server
+            for server_config in self.mcp_servers_config:
+                if isinstance(server_config, dict):
+                    config = MCPToolConfig(**server_config)
+                else:
+                    config = server_config
+                
+                global_mcp_registry.register(config)
+            
+            # 获取并注册 MCP 工具
+            for config in self.mcp_servers_config:
+                if isinstance(config, MCPToolConfig):
+                    mcp_tool = global_mcp_registry.get_tool(config.name)
+                else:
+                    mcp_tool = global_mcp_registry.get_tool(config["name"])
+                
+                if mcp_tool and mcp_tool._connected:
+                    # 注册 MCP 工具的所有方法
+                    self._register_mcp_tool_methods(mcp_tool)
+                    logger.info(f"✅ 已注册 MCP Server: {mcp_tool.config.name}")
+                else:
+                    logger.warning(f"⚠️  MCP Server 连接失败：{config.get('name', 'unknown') if isinstance(config, dict) else config.name}")
+                
+        except Exception as e:
+            logger.error(f"❌ 注册 MCP 工具失败：{e}")
+            logger.warning("⚠️  将继续使用传统 Tools")
+    
+    def _register_mcp_tool_methods(self, mcp_tool):
+        """
+        将 MCP 工具的方法注册到 Agent
+        
+        Args:
+            mcp_tool: MCPTool 实例
+        """
+        # 获取工具方法字典
+        tool_methods = mcp_tool.get_tool_methods()
+        
+        # 遍历 tools 列表，注册每个方法
+        for tool_name, tool_desc, method_name, param_desc, return_desc in mcp_tool.tools:
+            # 获取方法对象
+            method = tool_methods.get(method_name)
+            if not method:
+                logger.warning(f"MCP 工具方法不存在：{method_name}")
+                continue
+            
+            # 构建完整的工具名称
+            full_tool_name = f"{mcp_tool.config.name}_{tool_name}"
+            
+            # 构建工具描述
+            full_description = f"{tool_desc}\n\n参数说明:\n"
+            for param, desc in param_desc.items():
+                full_description += f"  - {param}: {desc}\n"
+            
+            # 构建参数 schema
+            parameters = {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+            
+            for param in param_desc.keys():
+                parameters["properties"][param] = {
+                    "type": "string",
+                    "description": param_desc[param]
+                }
+                # 如果参数名包含"query"或"name"，设为必填
+                if "query" in param.lower() or "name" in param.lower():
+                    parameters["required"].append(param)
+            
+            # 注册工具
+            self.register_tool(
+                name=full_tool_name,
+                description=full_description,
+                parameters=parameters,
+                func=method
+            )
+            
+            logger.info(f"  ✅ MCP 工具：{full_tool_name}")
     
     def analyze(
         self,

@@ -72,6 +72,40 @@ async def health_check_api():
     return health_check()
 
 
+# ==================== MCP Server 状态管理 ====================
+
+@router.get("/system/mcp/status")
+async def get_mcp_servers_status():
+    """获取所有 MCP Server 的运行状态"""
+    try:
+        from src.agents.mcp.server_manager import global_mcp_server_manager
+        from config import get_config
+        
+        # 1. 获取配置
+        config = get_config()
+        mcp_config = config.mcp if hasattr(config, 'mcp') else None
+        enabled = mcp_config.enabled if mcp_config else True
+        
+        # 2. 获取所有 Server 状态（从内存中）
+        servers = global_mcp_server_manager.get_all_status()
+        
+        # 3. 统计运行中的数量
+        running_count = sum(1 for s in servers if s['running'])
+        
+        return {
+            'success': True,
+            'enabled': enabled,
+            'servers': servers,
+            'running': running_count,
+            'total': len(servers)
+        }
+        
+    except Exception as e:
+        from src.monitor.logger import services_logger
+        services_logger.error(f"获取 MCP Server 状态失败：{e}")
+        raise HTTPException(status_code=500, detail=f"获取状态失败：{str(e)}")
+
+
 # ==================== 系统配置管理 ====================
 
 class LLMConfigRequest(BaseModel):

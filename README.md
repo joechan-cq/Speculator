@@ -58,6 +58,7 @@ brew services start redis  # macOS
 - **MYScrcpy** - Android 设备控制：https://github.com/me2sy/MYScrcpy
 - **AKShare** - 中国金融市场数据：https://github.com/akfamily/akshare
 - **Kronos** - K 线预测模型：https://www.zdoc.app/zh/shiyu-coder/Kronos
+- **DuckDuckGo MCP Server** - 网页搜索：https://github.com/nickclyde/duckduckgo-mcp-server
 
 ## 📚 模块文档
 
