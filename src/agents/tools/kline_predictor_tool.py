@@ -114,6 +114,11 @@ class KlinePredictorTool(BaseTool):
             预测结果字典
         """
         try:
+            # 类型转换（LLM 传递的参数都是字符串）
+            pred_len = int(pred_len) if isinstance(pred_len, str) else pred_len
+            temperature = float(temperature) if isinstance(temperature, str) else temperature
+            top_p = float(top_p) if isinstance(top_p, str) else top_p
+            
             if self._predictor is None:
                 return {
                     "error": "Kronos 模型未安装，无法进行预测",

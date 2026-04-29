@@ -51,6 +51,7 @@ duckduckgo-mcp-server>=0.2.0
 
 # K 线预测模块依赖（Kronos）
 # 注意：这些版本需要与 Kronos/requirements.txt 完全兼容
+torch>=2.0.0
 einops==0.8.1
 huggingface_hub==0.33.1  # Kronos 要求的版本
 transformers==4.30.0
