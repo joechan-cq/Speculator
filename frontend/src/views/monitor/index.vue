@@ -86,6 +86,30 @@
               </div>
             </el-card>
           </el-col>
+          <el-col :span="6">
+            <el-card shadow="hover" class="status-card">
+              <div class="status-content">
+                <el-icon :size="40" :color="getMcpColor()"><Monitor /></el-icon>
+                <div class="status-text">
+                  <div class="status-label">MCP Server</div>
+                  <div class="status-text-group">
+                    <div class="status-value" :style="{ color: getMcpColor() }">
+                      {{ mcpStatus.running }}/{{ mcpStatus.total }}
+                    </div>
+                    <div class="status-sub">
+                      {{ mcpStatus.running }} 个运行中 | 共 {{ mcpStatus.total }} 个
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="service-controls">
+                <el-button size="small" @click="showMcpDetail">详情</el-button>
+                <el-button size="small" @click="refreshMcp" :loading="mcpRefreshing" circle>
+                  <el-icon><Refresh /></el-icon>
+                </el-button>
+              </div>
+            </el-card>
+          </el-col>
         </el-row>
         
         <!-- 启动按钮（如果服务已停止） -->
@@ -223,6 +247,36 @@
         </el-card>
       </div>
     </el-card>
+
+    <!-- MCP Server 详情对话框 -->
+    <el-dialog
+      v-model="mcpDialogVisible"
+      title="MCP Server 状态"
+      width="900px"
+      :close-on-click-modal="false"
+    >
+      <el-table :data="mcpServers" style="width: 100%" stripe>
+        <el-table-column prop="name" label="名称" width="150" />
+        <el-table-column prop="port" label="端口" width="100" />
+        <el-table-column prop="pid" label="PID" width="100" />
+        <el-table-column label="状态" width="120">
+          <template #default="scope">
+            <el-tag :type="scope.row.running ? 'success' : 'danger'">
+              {{ scope.row.running ? '运行中' : '已停止' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="command" label="启动命令" min-width="300" />
+      </el-table>
+      
+      <template #footer>
+        <el-button @click="mcpDialogVisible = false">关闭</el-button>
+        <el-button type="primary" @click="refreshMcpFromDialog" :loading="mcpRefreshing">
+          <el-icon><Refresh /></el-icon>
+          刷新
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -240,6 +294,7 @@ import {
 } from '@element-plus/icons-vue'
 import axios from 'axios'
 import wsService from '@/services/websocket'
+import { getMcpServersStatus } from '@/api/mcp'
 
 // 从环境变量获取 API 基础 URL
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8188'
@@ -256,6 +311,17 @@ const starting = ref(false)
 const redisStatus = ref({ status: 'stopped' })
 const apiStatus = ref({ status: 'stopped' })
 const celeryStatus = ref({ status: 'stopped' })
+
+// MCP Server 状态
+const mcpStatus = ref({
+  enabled: true,
+  running: 0,
+  total: 0
+})
+
+const mcpServers = ref([])
+const mcpDialogVisible = ref(false)
+const mcpRefreshing = ref(false)
 
 // 系统状态计算
 const systemStatusColor = computed(() => {
@@ -289,6 +355,13 @@ const systemStatusText = computed(() => {
 const getRedisColor = () => redisStatus.value.status === 'running' ? '#67C23A' : '#F56C6C'
 const getApiColor = () => apiStatus.value.status === 'running' ? '#409EFF' : '#F56C6C'
 const getCeleryColor = () => celeryStatus.value.status === 'running' ? '#E6A23C' : '#F56C6C'
+
+const getMcpColor = () => {
+  if (!mcpStatus.value.enabled) return '#909399'  // 灰色 - 未启用
+  if (mcpStatus.value.running === mcpStatus.value.total && mcpStatus.value.total > 0) return '#67C23A'  // 绿色 - 全部运行
+  if (mcpStatus.value.running > 0) return '#E6A23C'  // 橙色 - 部分运行
+  return '#F56C6C'  // 红色 - 全部停止
+}
 
 // 系统资源
 const cpuUsage = ref(25.5)
@@ -412,7 +485,8 @@ const refreshAll = async () => {
   try {
     await Promise.all([
       getSystemStatus(),
-      getTaskList()
+      getTaskList(),
+      getMcpStatus()
     ])
     ElMessage.success('状态已更新')
   } catch (error) {
@@ -535,6 +609,58 @@ const getTaskStatusText = (status) => {
   }
 }
 
+// ==================== MCP Server 相关方法 ====================
+
+/**
+ * 获取 MCP Server 状态
+ */
+const getMcpStatus = async () => {
+  try {
+    const res = await getMcpServersStatus()
+    if (res.success) {
+      mcpStatus.value = {
+        enabled: res.enabled,
+        running: res.running,
+        total: res.total
+      }
+      mcpServers.value = res.servers || []
+    }
+  } catch (error) {
+    console.error('获取 MCP 状态失败:', error)
+    ElMessage.error('获取 MCP Server 状态失败')
+  }
+}
+
+/**
+ * 刷新 MCP 状态
+ */
+const refreshMcp = async () => {
+  mcpRefreshing.value = true
+  try {
+    await getMcpStatus()
+    ElMessage.success('MCP 状态已更新')
+  } finally {
+    mcpRefreshing.value = false
+  }
+}
+
+/**
+ * 显示 MCP 详情
+ */
+const showMcpDetail = () => {
+  getMcpStatus()
+  mcpDialogVisible.value = true
+}
+
+/**
+ * 从对话框刷新
+ */
+const refreshMcpFromDialog = async () => {
+  await refreshMcp()
+}
+
+// ==================== 系统相关方法 ====================
+
 // 定时更新
 let updateInterval = null
 onMounted(() => {
@@ -544,6 +670,7 @@ onMounted(() => {
   // 立即获取一次数据
   getSystemStatus()
   getTaskList()
+  getMcpStatus()
   
   // 每 5 秒更新一次系统状态（作为 WebSocket 的备份）
   updateInterval = setInterval(() => {

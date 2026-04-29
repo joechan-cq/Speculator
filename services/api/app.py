@@ -148,6 +148,10 @@ async def shutdown_event():
     # 停止任务调度器
     from src.tasks.scheduler import scheduler
     await scheduler.stop()
+    
+    # 清理 MCP Server 资源
+    from src.system_init import SystemInitializer
+    SystemInitializer.cleanup_mcp_servers()
 
 
 def main():

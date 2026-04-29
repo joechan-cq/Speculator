@@ -132,7 +132,93 @@ class SystemInitializer:
             return False
     
     @staticmethod
-    def init_default_tasks():
+    def init_mcp_servers():
+        """
+        初始化并启动 MCP Server
+        
+        从配置文件中读取 MCP Server 配置，启动所有启用的 Server
+        """
+        services_logger.info("初始化 MCP Server...")
+        
+        try:
+            from src.agents.mcp.server_manager import global_mcp_server_manager
+            
+            # 检查是否启用 MCP
+            if not hasattr(config, 'mcp') or not config.mcp.enabled:
+                services_logger.info("ℹ️  MCP 功能未启用，跳过启动")
+                return True
+            
+            servers = config.mcp.servers
+            
+            if not servers:
+                services_logger.info("ℹ️  没有配置 MCP Server")
+                return True
+            
+            started_count = 0
+            
+            # 启动每个配置的 Server
+            for server_name, server_config in servers.items():
+                # 检查是否启用
+                if not server_config.enabled:
+                    services_logger.info(f"⏭️  MCP Server '{server_name}' 未启用，跳过")
+                    continue
+                
+                # 获取启动参数
+                command = server_config.command
+                args = server_config.args
+                port = server_config.port
+                
+                if not command:
+                    services_logger.error(f"MCP Server '{server_name}' 缺少 command 配置")
+                    continue
+                
+                # 添加端口参数
+                if port:
+                    args.extend(['--port', str(port)])
+                
+                # 启动 Server
+                success = global_mcp_server_manager.start_server(
+                    name=server_name,
+                    command=command,
+                    args=args,
+                    port=port
+                )
+                
+                if success:
+                    started_count += 1
+            
+            services_logger.info(f"✅ MCP Server 初始化完成，启动 {started_count} 个 Server")
+            return True
+            
+        except Exception as e:
+            services_logger.error(f"MCP Server 初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    @staticmethod
+    def cleanup_mcp_servers():
+        """
+        清理 MCP Server 资源
+        
+        停止所有运行中的 MCP Server
+        """
+        services_logger.info("清理 MCP Server...")
+        
+        try:
+            from src.agents.mcp.server_manager import global_mcp_server_manager
+            
+            # 停止所有 Server
+            global_mcp_server_manager.stop_all_servers()
+            
+            services_logger.info("✅ MCP Server 清理完成")
+            return True
+            
+        except Exception as e:
+            services_logger.error(f"MCP Server 清理失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
         """
         初始化默认任务配置
         
@@ -227,7 +313,11 @@ class SystemInitializer:
         if not cls.init_data_sources():
             services_logger.warning("数据源管理器初始化失败，但系统可以继续运行")
         
-        # 步骤 5: 初始化默认任务（已禁用）
+        # 步骤 5: 初始化 MCP Server
+        if not cls.init_mcp_servers():
+            services_logger.warning("MCP Server 初始化失败，但系统可以继续运行")
+        
+        # 步骤 6: 初始化默认任务（已禁用）
         # if not cls.init_default_tasks():
         #     services_logger.warning("默认任务初始化失败，但系统可以继续运行")
         

@@ -72,3 +72,11 @@ agent_llm:
   max_tokens: 2000
   temperature: 0.4
   timeout: 300  # LLM 请求超时时间（秒），默认 300 秒（5 分钟）
+mcp:
+  enabled: true  # 是否启用 MCP Server
+  servers:
+    duckduckgo:
+      enabled: true
+      command: duckduckgo-mcp-server
+      args: ["--transport", "sse"]
+      port: 8555  # 从配置中读取端口

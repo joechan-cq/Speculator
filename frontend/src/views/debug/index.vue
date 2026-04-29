@@ -164,6 +164,22 @@
             </el-checkbox>
           </div>
         </el-form-item>
+
+        <el-divider content-position="left">MCP Server</el-divider>
+        <el-form-item label="启用 MCP">
+          <div class="tools-flow">
+            <el-checkbox
+              v-for="server in availableMcpServers"
+              :key="server.name"
+              :label="server.name"
+              v-model="server.enabled"
+              class="tool-checkbox"
+            >
+              {{ server.label }}
+              <span class="tool-desc">{{ server.description }}</span>
+            </el-checkbox>
+          </div>
+        </el-form-item>
       </el-form>
 
       <template #footer>
@@ -197,16 +213,9 @@ const messages = ref([])
 const previewImage = ref(null)
 const abortController = ref(null)
 
-const availableTools = ref([
-  { name: 'market_data', label: '行情数据', description: '获取股票实时行情、K 线等', enabled: true },
-  { name: 'financial_data', label: '财务数据', description: '获取财务报表、指标等', enabled: true },
-  { name: 'industry', label: '行业分析', description: '获取行业板块数据', enabled: true },
-  { name: 'valuation', label: '估值分析', description: 'PE/PB/DCF 估值计算', enabled: true },
-  { name: 'news', label: '新闻查询', description: '查询股票相关新闻', enabled: true },
-  { name: 'android_control', label: 'Android 控制', description: '控制 Android 设备', enabled: false },
-])
-
+const availableTools = ref([])
 const enabledTools = ref([])
+const availableMcpServers = ref([])
 
 const settings = reactive({
   base_url: '',
@@ -216,7 +225,41 @@ const settings = reactive({
   max_tokens: 500
 })
 
+// 加载可用工具列表
+const loadAvailableTools = async () => {
+  try {
+    const res = await fetch(`${API_BASE}/debug/tools`)
+    const data = await res.json()
+    if (data.code === 200) {
+      availableTools.value = data.data.map(tool => ({
+        ...tool,
+        enabled: true  // 默认启用
+      }))
+    }
+  } catch (e) {
+    console.error('加载工具列表失败:', e)
+  }
+}
+
+// 加载可用 MCP Server 列表
+const loadAvailableMcpServers = async () => {
+  try {
+    const res = await fetch(`${API_BASE}/debug/mcp-servers`)
+    const data = await res.json()
+    if (data.code === 200) {
+      availableMcpServers.value = data.data.map(server => ({
+        ...server,
+        enabled: false  // 默认不启用
+      }))
+    }
+  } catch (e) {
+    console.error('加载 MCP Server 列表失败:', e)
+  }
+}
+
 onMounted(() => {
+  loadAvailableTools()
+  loadAvailableMcpServers()
   loadSettings()
 })
 
@@ -230,6 +273,13 @@ const loadSettings = async () => {
         availableTools.value.forEach(tool => {
           if (parsed.tool_states.hasOwnProperty(tool.name)) {
             tool.enabled = parsed.tool_states[tool.name]
+          }
+        })
+      }
+      if (parsed.mcp_states) {
+        availableMcpServers.value.forEach(server => {
+          if (parsed.mcp_states.hasOwnProperty(server.name)) {
+            server.enabled = parsed.mcp_states[server.name]
           }
         })
       }
@@ -247,6 +297,17 @@ const loadSettings = async () => {
 
 const syncConfigToBackend = async () => {
   try {
+    const enabledMcpServers = availableMcpServers.value
+      .filter(s => s.enabled)
+      .map(s => ({
+        name: s.name,
+        label: s.label,
+        description: s.description,
+        command: s.command,
+        port: s.port,
+        enabled: true
+      }))
+    
     await fetch(`${API_BASE}/debug/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -258,7 +319,8 @@ const syncConfigToBackend = async () => {
           temperature: settings.temperature,
           max_tokens: settings.max_tokens
         },
-        enabled_tools: enabledTools.value
+        enabled_tools: enabledTools.value,
+        enabled_mcp_servers: enabledMcpServers
       })
     })
   } catch (e) {
@@ -278,10 +340,16 @@ const saveSettings = async () => {
     availableTools.value.forEach(t => {
       toolStates[t.name] = t.enabled
     })
+    
+    const mcpStates = {}
+    availableMcpServers.value.forEach(s => {
+      mcpStates[s.name] = s.enabled
+    })
 
     localStorage.setItem('debug_settings', JSON.stringify({
       settings: { ...settings },
-      tool_states: toolStates
+      tool_states: toolStates,
+      mcp_states: mcpStates
     }))
 
     await fetch(`${API_BASE}/debug/config`, {
@@ -295,7 +363,17 @@ const saveSettings = async () => {
           temperature: settings.temperature,
           max_tokens: settings.max_tokens
         },
-        enabled_tools: enabledTools.value
+        enabled_tools: enabledTools.value,
+        enabled_mcp_servers: availableMcpServers.value
+          .filter(s => s.enabled)
+          .map(s => ({
+            name: s.name,
+            label: s.label,
+            description: s.description,
+            command: s.command,
+            port: s.port,
+            enabled: true
+          }))
       })
     })
 
@@ -699,6 +777,19 @@ const handleStreamEvent = (event, assistantMsg) => {
 
   .tool-checkbox {
     margin-right: 0;
+    
+    :deep(.el-checkbox__label) {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      
+      .tool-desc {
+        font-size: 12px;
+        color: #909399;
+        margin-top: 4px;
+        font-weight: normal;
+      }
+    }
   }
 }
 

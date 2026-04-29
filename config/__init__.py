@@ -57,6 +57,22 @@ class CacheConfig:
 
 
 @dataclass
+class MCPServerConfig:
+    """单个 MCP Server 配置"""
+    enabled: bool = True
+    command: str = ""
+    args: list = field(default_factory=list)
+    port: Optional[int] = None
+
+
+@dataclass
+class MCPConfig:
+    """MCP 配置"""
+    enabled: bool = True
+    servers: dict = field(default_factory=dict)
+
+
+@dataclass
 class MarketDataConfig:
     """市场数据配置"""
     default_source: str = "ths"
@@ -157,6 +173,7 @@ class Config:
         self.collector = self._load_collector_config()
         self.ports = self._load_ports_config()
         self.llm = self._load_llm_config()
+        self.mcp = self._load_mcp_config()
     
     def _get_nested(self, keys: list, default=None):
         """获取嵌套配置值"""
@@ -281,6 +298,26 @@ class Config:
             temperature=self._get_nested(['llm', 'temperature'], 0.1),
             max_tokens=self._get_nested(['llm', 'max_tokens'], 500),
             sentiment_prompt=sentiment_prompt
+        )
+    
+    def _load_mcp_config(self) -> MCPConfig:
+        """加载 MCP 配置"""
+        enabled = self._get_nested(['mcp', 'enabled'], True)
+        servers_config = self._get_nested(['mcp', 'servers'], {})
+        
+        # 将每个 server 的配置转换为 MCPServerConfig 对象
+        servers = {}
+        for server_name, server_config in servers_config.items():
+            servers[server_name] = MCPServerConfig(
+                enabled=server_config.get('enabled', True),
+                command=server_config.get('command', ''),
+                args=server_config.get('args', []),
+                port=server_config.get('port')
+            )
+        
+        return MCPConfig(
+            enabled=enabled,
+            servers=servers
         )
     
     def reload(self):

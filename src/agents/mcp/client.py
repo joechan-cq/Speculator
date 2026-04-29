@@ -68,32 +68,36 @@ class MCPClient:
             )
             
             # 创建并进入 stdio 上下文
-            stdio_transport = stdio_client(server_params)
-            read_stream, write_stream = await stdio_transport.__aenter__()
+            stdio_cm = stdio_client(server_params)
+            read_stream, write_stream = await stdio_cm.__aenter__()
             
-            # 创建会话（需要传入 read_stream 和 write_stream）
+            # 创建会话
             session = ClientSession(read_stream, write_stream)
+            await session.__aenter__()
             await session.initialize()
             
             # 获取工具列表
             tools_result = await session.list_tools()
             
             # 注册工具
-            for tool in tools_result.tools:  # 注意：是 tools_result.tools
+            for tool in tools_result.tools:
                 tool_key = f"{name}_{tool.name}"
                 self.tools[tool_key] = {
                     "server": name,
                     "connection_type": "stdio",
                     "tool": tool,
                     "session": session,
-                    "stdio_transport": stdio_transport,
+                    "stdio_cm": stdio_cm,
+                    "read_stream": read_stream,
                     "write_stream": write_stream
                 }
                 logger.info(f"  ✅ 工具：{tool.name} - {tool.description}")
             
             self.clients[name] = {
                 "session": session,
-                "stdio_transport": stdio_transport
+                "stdio_cm": stdio_cm,
+                "read_stream": read_stream,
+                "write_stream": write_stream
             }
             
             logger.info(f"✅ MCP Server '{name}' 已连接，提供 {len(tools_result.tools)} 个工具")
@@ -128,14 +132,14 @@ class MCPClient:
             logger.info(f"   超时：{timeout}秒")
             
             # 创建 SSE 客户端
-            sse_transport = sse_client(url=url)
+            sse_cm = sse_client(url=url)
             
-            # 进入 SSE 上下文
-            read_stream, write_stream = await sse_transport.__aenter__()
+            # 进入 SSE 上下文（手动管理，不使用 async with）
+            read_stream, write_stream = await sse_cm.__aenter__()
             
-            # 创建会话并使用上下文管理器（启动 receive loop）
+            # 创建会话
             session = ClientSession(read_stream, write_stream)
-            await session.__aenter__()  # 启动 receive loop
+            await session.__aenter__()
             
             logger.info("📡 正在初始化会话...")
             await session.initialize()
@@ -144,14 +148,14 @@ class MCPClient:
             tools_result = await session.list_tools()
             
             # 注册工具
-            for tool in tools_result.tools:  # 注意：是 tools_result.tools，不是 tools_result
+            for tool in tools_result.tools:
                 tool_key = f"{name}_{tool.name}"
                 self.tools[tool_key] = {
                     "server": name,
                     "connection_type": "sse",
                     "tool": tool,
                     "session": session,
-                    "sse_transport": sse_transport,
+                    "sse_cm": sse_cm,
                     "read_stream": read_stream,
                     "write_stream": write_stream
                 }
@@ -159,7 +163,7 @@ class MCPClient:
             
             self.clients[name] = {
                 "session": session,
-                "sse_transport": sse_transport,
+                "sse_cm": sse_cm,
                 "read_stream": read_stream,
                 "write_stream": write_stream
             }
@@ -234,22 +238,22 @@ class MCPClient:
         if name in self.clients:
             client_info = self.clients[name]
             
-            # 关闭 session（会关闭 task group）
+            # 关闭 session
             if "session" in client_info:
                 try:
                     await client_info["session"].__aexit__(None, None, None)
                 except Exception as e:
                     logger.warning(f"关闭 session 时出错：{e}")
             
-            # 关闭 transport（stdio 或 sse）
-            if "stdio_transport" in client_info:
+            # 关闭 transport
+            if "stdio_cm" in client_info:
                 try:
-                    await client_info["stdio_transport"].__aexit__(None, None, None)
+                    await client_info["stdio_cm"].__aexit__(None, None, None)
                 except Exception as e:
                     logger.warning(f"关闭 stdio transport 时出错：{e}")
-            elif "sse_transport" in client_info:
+            elif "sse_cm" in client_info:
                 try:
-                    await client_info["sse_transport"].__aexit__(None, None, None)
+                    await client_info["sse_cm"].__aexit__(None, None, None)
                 except Exception as e:
                     logger.warning(f"关闭 sse transport 时出错：{e}")
             
