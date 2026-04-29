@@ -21,7 +21,7 @@ class TaskConfigCreate(BaseModel):
     task_type: str = Field(default="manual", description="任务类型：manual/scheduled/trigger")
     time_range_hours: int = Field(default=24, description="时间范围（小时），0 表示不限")
     batch_size: int = Field(default=20, description="每批次处理数量", ge=1, le=100)
-    schedule_interval: float = Field(default=0, description="调度间隔（秒），0 表示手动执行", ge=0)
+    cron_expression: Optional[str] = Field(None, description="Cron 表达式（如：0 */2 * * * 表示每 2 小时）")
     enabled: bool = Field(default=True, description="是否启用")
 
 
@@ -32,7 +32,7 @@ class TaskConfigUpdate(BaseModel):
     task_type: Optional[str] = Field(None, description="任务类型：manual/scheduled/trigger")
     time_range_hours: Optional[int] = Field(None, description="时间范围（小时），0 表示不限")
     batch_size: Optional[int] = Field(None, description="每批次处理数量", ge=1, le=100)
-    schedule_interval: Optional[float] = Field(None, description="调度间隔（秒），0 表示手动执行", ge=0)
+    cron_expression: Optional[str] = Field(None, description="Cron 表达式（如：0 */2 * * * 表示每 2 小时）")
     enabled: Optional[bool] = Field(None, description="是否启用")
 
 
@@ -114,7 +114,22 @@ async def get_task_config(task_id: int):
 async def create_task_config(config_data: TaskConfigCreate):
     """创建新的情绪分析任务配置"""
     try:
-        task_id = task_service.create_task_config(config_data.dict())
+        from datetime import datetime
+        from croniter import croniter
+        
+        # 计算下次执行时间
+        next_run = None
+        if config_data.cron_expression:
+            try:
+                cron = croniter(config_data.cron_expression, datetime.now())
+                next_run = cron.get_next(datetime)
+            except Exception as e:
+                services_logger.warning(f"计算下次执行时间失败：{e}")
+        
+        task_dict = config_data.dict()
+        task_dict['next_run'] = next_run
+        
+        task_id = task_service.create_task_config(task_dict)
         
         # 加载任务到注册表
         from src.tasks.registry import task_registry
@@ -133,9 +148,42 @@ async def create_task_config(config_data: TaskConfigCreate):
 async def update_task_config(task_id: int, config_data: TaskConfigUpdate):
     """更新现有任务配置"""
     try:
-        success = task_service.update_task_config(task_id, config_data.dict(exclude_unset=True))
+        import redis
+        from datetime import datetime
+        from croniter import croniter
+        
+        update_dict = config_data.dict(exclude_unset=True)
+        
+        # 如果启用了任务或更新了 cron_expression，计算下次执行时间
+        if config_data.enabled is True or 'cron_expression' in update_dict:
+            # 获取当前任务的 cron_expression
+            from services.services.sentiment_task_service import SentimentTaskService
+            task_service_temp = SentimentTaskService()
+            current_config = task_service_temp.get_task_config(task_id)
+            cron_expr = config_data.cron_expression if config_data.cron_expression is not None else (current_config.get('cron_expression') if current_config else None)
+            
+            if cron_expr:
+                try:
+                    cron = croniter(cron_expr, datetime.now())
+                    next_run = cron.get_next(datetime)
+                    update_dict['next_run'] = next_run
+                    services_logger.info(f"已计算下次执行时间：{next_run}")
+                except Exception as e:
+                    services_logger.warning(f"计算下次执行时间失败：{e}")
+        
+        success = task_service.update_task_config(task_id, update_dict)
         if not success:
             raise HTTPException(status_code=404, detail="任务配置不存在")
+        
+        # 如果启用了任务，清理 Redis 中的旧状态
+        if config_data.enabled is True:
+            try:
+                redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+                redis_key = f"task:status:{task_id}"
+                redis_client.delete(redis_key)
+                services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
+            except Exception as e:
+                services_logger.warning(f"清理 Redis 状态失败：{e}")
         
         # 重新加载任务到注册表
         from src.tasks.registry import task_registry
@@ -155,9 +203,19 @@ async def update_task_config(task_id: int, config_data: TaskConfigUpdate):
 async def delete_task_config(task_id: int):
     """删除任务配置（软删除）"""
     try:
+        import redis
         success = task_service.delete_task_config(task_id)
         if not success:
             raise HTTPException(status_code=404, detail="任务配置不存在")
+        
+        # 清理 Redis 中的任务状态
+        try:
+            redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+            redis_key = f"task:status:{task_id}"
+            redis_client.delete(redis_key)
+            services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
+        except Exception as e:
+            services_logger.warning(f"清理 Redis 状态失败：{e}")
         
         # 从注册表移除任务
         from src.tasks.registry import task_registry
@@ -208,7 +266,7 @@ async def execute_task(task_id: int):
                 task.name,
                 task.time_range_hours,
                 task.batch_size,
-                task.schedule_interval
+                task.cron_expression
             ],
             queue='sentiment'
         )

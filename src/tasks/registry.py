@@ -46,7 +46,7 @@ class TaskRegistry:
         services_logger.info("开始加载情绪分析任务...")
         sentiment_query = """
             SELECT id, name, description, task_type,
-                   time_range_hours, batch_size, schedule_interval,
+                   time_range_hours, batch_size, cron_expression,
                    enabled, total_runs, success_runs, failed_runs,
                    last_run, next_run, total_analyzed,
                    created_at, updated_at, created_by, is_deleted
@@ -68,7 +68,7 @@ class TaskRegistry:
                     'description': row[2],
                     'time_range_hours': row[4],
                     'batch_size': row[5],
-                    'schedule_interval': row[6],  # schedule_interval 是第 7 个字段（索引 6）
+                    'cron_expression': row[6],  # cron_expression 是第 7 个字段（索引 6）
                     'total_runs': row[8],
                     'success_runs': row[9],
                     'failed_runs': row[10],
@@ -94,7 +94,7 @@ class TaskRegistry:
         services_logger.info("开始加载新闻采集任务...")
         collector_query = """
             SELECT id, name, description, task_type, target, target_code,
-                   data_sources, collection_interval,
+                   data_sources, collection_interval, cron_expression,
                    enabled, total_runs, success_runs, failed_runs,
                    last_run, next_run, total_collected,
                    created_at, updated_at, created_by, is_deleted
@@ -110,7 +110,7 @@ class TaskRegistry:
             try:
                 task_id = row[0]
                 name = row[1]
-                enabled = bool(row[8])
+                enabled = bool(row[9])
                 
                 # 解析 data_sources（JSON 字符串转列表）
                 sources = []
@@ -127,18 +127,19 @@ class TaskRegistry:
                     'target_code': row[5],
                     'sources': sources,
                     'collection_interval': row[7],
-                    'total_runs': row[9],
-                    'success_runs': row[10],
-                    'failed_runs': row[11],
-                    'last_run': row[12],
-                    'next_run': row[13],
-                    'total_collected': row[14]
+                    'cron_expression': row[8],
+                    'total_runs': row[10],
+                    'success_runs': row[11],
+                    'failed_runs': row[12],
+                    'last_run': row[13],
+                    'next_run': row[14],
+                    'total_collected': row[15]
                 }
                 
                 task = self._create_collector_task(task_id, name, config_data, enabled)
-                task.total_runs = row[9]
-                task.success_runs = row[10]
-                task.failed_runs = row[11]
+                task.total_runs = row[10]
+                task.success_runs = row[11]
+                task.failed_runs = row[12]
                 
                 # 使用复合键：task_type:id
                 task_key = f"collector:{task_id}"
@@ -246,8 +247,8 @@ class TaskRegistry:
         # 先尝试从 sentiment_task_config 加载
         sentiment_query = """
             SELECT id, name, description, task_type,
-                   time_range_hours, batch_size,
-                   enabled
+                   time_range_hours, batch_size, cron_expression,
+                   enabled, next_run
             FROM sentiment_task_config
             WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
         """
@@ -261,9 +262,11 @@ class TaskRegistry:
                 'description': row[2],
                 'time_range_hours': row[4],
                 'batch_size': row[5],
+                'cron_expression': row[6],
+                'next_run': row[8],
             }
             
-            task = self._create_sentiment_task(row[0], row[1], config_data, bool(row[6]))
+            task = self._create_sentiment_task(row[0], row[1], config_data, bool(row[7]))
             task_key = f"sentiment:{task_id}"
             self._tasks[task_key] = task
             services_logger.info(f"任务已更新：{task_key}")
@@ -273,8 +276,8 @@ class TaskRegistry:
         # 再尝试从 collector_task_config 加载
         collector_query = """
             SELECT id, name, description, task_type, target, target_code,
-                   data_sources, collection_interval,
-                   enabled
+                   data_sources, collection_interval, cron_expression,
+                   enabled, next_run
             FROM collector_task_config
             WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
         """
@@ -291,9 +294,11 @@ class TaskRegistry:
                 'target_code': row[5],
                 'sources': row[6] if row[6] else [],
                 'collection_interval': row[7],
+                'cron_expression': row[8],
+                'next_run': row[10],
             }
             
-            task = self._create_collector_task(row[0], row[1], config_data, bool(row[8]))
+            task = self._create_collector_task(row[0], row[1], config_data, bool(row[9]))
             task_key = f"collector:{task_id}"
             self._tasks[task_key] = task
             services_logger.info(f"任务已更新：{task_key}")

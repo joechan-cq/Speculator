@@ -79,8 +79,8 @@ class SimpleTaskScheduler:
         all_tasks = task_registry.get_enabled_tasks()
         
         for task in all_tasks:
-            # 跳过没有设置调度间隔的任务（手动执行）
-            if not task.schedule_interval or task.schedule_interval <= 0:
+            # 跳过没有设置 Cron 表达式的任务（手动执行）
+            if not task.cron_expression:
                 continue
             
             # 检查是否到执行时间
@@ -105,7 +105,7 @@ class SimpleTaskScheduler:
                         task.name,
                         task.time_range_hours,
                         task.batch_size,
-                        task.schedule_interval
+                        task.cron_expression
                     ],
                     queue='sentiment'
                 )

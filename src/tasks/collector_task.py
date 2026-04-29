@@ -31,13 +31,23 @@ class CollectorTask(BaseTask):
         self.target_code = config_data.get('target_code', '')
         self.sources = config_data.get('sources', ['eastmoney'])
         self.collect_interval = config_data.get('collect_interval', 1.0)
+        self.cron_expression = config_data.get('cron_expression')  # Cron 表达式
         self.enabled = enabled
         
-        # 设置调度间隔（小时转换为秒）
-        self.schedule_interval = self.collect_interval * 3600 if self.collect_interval else None
-        
-        # 从数据库加载统计信息
-        self._load_stats()
+        # 设置下次执行时间
+        if self.cron_expression:
+            next_run = config_data.get('next_run')
+            if next_run:
+                try:
+                    next_run_time = datetime.fromisoformat(next_run)
+                    if next_run_time <= datetime.now():
+                        self.next_run_time = self.calculate_next_run_time()
+                    else:
+                        self.next_run_time = next_run_time
+                except:
+                    self.next_run_time = self.calculate_next_run_time()
+            else:
+                self.next_run_time = self.calculate_next_run_time()
     
     def _load_stats(self):
         """从数据库加载任务统计信息"""
@@ -57,12 +67,10 @@ class CollectorTask(BaseTask):
                 self.failed_runs = row[3] or 0
                 if row[4]:
                     self.last_run_time = datetime.fromisoformat(row[4])
-                if row[5] and self.schedule_interval and self.schedule_interval > 0:
+                if row[5] and self.cron_expression:
                     next_run_time = datetime.fromisoformat(row[5])
-                    # 如果 next_run_time 是过去的时间，说明是系统重启，设置为当前时间 + 间隔
-                    # 避免系统启动时立即触发任务
                     if next_run_time <= datetime.now():
-                        self.next_run_time = datetime.now() + timedelta(seconds=self.schedule_interval)
+                        self.next_run_time = self.calculate_next_run_time()
                     else:
                         self.next_run_time = next_run_time
         except Exception as e:
@@ -140,10 +148,10 @@ class CollectorTask(BaseTask):
             
             # 更新下次执行时间
             next_run = None
-            if self.schedule_interval and self.schedule_interval > 0:
-                from datetime import timedelta
-                next_run = (datetime.now() + timedelta(seconds=self.schedule_interval)).isoformat()
-                self.next_run_time = datetime.fromisoformat(next_run)
+            if self.cron_expression:
+                next_run_time = self.calculate_next_run_time()
+                next_run = next_run_time.isoformat() if next_run_time else None
+                self.next_run_time = next_run_time
             
             query = """
                 UPDATE collector_task_config

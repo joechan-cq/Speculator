@@ -249,7 +249,7 @@ const loadAvailableMcpServers = async () => {
     if (data.code === 200) {
       availableMcpServers.value = data.data.map(server => ({
         ...server,
-        enabled: false  // 默认不启用
+        enabled: true  // 默认启用
       }))
     }
   } catch (e) {
@@ -257,10 +257,9 @@ const loadAvailableMcpServers = async () => {
   }
 }
 
-onMounted(() => {
-  loadAvailableTools()
-  loadAvailableMcpServers()
-  loadSettings()
+onMounted(async () => {
+  await Promise.all([loadAvailableTools(), loadAvailableMcpServers()])
+  await loadSettings()
 })
 
 const loadSettings = async () => {
@@ -284,15 +283,20 @@ const loadSettings = async () => {
         })
       }
       
+      // 先更新已启用工具列表
+      updateEnabledTools()
+      
       // 同步配置到后端
       if (settings.api_key) {
         await syncConfigToBackend()
       }
+    } else {
+      // 没有保存的配置，使用默认值
+      updateEnabledTools()
     }
   } catch (e) {
     console.error('加载配置失败:', e)
   }
-  updateEnabledTools()
 }
 
 const syncConfigToBackend = async () => {

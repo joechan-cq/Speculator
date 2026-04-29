@@ -5,6 +5,48 @@
 - ✅ 清理 executor 模块，删除 TradingAgent 和 TradingController 交易业务代码，保留 DeviceController 设备控制能力
 - ✅ 1.1 封装 AndroidControlTool（懒加载连接模式）
 - ✅ 创建 LLM & Tool 调试页面（前端 + 后端 API）
+- ✅ MCP (Model Context Protocol) 集成与工具调用
+
+---
+
+## MCP 集成与工具调用
+
+> 目标：集成 MCP 协议，支持通过 MCP Server 扩展工具能力
+
+### 已完成
+- [x] **MCP 核心架构**
+  - MCPClient：支持 SSE 和 stdio 两种连接方式
+  - MCPToolConfig：MCP Server 配置模型
+  - MCPRegistry：MCP 工具注册中心
+  - MCPToolLoader：MCP 工具加载器
+
+- [x] **MCP Server 管理**
+  - MCPServerManager：进程生命周期管理
+  - 系统初始化时自动启动 MCP Server
+  - 系统关闭时自动清理 MCP Server
+  - 端口从 config.yaml 读取
+
+- [x] **前端 MCP 状态显示**
+  - 系统状态页面显示 MCP Server 运行状态
+  - 支持刷新和查看详情
+  - 进程状态和端口占用双重检测
+
+- [x] **LLM 调试页面 MCP 集成**
+  - 支持选择启用 MCP Server
+  - 动态加载 MCP 工具到工具列表
+  - 工具调用时正确区分传统工具和 MCP 工具
+  - CallToolResult 正确序列化为 JSON
+
+- [x] **MCP 工具调用修复**
+  - 修复 Python 闭包问题（tool_name 变量捕获）
+  - 修复 SSE 连接上下文管理问题
+  - 修复 MCP Server 状态检测不准确问题
+  - 修复管道阻塞导致进程异常问题
+
+### 当前配置
+- DuckDuckGo MCP Server（SSE 模式，端口 8555）
+  - search：网页搜索工具
+  - fetch_content：网页内容提取工具
 
 ---
 
@@ -37,17 +79,7 @@
   - 实现工具方法：observe(), tap(), input_text(), swipe(), press_key(), wait()
   - 添加设备连接状态管理
 
-- [ ] **1.2 实现页面感知能力**
-  - 截图 + VLM 视觉大模型分析
-  - 返回结构化页面描述：当前页面类型、可交互元素列表、关键数据
-  - 支持多种 VLM 模型配置（GPT-4o / Qwen-VL 等）
-
-- [ ] **1.3 实现 OCR 数字提取**
-  - 集成 OCR 引擎（如 PaddleOCR 或 Tesseract）
-  - 精准提取股价、金额、涨跌幅等关键数字
-  - 与 VLM 分析结果互补
-
-- [ ] **1.4 注册到 AI Agent**
+- [ ] **1.2 注册到 AI Agent**
   - AndroidControlTool 暂不注册到 AIStockAnalystAgent
   - 待交易执行 Agent 创建后，注册到交易 Agent
   - AIStockAnalystAgent 专注于股票分析，不包含设备控制能力
@@ -103,7 +135,4 @@
 
 ## 待讨论事项
 
-- [ ] 选择哪种 VLM 模型用于页面理解？
-- [ ] 交易 APP 支持范围（同花顺、东方财富、华泰证券等）？
-- [ ] 是否需要支持多设备同时控制？
 - [ ] 交易策略与执行如何解耦？

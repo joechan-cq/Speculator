@@ -37,7 +37,7 @@ async def get_all_tasks():
     
     sentiment_query = """
         SELECT id, name, description, task_type,
-               time_range_hours, batch_size, schedule_interval,
+               time_range_hours, batch_size, cron_expression,
                enabled, total_runs, success_runs, failed_runs,
                last_run, next_run, total_analyzed
         FROM sentiment_task_config
@@ -53,7 +53,7 @@ async def get_all_tasks():
             'task_type': 'sentiment',
             'time_range_hours': row[4],
             'batch_size': row[5],
-            'schedule_interval': row[6],
+            'cron_expression': row[6],
             'enabled': bool(row[7]),
             'total_runs': row[8] or 0,
             'success_runs': row[9] or 0,
@@ -62,7 +62,7 @@ async def get_all_tasks():
             'next_run': row[12],
             'next_run_time': row[12],
             'total_analyzed': row[13] or 0,
-            'interval': row[6],
+            'cron_expression': row[6],
         }
         
         # 从 Redis 获取实时运行状态
@@ -72,22 +72,36 @@ async def get_all_tasks():
             if redis_data:
                 status_info = json.loads(redis_data)
                 redis_status = status_info.get('status', 'pending')
-                task_dict['status'] = redis_status
-                task_dict['is_running'] = redis_status == 'running'
+                # 如果任务已禁用，强制显示为 stopped
+                if not task_dict['enabled']:
+                    task_dict['status'] = 'stopped'
+                    task_dict['is_running'] = False
+                else:
+                    task_dict['status'] = redis_status
+                    task_dict['is_running'] = redis_status == 'running'
                 task_dict['celery_task_id'] = status_info.get('celery_task_id')
+            else:
+                # 如果任务已禁用，显示为 stopped
+                if not task_dict['enabled']:
+                    task_dict['status'] = 'stopped'
+                    task_dict['is_running'] = False
+                else:
+                    task_dict['status'] = 'pending'
+                    task_dict['is_running'] = False
+        except Exception:
+            if not task_dict['enabled']:
+                task_dict['status'] = 'stopped'
+                task_dict['is_running'] = False
             else:
                 task_dict['status'] = 'pending'
                 task_dict['is_running'] = False
-        except Exception:
-            task_dict['status'] = 'pending'
-            task_dict['is_running'] = False
         
         result.append(task_dict)
     
     # 从数据库查询采集任务
     collector_query = """
         SELECT id, name, description, task_type, target, target_code,
-               data_sources, collection_interval,
+               data_sources, collection_interval, cron_expression,
                enabled, total_runs, success_runs, failed_runs,
                last_run, next_run, total_collected
         FROM collector_task_config
@@ -106,15 +120,16 @@ async def get_all_tasks():
             'target_code': row[5],
             'data_sources': row[6],
             'collection_interval': row[7],
-            'enabled': bool(row[8]),
-            'total_runs': row[9] or 0,
-            'success_runs': row[10] or 0,
-            'failed_runs': row[11] or 0,
-            'last_run': row[12],
-            'next_run': row[13],
-            'next_run_time': row[13],
-            'total_collected': row[14] or 0,
-            'interval': row[7],
+            'cron_expression': row[8],
+            'enabled': bool(row[9]),
+            'total_runs': row[10] or 0,
+            'success_runs': row[11] or 0,
+            'failed_runs': row[12] or 0,
+            'last_run': row[13],
+            'next_run': row[14],
+            'next_run_time': row[14],
+            'total_collected': row[15] or 0,
+            'cron_expression': row[8],
         }
         
         # 从 Redis 获取实时运行状态
@@ -124,15 +139,29 @@ async def get_all_tasks():
             if redis_data:
                 status_info = json.loads(redis_data)
                 redis_status = status_info.get('status', 'pending')
-                task_dict['status'] = redis_status
-                task_dict['is_running'] = redis_status == 'running'
+                # 如果任务已禁用，强制显示为 stopped
+                if not task_dict['enabled']:
+                    task_dict['status'] = 'stopped'
+                    task_dict['is_running'] = False
+                else:
+                    task_dict['status'] = redis_status
+                    task_dict['is_running'] = redis_status == 'running'
                 task_dict['celery_task_id'] = status_info.get('celery_task_id')
+            else:
+                # 如果任务已禁用，显示为 stopped
+                if not task_dict['enabled']:
+                    task_dict['status'] = 'stopped'
+                    task_dict['is_running'] = False
+                else:
+                    task_dict['status'] = 'pending'
+                    task_dict['is_running'] = False
+        except Exception:
+            if not task_dict['enabled']:
+                task_dict['status'] = 'stopped'
+                task_dict['is_running'] = False
             else:
                 task_dict['status'] = 'pending'
                 task_dict['is_running'] = False
-        except Exception:
-            task_dict['status'] = 'pending'
-            task_dict['is_running'] = False
         
         result.append(task_dict)
     
@@ -193,7 +222,7 @@ async def start_task(task_id: str):
                 task.name,
                 task.time_range_hours,
                 task.batch_size,
-                task.schedule_interval
+                task.cron_expression
             ],
             queue='sentiment'
         )
@@ -325,6 +354,11 @@ async def get_task_stats():
                     running_tasks += 1
     except Exception:
         pass
+    
+    # pending_tasks 只统计启用的任务中未运行的
+    pending_tasks = enabled_tasks - running_tasks
+    if pending_tasks < 0:
+        pending_tasks = 0
     
     success_rate = round((success_runs / total_runs * 100), 2) if total_runs > 0 else 0.0
     

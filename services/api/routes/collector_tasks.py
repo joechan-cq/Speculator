@@ -24,6 +24,7 @@ class TaskCreateRequest(BaseModel):
     target_code: Optional[str] = Field(None, description="目标代码（股票代码/板块名称）")
     target_name: Optional[str] = Field(None, description="目标名称")
     collection_interval: int = Field(3600, description="采集间隔（秒）", ge=60)
+    cron_expression: Optional[str] = Field(None, description="Cron 表达式（如：0 */2 * * * 表示每 2 小时）")
     retry_times: int = Field(3, description="重试次数", ge=0)
     retry_interval: int = Field(60, description="重试间隔（秒）", ge=10)
     data_sources: Optional[List[str]] = Field(default_factory=list, description="数据源列表")
@@ -37,6 +38,7 @@ class TaskUpdateRequest(BaseModel):
     target_code: Optional[str] = Field(None, description="目标代码")
     target_name: Optional[str] = Field(None, description="目标名称")
     collection_interval: Optional[int] = Field(None, description="采集间隔（秒）", ge=60)
+    cron_expression: Optional[str] = Field(None, description="Cron 表达式（如：0 */2 * * * 表示每 2 小时）")
     retry_times: Optional[int] = Field(None, description="重试次数", ge=0)
     retry_interval: Optional[int] = Field(None, description="重试间隔（秒）", ge=10)
     data_sources: Optional[List[str]] = Field(None, description="数据源列表")
@@ -100,6 +102,9 @@ async def create_task(request: TaskCreateRequest):
     Returns:
         Dict: 创建的任务信息
     """
+    from datetime import datetime
+    from croniter import croniter
+    
     # 验证参数
     if request.task_type == 'stock' and not request.target_code:
         raise HTTPException(status_code=400, detail="个股任务需要提供股票代码")
@@ -110,6 +115,15 @@ async def create_task(request: TaskCreateRequest):
         request.target_code = 'all'
         request.target_name = '市场'
     
+    # 计算下次执行时间
+    next_run = None
+    if request.cron_expression:
+        try:
+            cron = croniter(request.cron_expression, datetime.now())
+            next_run = cron.get_next(datetime)
+        except Exception as e:
+            services_logger.warning(f"计算下次执行时间失败：{e}")
+    
     task_data = {
         'name': request.name,
         'task_type': request.task_type,
@@ -117,6 +131,8 @@ async def create_task(request: TaskCreateRequest):
         'target_code': request.target_code,
         'target_name': request.target_name,
         'collection_interval': request.collection_interval,
+        'cron_expression': request.cron_expression,
+        'next_run': next_run,
         'retry_times': request.retry_times,
         'retry_interval': request.retry_interval,
         'data_sources': request.data_sources,
@@ -195,10 +211,21 @@ async def delete_task(task_id: int):
     Returns:
         Dict: 删除结果
     """
+    import redis
+    
     with TaskConfigService() as service:
         success = service.delete_task(task_id)
         if not success:
             raise HTTPException(status_code=404, detail="任务不存在")
+        
+        # 清理 Redis 中的任务状态
+        try:
+            redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+            redis_key = f"task:status:{task_id}"
+            redis_client.delete(redis_key)
+            services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
+        except Exception as e:
+            services_logger.warning(f"清理 Redis 状态失败：{e}")
         
         # 同步从任务注册表中移除
         try:
@@ -230,10 +257,33 @@ async def delete_task(task_id: int):
 @router.post("/{task_id}/enable")
 async def enable_task(task_id: int):
     """启用任务"""
+    import redis
+    from datetime import datetime
+    from croniter import croniter
+    
     with TaskConfigService() as service:
         task = service.enable_task(task_id)
         if not task:
             raise HTTPException(status_code=404, detail="任务不存在")
+        
+        # 计算下次执行时间
+        if task.cron_expression:
+            try:
+                cron = croniter(task.cron_expression, datetime.now())
+                next_run = cron.get_next(datetime)
+                service.update_task(task_id, {'next_run': next_run})
+                services_logger.info(f"已计算下次执行时间：{next_run}")
+            except Exception as e:
+                services_logger.warning(f"计算下次执行时间失败：{e}")
+        
+        # 清理 Redis 中的旧状态，避免显示错误的运行状态
+        try:
+            redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+            redis_key = f"task:status:{task_id}"
+            redis_client.delete(redis_key)
+            services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
+        except Exception as e:
+            services_logger.warning(f"清理 Redis 状态失败：{e}")
         
         # 同步更新任务注册表中的任务实例
         try:
