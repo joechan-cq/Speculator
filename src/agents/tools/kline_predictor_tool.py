@@ -71,19 +71,33 @@ class KlinePredictorTool(BaseTool):
         self.model_name = model_name
         self.market_data = MarketData(enable_cache=True)
         self._predictor = None
+        self._predictor_initialized = False
         super().__init__()
     
+    def _get_predictor(self):
+        """
+        懒加载获取预测器实例
+        
+        Returns:
+            KlinePredictor 实例或 None
+        """
+        if not self._predictor_initialized:
+            try:
+                self._predictor = KlinePredictor(model_name=self.model_name)
+                logger.info(f"KlinePredictor 懒加载完成，模型：{self.model_name}")
+            except ImportError as e:
+                logger.warning(f"Kronos 模型未安装，预测功能将不可用：{e}")
+                self._predictor = None
+            except Exception as e:
+                logger.error(f"KlinePredictor 加载失败：{e}")
+                self._predictor = None
+            finally:
+                self._predictor_initialized = True
+        return self._predictor
+    
     def _initialize(self):
-        """初始化工具"""
-        try:
-            self._predictor = KlinePredictor(model_name=self.model_name)
-            logger.info(f"KlinePredictorTool 初始化完成，模型：{self.model_name}")
-        except ImportError as e:
-            logger.warning(f"Kronos 模型未安装，预测功能将不可用：{e}")
-            self._predictor = None
-        except Exception as e:
-            logger.error(f"KlinePredictorTool 初始化失败：{e}")
-            self._predictor = None
+        """初始化工具（不加载模型，改为懒加载）"""
+        logger.info(f"KlinePredictorTool 初始化完成（模型懒加载），模型：{self.model_name}")
     
     def get_tool_methods(self) -> Dict[str, Callable]:
         """获取工具方法字典"""
@@ -119,7 +133,8 @@ class KlinePredictorTool(BaseTool):
             temperature = float(temperature) if isinstance(temperature, str) else temperature
             top_p = float(top_p) if isinstance(top_p, str) else top_p
             
-            if self._predictor is None:
+            predictor = self._get_predictor()
+            if predictor is None:
                 return {
                     "error": "Kronos 模型未安装，无法进行预测",
                     "symbol": symbol,
@@ -151,7 +166,7 @@ class KlinePredictorTool(BaseTool):
                 }
             
             # 2. 执行预测
-            result = self._predictor.predict(
+            result = predictor.predict(
                 df=df,
                 pred_len=pred_len,
                 temperature=temperature,
