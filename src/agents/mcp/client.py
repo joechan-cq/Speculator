@@ -10,6 +10,7 @@ import asyncio
 import logging
 from typing import Any, Dict, List, Optional
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,76 @@ except ImportError:
     MCP_AVAILABLE = False
     logger.warning("MCP 库未安装，MCP 功能将不可用")
     logger.warning("请安装：pip install mcp")
+
+
+class SSEConnectionManager:
+    """SSE 连接管理器 - 解决 anyio 任务组跨任务问题"""
+    
+    def __init__(self, url: str):
+        self.url = url
+        self._task = None
+        self._read_stream = None
+        self._write_stream = None
+        self._session = None
+        self._connected = False
+        self._close_event = asyncio.Event()
+    
+    async def _connection_loop(self):
+        """后台连接循环 - 在同一个任务中管理整个生命周期"""
+        try:
+            async with sse_client(url=self.url) as (read_stream, write_stream):
+                self._read_stream = read_stream
+                self._write_stream = write_stream
+                
+                async with ClientSession(read_stream, write_stream) as session:
+                    self._session = session
+                    await session.initialize()
+                    
+                    self._connected = True
+                    
+                    # 等待关闭信号
+                    await self._close_event.wait()
+        except Exception as e:
+            logger.error(f"SSE 连接异常：{e}")
+            self._connected = False
+        finally:
+            self._connected = False
+    
+    async def connect(self):
+        """启动连接"""
+        self._close_event.clear()
+        self._task = asyncio.create_task(self._connection_loop())
+        
+        # 等待连接建立
+        while not self._connected and not self._task.done():
+            await asyncio.sleep(0.1)
+        
+        if not self._connected:
+            raise RuntimeError("SSE 连接失败")
+    
+    async def disconnect(self):
+        """关闭连接"""
+        if self._close_event:
+            self._close_event.set()
+        
+        if self._task:
+            await self._task
+    
+    @property
+    def is_connected(self):
+        return self._connected
+    
+    @property
+    def session(self):
+        return self._session
+    
+    @property
+    def read_stream(self):
+        return self._read_stream
+    
+    @property
+    def write_stream(self):
+        return self._write_stream
 
 
 class MCPClient:
@@ -131,18 +202,13 @@ class MCPClient:
             logger.info(f"   URL: {url}")
             logger.info(f"   超时：{timeout}秒")
             
-            # 创建 SSE 客户端
-            sse_cm = sse_client(url=url)
+            # 创建连接管理器
+            conn_manager = SSEConnectionManager(url=url)
             
-            # 进入 SSE 上下文（手动管理，不使用 async with）
-            read_stream, write_stream = await sse_cm.__aenter__()
+            # 启动连接（带超时）
+            await asyncio.wait_for(conn_manager.connect(), timeout=timeout)
             
-            # 创建会话
-            session = ClientSession(read_stream, write_stream)
-            await session.__aenter__()
-            
-            logger.info("📡 正在初始化会话...")
-            await session.initialize()
+            session = conn_manager.session
             
             logger.info("📋 正在获取工具列表...")
             tools_result = await session.list_tools()
@@ -155,17 +221,14 @@ class MCPClient:
                     "connection_type": "sse",
                     "tool": tool,
                     "session": session,
-                    "sse_cm": sse_cm,
-                    "read_stream": read_stream,
-                    "write_stream": write_stream
+                    "conn_manager": conn_manager
                 }
                 logger.info(f"  ✅ 工具：{tool.name} - {tool.description}")
             
             self.clients[name] = {
                 "session": session,
-                "sse_cm": sse_cm,
-                "read_stream": read_stream,
-                "write_stream": write_stream
+                "conn_manager": conn_manager,
+                "connection_active": True
             }
             
             logger.info(f"✅ MCP Server '{name}' 已连接，提供 {len(tools_result.tools)} 个工具")
@@ -238,24 +301,30 @@ class MCPClient:
         if name in self.clients:
             client_info = self.clients[name]
             
-            # 关闭 session
-            if "session" in client_info:
+            # 使用连接管理器关闭（优先）
+            if "conn_manager" in client_info:
                 try:
-                    await client_info["session"].__aexit__(None, None, None)
+                    await client_info["conn_manager"].disconnect()
                 except Exception as e:
-                    logger.warning(f"关闭 session 时出错：{e}")
-            
-            # 关闭 transport
-            if "stdio_cm" in client_info:
-                try:
-                    await client_info["stdio_cm"].__aexit__(None, None, None)
-                except Exception as e:
-                    logger.warning(f"关闭 stdio transport 时出错：{e}")
-            elif "sse_cm" in client_info:
-                try:
-                    await client_info["sse_cm"].__aexit__(None, None, None)
-                except Exception as e:
-                    logger.warning(f"关闭 sse transport 时出错：{e}")
+                    logger.warning(f"关闭连接管理器时出错：{e}")
+            else:
+                # 兼容旧方式：手动关闭 session 和 transport
+                if "session" in client_info:
+                    try:
+                        await client_info["session"].__aexit__(None, None, None)
+                    except Exception as e:
+                        logger.warning(f"关闭 session 时出错：{e}")
+                
+                if "stdio_cm" in client_info:
+                    try:
+                        await client_info["stdio_cm"].__aexit__(None, None, None)
+                    except Exception as e:
+                        logger.warning(f"关闭 stdio transport 时出错：{e}")
+                elif "sse_cm" in client_info:
+                    try:
+                        await client_info["sse_cm"].__aexit__(None, None, None)
+                    except Exception as e:
+                        logger.warning(f"关闭 sse transport 时出错：{e}")
             
             del self.clients[name]
         

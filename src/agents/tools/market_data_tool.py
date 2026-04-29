@@ -113,6 +113,9 @@ class MarketDataTool(BaseTool):
             行情数据字典
         """
         try:
+            # 类型转换（LLM 传递的参数都是字符串）
+            use_cache = use_cache.lower() == 'true' if isinstance(use_cache, str) else use_cache
+            
             logger.info(f"获取股票 {symbol} 实时行情...")
             
             stock = Stock(symbol, self.market_data)
@@ -160,6 +163,10 @@ class MarketDataTool(BaseTool):
             K 线数据字典
         """
         try:
+            # 类型转换（LLM 传递的参数都是字符串）
+            days = int(days) if isinstance(days, str) else days
+            use_cache = use_cache.lower() == 'true' if isinstance(use_cache, str) else use_cache
+            
             logger.info(f"获取股票 {symbol} 的 {period} K 线数据（{days} 天）...")
             
             stock = Stock(symbol, self.market_data)
@@ -200,6 +207,9 @@ class MarketDataTool(BaseTool):
             基本信息字典
         """
         try:
+            # 类型转换（LLM 传递的参数都是字符串）
+            use_cache = use_cache.lower() == 'true' if isinstance(use_cache, str) else use_cache
+            
             logger.info(f"获取股票 {symbol} 基本信息...")
             
             stock = Stock(symbol, self.market_data)

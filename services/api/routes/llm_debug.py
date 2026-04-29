@@ -221,7 +221,7 @@ async def debug_chat(req: DebugChatRequest):
 async def _build_tools(enabled_tool_names: List[str], enabled_mcp_servers: List[Dict[str, Any]] = []):
     """构建工具实例列表"""
     from src.agents.tools import (
-        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool
+        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool, KlinePredictorTool
     )
     from src.agents.mcp import MCPToolConfig
     from src.agents.mcp.tool_loader import MCPToolLoader
@@ -234,6 +234,7 @@ async def _build_tools(enabled_tool_names: List[str], enabled_mcp_servers: List[
         "valuation": ValuationTool(),
         "news": NewsTool(),
         "android_control": AndroidControlTool(),
+        "kline_predictor": KlinePredictorTool(),
     }
     
     # 传统工具
