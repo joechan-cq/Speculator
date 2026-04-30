@@ -1,5 +1,5 @@
 """
-News Tool
+News Tool（重构版 - SQLAlchemy ORM）
 新闻查询工具 - 提供新闻数据的查询和检索
 
 基于 src.storage 模块封装
@@ -7,13 +7,14 @@ News Tool
 
 from typing import Any, Dict, Optional, Callable
 from datetime import datetime, timedelta
-import logging
 
 from ..base_tool import BaseTool
-from ...storage.database import Database
+from ...storage.sqlalchemy_db import SQLAlchemyDatabase
+from ...storage.task import News
+from ...monitor.logger import get_agent_logger
 from config import get_config
 
-logger = logging.getLogger(__name__)
+logger = get_agent_logger()
 config = get_config()
 
 
@@ -106,7 +107,7 @@ class NewsTool(BaseTool):
         limit: int = 20
     ) -> Dict[str, Any]:
         """
-        查询新闻列表
+        查询新闻列表（使用 SQLAlchemy ORM）
         
         Args:
             news_type: 新闻类型
@@ -121,56 +122,53 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"查询新闻列表：type={news_type}, target={target_code}, sentiment={sentiment_label}, hours={hours}")
             
-            db = Database(config.database.path)
+            db = SQLAlchemyDatabase(config.database.path)
             
-            # 构建查询
-            query = "SELECT id, title, content, source, url, publish_time, news_type, target_code, sentiment_label, sentiment_score, importance_score, keywords, created_at FROM news WHERE 1=1"
-            params = {}
-            
-            # 添加筛选条件
-            if news_type:
-                query += " AND news_type = :news_type"
-                params['news_type'] = news_type
-            
-            if target_code:
-                query += " AND target_code = :target_code"
-                params['target_code'] = target_code
-            
-            if sentiment_label:
-                query += " AND sentiment_label = :sentiment_label"
-                params['sentiment_label'] = sentiment_label
-            
-            if hours and hours > 0:
-                cutoff_time = datetime.now() - timedelta(hours=hours)
-                query += " AND created_at >= :cutoff_time"
-                params['cutoff_time'] = cutoff_time.isoformat()
-            
-            query += " ORDER BY created_at DESC LIMIT :limit"
-            params['limit'] = limit
-            
-            cursor = db.execute(query, params)
-            rows = cursor.fetchall()
-            
-            # 转换为字典列表
-            news_list = []
-            for row in rows:
-                news_list.append({
-                    "id": row[0],
-                    "title": row[1],
-                    "content": row[2],
-                    "source": row[3],
-                    "url": row[4],
-                    "publish_time": row[5],
-                    "news_type": row[6],
-                    "target_code": row[7],
-                    "sentiment_label": row[8],
-                    "sentiment_score": row[9],
-                    "importance_score": row[10],
-                    "keywords": row[11].split(',') if row[11] else [],
-                    "created_at": row[12]
-                })
-            
-            db.close()
+            with db.session_scope() as session:
+                # 构建查询条件
+                conditions = []
+                
+                # 添加筛选条件
+                if news_type:
+                    conditions.append(News.news_type == news_type)
+                
+                if target_code:
+                    conditions.append(News.target_code == target_code)
+                
+                if sentiment_label:
+                    conditions.append(News.sentiment_label == sentiment_label)
+                
+                if hours and hours > 0:
+                    cutoff_time = datetime.now() - timedelta(hours=hours)
+                    conditions.append(News.created_at >= cutoff_time)
+                
+                # 执行查询
+                query = session.query(News)
+                if conditions:
+                    from sqlalchemy import and_
+                    query = query.filter(and_(*conditions))
+                
+                query = query.order_by(News.created_at.desc()).limit(limit)
+                news_items = query.all()
+                
+                # 转换为字典列表
+                news_list = []
+                for news in news_items:
+                    news_list.append({
+                        "id": news.id,
+                        "title": news.title,
+                        "content": news.content,
+                        "source": news.source,
+                        "url": news.url,
+                        "publish_time": news.publish_time,
+                        "news_type": news.news_type,
+                        "target_code": news.target_code,
+                        "sentiment_label": news.sentiment_label,
+                        "sentiment_score": news.sentiment_score,
+                        "importance_score": news.importance_score,
+                        "keywords": news.keywords.split(',') if news.keywords else [],
+                        "created_at": news.created_at
+                    })
             
             logger.info(f"查询到 {len(news_list)} 条新闻")
             return {
@@ -184,7 +182,7 @@ class NewsTool(BaseTool):
     
     def get_detail(self, news_id: int) -> Dict[str, Any]:
         """
-        查询单条新闻详情
+        查询单条新闻详情（使用 SQLAlchemy ORM）
         
         Args:
             news_id: 新闻 ID
@@ -195,49 +193,37 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"查询新闻详情：ID={news_id}")
             
-            db = Database(config.database.path)
+            db = SQLAlchemyDatabase(config.database.path)
             
-            query = """
-                SELECT id, title, content, source, url, publish_time, 
-                       news_type, target_code, target_name, keywords,
-                       sentiment_label, sentiment_score, importance_score,
-                       summary, tags, created_at, updated_at
-                FROM news
-                WHERE id = :news_id
-            """
+            with db.session_scope() as session:
+                news = session.query(News).filter(News.id == news_id).first()
+                
+                if not news:
+                    logger.warning(f"未找到新闻 ID={news_id}")
+                    return {"error": f"未找到新闻 ID={news_id}"}
+                
+                result_dict = {
+                    "id": news.id,
+                    "title": news.title,
+                    "content": news.content,
+                    "source": news.source,
+                    "url": news.url,
+                    "publish_time": news.publish_time,
+                    "news_type": news.news_type,
+                    "target_code": news.target_code,
+                    "target_name": news.target_name,
+                    "keywords": news.keywords.split(',') if news.keywords else [],
+                    "sentiment_label": news.sentiment_label,
+                    "sentiment_score": news.sentiment_score,
+                    "importance_score": news.importance_score,
+                    "summary": news.summary,
+                    "tags": news.tags.split(',') if news.tags else [],
+                    "created_at": news.created_at,
+                    "updated_at": news.updated_at
+                }
             
-            cursor = db.execute(query, {'news_id': news_id})
-            row = cursor.fetchone()
-            
-            if not row:
-                db.close()
-                logger.warning(f"未找到新闻 ID={news_id}")
-                return {"error": f"未找到新闻 ID={news_id}"}
-            
-            result = {
-                "id": row[0],
-                "title": row[1],
-                "content": row[2],
-                "source": row[3],
-                "url": row[4],
-                "publish_time": row[5],
-                "news_type": row[6],
-                "target_code": row[7],
-                "target_name": row[8],
-                "keywords": row[9].split(',') if row[9] else [],
-                "sentiment_label": row[10],
-                "sentiment_score": row[11],
-                "importance_score": row[12],
-                "summary": row[13],
-                "tags": row[14],
-                "created_at": row[15],
-                "updated_at": row[16]
-            }
-            
-            db.close()
-            
-            logger.info(f"新闻详情查询成功：{result['title']}")
-            return result
+            logger.info(f"新闻详情查询成功：{result_dict['title']}")
+            return result_dict
             
         except Exception as e:
             logger.error(f"查询新闻详情失败：{e}")
@@ -245,7 +231,7 @@ class NewsTool(BaseTool):
     
     def get_sentiment(self, news_id: int) -> Dict[str, Any]:
         """
-        查询新闻的情绪分析结果
+        查询新闻的情绪分析结果（使用 SQLAlchemy ORM）
         
         Args:
             news_id: 新闻 ID
@@ -256,35 +242,26 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"查询新闻情绪分析结果：ID={news_id}")
             
-            db = Database(config.database.path)
+            db = SQLAlchemyDatabase(config.database.path)
             
-            query = """
-                SELECT id, title, sentiment_label, sentiment_score, importance_score, keywords
-                FROM news
-                WHERE id = :news_id
-            """
+            with db.session_scope() as session:
+                news = session.query(News).filter(News.id == news_id).first()
+                
+                if not news:
+                    logger.warning(f"未找到新闻 ID={news_id}")
+                    return {"error": f"未找到新闻 ID={news_id}"}
+                
+                result_dict = {
+                    "news_id": news.id,
+                    "title": news.title,
+                    "sentiment_label": news.sentiment_label or "未分析",
+                    "sentiment_score": news.sentiment_score,
+                    "importance_score": news.importance_score,
+                    "keywords": news.keywords.split(',') if news.keywords else []
+                }
             
-            cursor = db.execute(query, {'news_id': news_id})
-            row = cursor.fetchone()
-            
-            if not row:
-                db.close()
-                logger.warning(f"未找到新闻 ID={news_id}")
-                return {"error": f"未找到新闻 ID={news_id}"}
-            
-            result = {
-                "news_id": row[0],
-                "title": row[1],
-                "sentiment_label": row[2] or "未分析",
-                "sentiment_score": row[3],
-                "importance_score": row[4],
-                "keywords": row[5].split(',') if row[5] else []
-            }
-            
-            db.close()
-            
-            logger.info(f"情绪分析结果查询成功：{result['sentiment_label']} ({result['sentiment_score']})")
-            return result
+            logger.info(f"情绪分析结果查询成功：{result_dict['sentiment_label']} ({result_dict['sentiment_score']})")
+            return result_dict
             
         except Exception as e:
             logger.error(f"查询情绪分析结果失败：{e}")
@@ -296,7 +273,7 @@ class NewsTool(BaseTool):
         limit: int = 20
     ) -> Dict[str, Any]:
         """
-        根据关键词搜索新闻
+        根据关键词搜索新闻（使用 SQLAlchemy ORM）
         
         Args:
             keyword: 搜索关键词
@@ -308,46 +285,34 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"关键词搜索：{keyword}")
             
-            db = Database(config.database.path)
+            db = SQLAlchemyDatabase(config.database.path)
             
-            # 在标题、内容、关键词中搜索
-            query = """
-                SELECT id, title, content, source, url, publish_time, 
-                       news_type, target_code, sentiment_label, sentiment_score, created_at
-                FROM news
-                WHERE title LIKE :keyword 
-                   OR content LIKE :keyword 
-                   OR keywords LIKE :keyword
-                ORDER BY created_at DESC
-                LIMIT :limit
-            """
-            
-            params = {
-                'keyword': f'%{keyword}%',
-                'limit': limit
-            }
-            
-            cursor = db.execute(query, params)
-            rows = cursor.fetchall()
-            
-            # 转换为字典列表
-            news_list = []
-            for row in rows:
-                news_list.append({
-                    "id": row[0],
-                    "title": row[1],
-                    "content": row[2][:200] + "..." if row[2] and len(row[2]) > 200 else row[2],
-                    "source": row[3],
-                    "url": row[4],
-                    "publish_time": row[5],
-                    "news_type": row[6],
-                    "target_code": row[7],
-                    "sentiment_label": row[8],
-                    "sentiment_score": row[9],
-                    "created_at": row[10]
-                })
-            
-            db.close()
+            with db.session_scope() as session:
+                # 在标题、内容、关键词中搜索
+                news_items = session.query(News).filter(
+                    (News.title.like(f'%{keyword}%')) |
+                    (News.content.like(f'%{keyword}%')) |
+                    (News.keywords.like(f'%{keyword}%'))
+                ).order_by(
+                    News.created_at.desc()
+                ).limit(limit).all()
+                
+                # 转换为字典列表
+                news_list = []
+                for news in news_items:
+                    news_list.append({
+                        "id": news.id,
+                        "title": news.title,
+                        "content": news.content[:200] + "..." if news.content and len(news.content) > 200 else news.content,
+                        "source": news.source,
+                        "url": news.url,
+                        "publish_time": news.publish_time,
+                        "news_type": news.news_type,
+                        "target_code": news.target_code,
+                        "sentiment_label": news.sentiment_label,
+                        "sentiment_score": news.sentiment_score,
+                        "created_at": news.created_at
+                    })
             
             logger.info(f"关键词搜索完成：找到 {len(news_list)} 条新闻")
             return {
@@ -366,7 +331,7 @@ class NewsTool(BaseTool):
         limit: int = 20
     ) -> Dict[str, Any]:
         """
-        查询最近 N 小时的新闻
+        查询最近 N 小时的新闻（使用 SQLAlchemy ORM）
         
         Args:
             hours: 最近 N 小时
@@ -378,46 +343,35 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"查询最近 {hours} 小时的新闻")
             
-            db = Database(config.database.path)
+            db = SQLAlchemyDatabase(config.database.path)
             
-            cutoff_time = datetime.now() - timedelta(hours=hours)
-            
-            query = """
-                SELECT id, title, content, source, url, publish_time, 
-                       news_type, target_code, sentiment_label, sentiment_score, importance_score, created_at
-                FROM news
-                WHERE created_at >= :cutoff_time
-                ORDER BY created_at DESC
-                LIMIT :limit
-            """
-            
-            params = {
-                'cutoff_time': cutoff_time.isoformat(),
-                'limit': limit
-            }
-            
-            cursor = db.execute(query, params)
-            rows = cursor.fetchall()
-            
-            # 转换为字典列表
-            news_list = []
-            for row in rows:
-                news_list.append({
-                    "id": row[0],
-                    "title": row[1],
-                    "content": row[2][:200] + "..." if row[2] and len(row[2]) > 200 else row[2],
-                    "source": row[3],
-                    "url": row[4],
-                    "publish_time": row[5],
-                    "news_type": row[6],
-                    "target_code": row[7],
-                    "sentiment_label": row[8],
-                    "sentiment_score": row[9],
-                    "importance_score": row[10],
-                    "created_at": row[11]
-                })
-            
-            db.close()
+            with db.session_scope() as session:
+                cutoff_time = datetime.now() - timedelta(hours=hours)
+                
+                # 查询最近 N 小时的新闻
+                news_items = session.query(News).filter(
+                    News.created_at >= cutoff_time
+                ).order_by(
+                    News.created_at.desc()
+                ).limit(limit).all()
+                
+                # 转换为字典列表
+                news_list = []
+                for news in news_items:
+                    news_list.append({
+                        "id": news.id,
+                        "title": news.title,
+                        "content": news.content[:200] + "..." if news.content and len(news.content) > 200 else news.content,
+                        "source": news.source,
+                        "url": news.url,
+                        "publish_time": news.publish_time,
+                        "news_type": news.news_type,
+                        "target_code": news.target_code,
+                        "sentiment_label": news.sentiment_label,
+                        "sentiment_score": news.sentiment_score,
+                        "importance_score": news.importance_score,
+                        "created_at": news.created_at
+                    })
             
             logger.info(f"查询到 {len(news_list)} 条最近新闻")
             return {

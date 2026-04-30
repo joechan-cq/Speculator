@@ -148,8 +148,18 @@
                     </span>
                   </el-descriptions-item>
                   <el-descriptions-item label="重要性评分">
-                    <el-rate v-model="props.row.importance_score" disabled show-score text-color="#ff9900" v-if="props.row.importance_score" />
-                    <span v-else>无</span>
+                    <div v-if="props.row.importance_score" style="display: flex; align-items: center; gap: 10px;">
+                      <el-progress 
+                        :percentage="props.row.importance_score * 100" 
+                        :stroke-width="10"
+                        :show-text="false"
+                        style="flex: 1; max-width: 150px;"
+                      />
+                      <span style="font-weight: bold; color: #ff9900; min-width: 40px;">
+                        {{ props.row.importance_score.toFixed(2) }}
+                      </span>
+                    </div>
+                    <span v-else style="color: #999;">无</span>
                   </el-descriptions-item>
                   <el-descriptions-item label="摘要" :span="2">
                     {{ props.row.summary || '无' }}

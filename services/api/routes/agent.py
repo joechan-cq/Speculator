@@ -7,12 +7,12 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from typing import Any, Dict, Optional
-import logging
 import json
 
 from services.services.agent_service import get_agent_service, init_agent_service
+from src.monitor.logger import get_services_logger
 
-logger = logging.getLogger(__name__)
+logger = get_services_logger()
 
 router = APIRouter(prefix="/agent", tags=["AI Agent"])
 

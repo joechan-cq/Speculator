@@ -1,5 +1,5 @@
 """
-系统初始化模块
+系统初始化模块（重构版 - SQLAlchemy ORM）
 
 负责系统启动时的所有初始化工作：
 1. 数据库初始化（新闻相关表结构创建）
@@ -11,7 +11,6 @@
 
 这个模块属于 src 层，负责对底层资源进行初始化
 """
-from src.storage.database import Database
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
 from src.monitor.logger import services_logger
 from config import get_config
@@ -25,21 +24,17 @@ class SystemInitializer:
     @staticmethod
     def init_database():
         """
-        初始化数据库表结构
+        初始化数据库表结构（使用 SQLAlchemy ORM）
         
         这是系统启动时的第一个步骤，确保所有必要的表都存在
         """
         services_logger.info("开始初始化数据库表结构...")
         
         try:
-            db = Database(config.database.path)
+            db = SQLAlchemyDatabase(config.database.path)
             
-            # 获取完整的 schema（包含所有表定义）
-            from src.storage.news_schema import get_schema
-            schema = get_schema()
-            
-            # 执行 schema 创建表
-            db.init_schema(schema)
+            # 使用 SQLAlchemy ORM 初始化所有表
+            db.init_tables()
             
             services_logger.info("✓ 数据库表初始化完成")
             services_logger.info(f"数据库路径：{config.database.path}")

@@ -7,9 +7,10 @@ Industry Data Service
 import akshare as ak
 import pandas as pd
 from typing import Dict, Any, Optional, List
-import logging
 
-logger = logging.getLogger(__name__)
+from ..monitor.logger import get_market_data_logger
+
+logger = get_market_data_logger()
 
 
 class IndustryDataService:

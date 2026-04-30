@@ -8,12 +8,29 @@ from pathlib import Path
 from datetime import datetime
 from logging.handlers import TimedRotatingFileHandler
 
+# 尝试导入 colorlog，如果不存在则使用普通格式
+try:
+    import colorlog
+    HAS_COLORLOG = True
+except ImportError:
+    HAS_COLORLOG = False
+
 
 # 日志根目录（项目根目录下）
 LOG_ROOT = Path("logs")
 
 # 确保日志目录存在
 LOG_ROOT.mkdir(parents=True, exist_ok=True)
+
+
+# 彩色日志格式配置
+COLOR_CONFIG = {
+    'DEBUG': 'green',
+    'INFO': 'cyan',
+    'WARNING': 'yellow',
+    'ERROR': 'red',
+    'CRITICAL': 'bold_red',
+}
 
 
 class Logger:
@@ -27,6 +44,10 @@ class Logger:
         'error': logging.ERROR,
         'critical': logging.CRITICAL
     }
+    
+    # 类级别共享的格式器
+    _color_formatter = None
+    _normal_formatter = None
     
     def __init__(self, module_name: str, level: str = 'info', 
                  log_to_file: bool = True, log_to_console: bool = True):
@@ -47,17 +68,33 @@ class Logger:
         if self.logger.handlers:
             return
         
-        # 日志格式
-        formatter = logging.Formatter(
-            fmt='[%(asctime)s.%(msecs)03d] [%(levelname)s] [%(name)s] - %(message)s',
-            datefmt='%Y-%m-%d %H:%M:%S'
-        )
+        # 初始化格式器（只在第一次创建时初始化）
+        if Logger._color_formatter is None or Logger._normal_formatter is None:
+            # 彩色格式（仅用于控制台）
+            if HAS_COLORLOG:
+                Logger._color_formatter = colorlog.ColoredFormatter(
+                    fmt='[%(log_color)s%(levelname)s%(reset)s] '
+                        '[%(cyan)s%(name)s%(reset)s] - '
+                        '%(log_color)s%(message)s',
+                    datefmt='%Y-%m-%d %H:%M:%S',
+                    log_colors=COLOR_CONFIG
+                )
+            
+            # 普通格式（用于文件和控制台无 colorlog 时）
+            Logger._normal_formatter = logging.Formatter(
+                fmt='[%(asctime)s.%(msecs)03d] [%(levelname)s] [%(name)s] - %(message)s',
+                datefmt='%Y-%m-%d %H:%M:%S'
+            )
         
         # 控制台 handler
         if log_to_console:
             console_handler = logging.StreamHandler()
             console_handler.setLevel(self.LEVELS.get(level.lower(), logging.INFO))
-            console_handler.setFormatter(formatter)
+            # 优先使用彩色格式
+            if HAS_COLORLOG and Logger._color_formatter:
+                console_handler.setFormatter(Logger._color_formatter)
+            else:
+                console_handler.setFormatter(Logger._normal_formatter)
             self.logger.addHandler(console_handler)
         
         # 文件 handler
@@ -78,7 +115,7 @@ class Logger:
                 encoding='utf-8'
             )
             file_handler.setLevel(self.LEVELS.get(level.lower(), logging.INFO))
-            file_handler.setFormatter(formatter)
+            file_handler.setFormatter(Logger._normal_formatter)
             self.logger.addHandler(file_handler)
     
     def debug(self, msg: str):

@@ -6,10 +6,10 @@ from fastapi import APIRouter, HTTPException
 from typing import List, Dict, Any
 from datetime import datetime
 import json
-import redis
 
-from src.storage.database import Database
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
 from src.storage.redis_client import get_redis_client
+from src.storage.task import SentimentTaskConfig, CollectorTaskConfig, DailyReportConfig
 from config import get_config
 
 config = get_config()
@@ -32,133 +32,76 @@ async def get_all_tasks():
     from src.storage.redis_task_queue import redis_task_queue
     
     result = []
-    db = Database(config.database.path)
+    db = SQLAlchemyDatabase(config.database.path)
     
     # 从 Redis 获取所有已启用任务
     registries = redis_task_queue.get_all_tasks()
     
-    for registry in registries:
-        task_id = registry['task_id']
-        task_type = registry['task_type']
-        
-        if task_type == 'sentiment':
-            query = """
-                SELECT id, name, description, task_type,
-                       time_range_hours, batch_size, cron_expression,
-                       enabled, total_runs, success_runs, failed_runs,
-                       last_run, next_run, total_analyzed
-                FROM sentiment_task_config
-                WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-            """
-            cursor = db.execute(query, {'id': task_id})
-            row = cursor.fetchone()
-            if not row:
-                continue
+    with db.session_scope() as session:
+        for registry in registries:
+            task_id = registry['task_id']
+            task_type = registry['task_type']
             
-            task_dict = {
-                'task_id': row[0],
-                'name': row[1],
-                'description': row[2],
-                'task_type': 'sentiment',
-                'time_range_hours': row[4],
-                'batch_size': row[5],
-                'cron_expression': row[6],
-                'enabled': True,
-                'total_runs': row[8] or 0,
-                'success_runs': row[9] or 0,
-                'failed_runs': row[10] or 0,
-                'last_run': row[11],
-                'next_run': row[12],
-                'next_run_time': row[12],
-                'total_analyzed': row[13] or 0,
-            }
-        
-        elif task_type == 'collector':
-            query = """
-                SELECT id, name, description, task_type, target, target_code,
-                       data_sources, collection_interval, cron_expression,
-                       enabled, total_runs, success_runs, failed_runs,
-                       last_run, next_run, total_collected
-                FROM collector_task_config
-                WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-            """
-            cursor = db.execute(query, {'id': task_id})
-            row = cursor.fetchone()
-            if not row:
+            try:
+                if task_type == 'sentiment':
+                    task = session.query(SentimentTaskConfig).filter(
+                        SentimentTaskConfig.id == task_id,
+                        (SentimentTaskConfig.is_deleted == False) | (SentimentTaskConfig.is_deleted == None)
+                    ).first()
+                    if not task:
+                        continue
+                    
+                    task_dict = task.to_dict()
+                    task_dict['task_type'] = 'sentiment'
+                
+                elif task_type == 'collector':
+                    task = session.query(CollectorTaskConfig).filter(
+                        CollectorTaskConfig.id == task_id,
+                        (CollectorTaskConfig.is_deleted == False) | (CollectorTaskConfig.is_deleted == None)
+                    ).first()
+                    if not task:
+                        continue
+                    
+                    task_dict = task.to_dict()
+                    task_dict['task_type'] = 'collector'
+                
+                elif task_type == 'daily_report':
+                    task = session.query(DailyReportConfig).filter(
+                        DailyReportConfig.id == task_id
+                    ).first()
+                    if not task:
+                        continue
+                    
+                    task_dict = task.to_dict()
+                    task_dict['task_type'] = 'daily_report'
+                    task_dict['name'] = '日报生成'
+                    task_dict['description'] = '每日自动生成 A 股市场日报'
+                else:
+                    continue
+                
+                # 从 Redis 获取实时运行状态
+                try:
+                    redis_key = f"task:status:{task_dict['id']}"
+                    redis_data = redis_client.get(redis_key)
+                    if redis_data:
+                        status_info = json.loads(redis_data)
+                        redis_status = status_info.get('status', 'pending')
+                        task_dict['status'] = redis_status
+                        task_dict['is_running'] = redis_status == 'running'
+                        task_dict['celery_task_id'] = status_info.get('celery_task_id')
+                    else:
+                        task_dict['status'] = 'pending'
+                        task_dict['is_running'] = False
+                except Exception:
+                    task_dict['status'] = 'pending'
+                    task_dict['is_running'] = False
+                
+                result.append(task_dict)
+            except Exception as e:
+                from src.monitor.logger import services_logger
+                services_logger.error(f"获取任务 {task_type}:{task_id} 详情失败：{e}")
                 continue
-            
-            task_dict = {
-                'task_id': row[0],
-                'name': row[1],
-                'description': row[2],
-                'task_type': 'collector',
-                'collector_task_type': row[3],
-                'target': row[4],
-                'target_code': row[5],
-                'data_sources': row[6],
-                'collection_interval': row[7],
-                'cron_expression': row[8],
-                'enabled': True,
-                'total_runs': row[10] or 0,
-                'success_runs': row[11] or 0,
-                'failed_runs': row[12] or 0,
-                'last_run': row[13],
-                'next_run': row[14],
-                'next_run_time': row[14],
-                'total_collected': row[15] or 0,
-            }
-        
-        elif task_type == 'daily_report':
-            query = """
-                SELECT id, cron_expression, enabled, sectors, stocks,
-                       kline_period, kline_pred_len,
-                       total_runs, success_runs, failed_runs,
-                       last_run, next_run
-                FROM daily_report_config
-                WHERE id = :id
-            """
-            cursor = db.execute(query, {'id': task_id})
-            row = cursor.fetchone()
-            if not row:
-                continue
-            
-            task_dict = {
-                'task_id': row[0],
-                'name': '日报生成',
-                'description': '每日自动生成 A 股市场日报',
-                'task_type': 'daily_report',
-                'cron_expression': row[1],
-                'enabled': True,
-                'total_runs': row[7] or 0,
-                'success_runs': row[8] or 0,
-                'failed_runs': row[9] or 0,
-                'last_run': row[10],
-                'next_run': row[11],
-                'next_run_time': row[11],
-            }
-        else:
-            continue
-        
-        # 从 Redis 获取实时运行状态
-        try:
-            redis_key = f"task:status:{task_dict['task_id']}"
-            redis_data = redis_client.get(redis_key)
-            if redis_data:
-                status_info = json.loads(redis_data)
-                redis_status = status_info.get('status', 'pending')
-                task_dict['status'] = redis_status
-                task_dict['is_running'] = redis_status == 'running'
-                task_dict['celery_task_id'] = status_info.get('celery_task_id')
-            else:
-                task_dict['status'] = 'pending'
-                task_dict['is_running'] = False
-        except Exception:
-            task_dict['status'] = 'pending'
-            task_dict['is_running'] = False
-        
-        result.append(task_dict)
     
-    db.close()
     return result
 
 
@@ -188,46 +131,30 @@ async def get_task(task_id: str):
     task_id_int = int(task_id)
     task_type = registry['task_type']
     
-    db = Database(config.database.path)
+    db = SQLAlchemyDatabase(config.database.path)
     
-    if task_type == 'sentiment':
-        query = """
-            SELECT id, name, description, task_type, time_range_hours, batch_size,
-                   cron_expression, enabled, total_runs, success_runs, failed_runs,
-                   last_run, next_run, total_analyzed
-            FROM sentiment_task_config
-            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-        """
-    elif task_type == 'collector':
-        query = """
-            SELECT id, name, description, task_type, target, target_code,
-                   data_sources, collection_interval, cron_expression,
-                   enabled, total_runs, success_runs, failed_runs,
-                   last_run, next_run, total_collected
-            FROM collector_task_config
-            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-        """
-    elif task_type == 'daily_report':
-        query = """
-            SELECT id, cron_expression, enabled, sectors, stocks,
-                   kline_period, kline_pred_len,
-                   total_runs, success_runs, failed_runs,
-                   last_run, next_run
-            FROM daily_report_config
-            WHERE id = :id
-        """
-    else:
-        db.close()
-        raise HTTPException(status_code=404, detail="任务不存在")
-    
-    cursor = db.execute(query, {'id': task_id_int})
-    row = cursor.fetchone()
-    db.close()
-    
-    if not row:
-        raise HTTPException(status_code=404, detail="任务不存在")
-    
-    return {'task_id': row[0], 'task_type': task_type, 'data': row}
+    with db.session_scope() as session:
+        if task_type == 'sentiment':
+            task = session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.id == task_id_int,
+                (SentimentTaskConfig.is_deleted == False) | (SentimentTaskConfig.is_deleted == None)
+            ).first()
+        elif task_type == 'collector':
+            task = session.query(CollectorTaskConfig).filter(
+                CollectorTaskConfig.id == task_id_int,
+                (CollectorTaskConfig.is_deleted == False) | (CollectorTaskConfig.is_deleted == None)
+            ).first()
+        elif task_type == 'daily_report':
+            task = session.query(DailyReportConfig).filter(
+                DailyReportConfig.id == task_id_int
+            ).first()
+        else:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        if not task:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        
+        return {'task_id': task.id, 'task_type': task_type, 'data': task.to_dict()}
 
 
 @router.post("/{task_id}/start")
@@ -267,49 +194,45 @@ async def start_task(task_id: str):
     except json.JSONDecodeError:
         pass
     
+    db = SQLAlchemyDatabase(config.database.path)
+    
     # 根据任务类型提交到 Celery
     if task_type == 'sentiment':
-        db = Database(config.database.path)
-        query = """
-            SELECT name, time_range_hours, batch_size, cron_expression
-            FROM sentiment_task_config
-            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-        """
-        cursor = db.execute(query, {'id': tid})
-        row = cursor.fetchone()
-        db.close()
-        
-        if not row:
-            raise HTTPException(status_code=404, detail="任务配置不存在")
-        
-        celery_task = execute_sentiment_task.apply_async(
-            args=[tid, row[0], row[1], row[2], row[3]],
-            queue='sentiment'
-        )
+        with db.session_scope() as session:
+            task = session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.id == tid,
+                (SentimentTaskConfig.is_deleted == False) | (SentimentTaskConfig.is_deleted == None)
+            ).first()
+            
+            if not task:
+                raise HTTPException(status_code=404, detail="任务配置不存在")
+            
+            celery_task = execute_sentiment_task.apply_async(
+                args=[tid, task.name, task.time_range_hours, task.batch_size, task.cron_expression],
+                queue='sentiment'
+            )
+    
     elif task_type == 'collector':
-        db = Database(config.database.path)
-        query = """
-            SELECT name, task_type, target, target_code, data_sources
-            FROM collector_task_config
-            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-        """
-        cursor = db.execute(query, {'id': tid})
-        row = cursor.fetchone()
-        db.close()
-        
-        if not row:
-            raise HTTPException(status_code=404, detail="任务配置不存在")
-        
-        class TaskConfig:
-            def __init__(self, data):
-                self.id = data[0]
-                self.task_type = data[1]
-                self.target = data[2]
-                self.target_code = data[3]
-                self.target_name = data[2]
-        
-        task_config = TaskConfig((tid, row[1], row[2], row[3], row[4]))
-        run_task_by_config(task_config)
+        with db.session_scope() as session:
+            task = session.query(CollectorTaskConfig).filter(
+                CollectorTaskConfig.id == tid,
+                (CollectorTaskConfig.is_deleted == False) | (CollectorTaskConfig.is_deleted == None)
+            ).first()
+            
+            if not task:
+                raise HTTPException(status_code=404, detail="任务配置不存在")
+            
+            class TaskConfig:
+                def __init__(self, data):
+                    self.id = data.id
+                    self.task_type = data.task_type
+                    self.target = data.target
+                    self.target_code = data.target_code
+                    self.target_name = data.target
+            
+            task_config = TaskConfig(task)
+            run_task_by_config(task_config)
+    
     else:
         raise HTTPException(status_code=400, detail=f"不支持的任务类型：{task_type}")
     
@@ -356,32 +279,31 @@ async def enable_task(task_id: str):
     from src.storage.redis_task_queue import redis_task_queue
     
     tid = int(task_id)
-    db = Database(config.database.path)
+    db = SQLAlchemyDatabase(config.database.path)
     
-    # 查找任务类型
-    for table, task_type in [
-        ('sentiment_task_config', 'sentiment'),
-        ('collector_task_config', 'collector'),
-        ('daily_report_config', 'daily_report')
-    ]:
-        query = f"SELECT id FROM {table} WHERE id = :id"
-        if table != 'daily_report_config':
-            query += " AND (is_deleted = FALSE OR is_deleted IS NULL)"
-        
-        cursor = db.execute(query, {'id': tid})
-        row = cursor.fetchone()
-        if row:
-            query = f"UPDATE {table} SET enabled = TRUE WHERE id = :id"
-            db.execute(query, {'id': tid})
-            db.commit()
+    with db.session_scope() as session:
+        # 查找任务类型
+        for model, task_type in [
+            (SentimentTaskConfig, 'sentiment'),
+            (CollectorTaskConfig, 'collector'),
+            (DailyReportConfig, 'daily_report')
+        ]:
+            query = session.query(model)
+            if model != DailyReportConfig:
+                query = query.filter(
+                    (model.is_deleted == False) | (model.is_deleted == None)
+                )
             
-            # 添加到 Redis 队列
-            redis_task_queue.add_task(tid, task_type)
-            
-            db.close()
-            return {'success': True, 'message': '任务已启用'}
+            task = query.filter(model.id == tid).first()
+            if task:
+                task.enabled = True
+                session.flush()
+                
+                # 添加到 Redis 队列
+                redis_task_queue.add_task(tid, task_type)
+                
+                return {'success': True, 'message': '任务已启用'}
     
-    db.close()
     raise HTTPException(status_code=404, detail="任务不存在")
 
 
@@ -391,39 +313,38 @@ async def disable_task(task_id: str):
     from src.storage.redis_task_queue import redis_task_queue
     
     tid = int(task_id)
-    db = Database(config.database.path)
+    db = SQLAlchemyDatabase(config.database.path)
     
-    # 查找任务类型
-    for table, task_type in [
-        ('sentiment_task_config', 'sentiment'),
-        ('collector_task_config', 'collector'),
-        ('daily_report_config', 'daily_report')
-    ]:
-        query = f"SELECT id FROM {table} WHERE id = :id"
-        if table != 'daily_report_config':
-            query += " AND (is_deleted = FALSE OR is_deleted IS NULL)"
-        
-        cursor = db.execute(query, {'id': tid})
-        row = cursor.fetchone()
-        if row:
-            query = f"UPDATE {table} SET enabled = FALSE WHERE id = :id"
-            db.execute(query, {'id': tid})
-            db.commit()
+    with db.session_scope() as session:
+        # 查找任务类型
+        for model, task_type in [
+            (SentimentTaskConfig, 'sentiment'),
+            (CollectorTaskConfig, 'collector'),
+            (DailyReportConfig, 'daily_report')
+        ]:
+            query = session.query(model)
+            if model != DailyReportConfig:
+                query = query.filter(
+                    (model.is_deleted == False) | (model.is_deleted == None)
+                )
             
-            # 从 Redis 队列移除
-            redis_task_queue.remove_task(tid, task_type)
-            
-            # 清理 Redis 状态
-            try:
-                redis_key = f"task:status:{tid}"
-                redis_client.delete(redis_key)
-            except Exception:
-                pass
-            
-            db.close()
-            return {'success': True, 'message': '任务已禁用'}
+            task = query.filter(model.id == tid).first()
+            if task:
+                task.enabled = False
+                session.flush()
+                
+                # 从 Redis 队列移除
+                redis_task_queue.remove_task(tid, task_type)
+                
+                # 清理 Redis 状态
+                try:
+                    redis_key = f"task:status:{tid}"
+                    redis_client.delete(redis_key)
+                except Exception:
+                    pass
+                
+                return {'success': True, 'message': '任务已禁用'}
     
-    db.close()
     raise HTTPException(status_code=404, detail="任务不存在")
 
 
@@ -439,45 +360,38 @@ async def get_task_stats():
     
     registries = redis_task_queue.get_all_tasks()
     
-    db = Database(config.database.path)
+    db = SQLAlchemyDatabase(config.database.path)
     
     total_runs = 0
     success_runs = 0
     failed_runs = 0
     
-    for registry in registries:
-        task_id = registry['task_id']
-        task_type = registry['task_type']
-        
-        if task_type == 'sentiment':
-            query = """
-                SELECT total_runs, success_runs, failed_runs
-                FROM sentiment_task_config
-                WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-            """
-        elif task_type == 'collector':
-            query = """
-                SELECT total_runs, success_runs, failed_runs
-                FROM collector_task_config
-                WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-            """
-        elif task_type == 'daily_report':
-            query = """
-                SELECT total_runs, success_runs, failed_runs
-                FROM daily_report_config
-                WHERE id = :id
-            """
-        else:
-            continue
-        
-        cursor = db.execute(query, {'id': task_id})
-        row = cursor.fetchone()
-        if row:
-            total_runs += row[0] or 0
-            success_runs += row[1] or 0
-            failed_runs += row[2] or 0
-    
-    db.close()
+    with db.session_scope() as session:
+        for registry in registries:
+            task_id = registry['task_id']
+            task_type = registry['task_type']
+            
+            if task_type == 'sentiment':
+                task = session.query(SentimentTaskConfig).filter(
+                    SentimentTaskConfig.id == task_id,
+                    (SentimentTaskConfig.is_deleted == False) | (SentimentTaskConfig.is_deleted == None)
+                ).first()
+            elif task_type == 'collector':
+                task = session.query(CollectorTaskConfig).filter(
+                    CollectorTaskConfig.id == task_id,
+                    (CollectorTaskConfig.is_deleted == False) | (CollectorTaskConfig.is_deleted == None)
+                ).first()
+            elif task_type == 'daily_report':
+                task = session.query(DailyReportConfig).filter(
+                    DailyReportConfig.id == task_id
+                ).first()
+            else:
+                continue
+            
+            if task:
+                total_runs += task.total_runs or 0
+                success_runs += task.success_runs or 0
+                failed_runs += task.failed_runs or 0
     
     total_tasks = len(registries)
     enabled_tasks = total_tasks

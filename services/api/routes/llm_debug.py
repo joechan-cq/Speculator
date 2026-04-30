@@ -7,21 +7,11 @@ from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 import json
 import sys
-import logging
 
-# 配置根 logger 输出到控制台（如果还没有 handler）
-root_logger = logging.getLogger()
-if not root_logger.handlers:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(logging.Formatter(
-        fmt='[%(asctime)s] [%(levelname)s] [%(name)s] - %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
-    ))
-    root_logger.addHandler(handler)
-    root_logger.setLevel(logging.INFO)
+from src.monitor.logger import get_services_logger
 
-logger = logging.getLogger("llm_debug")
-logger.setLevel(logging.INFO)
+# 使用统一的 logger
+logger = get_services_logger()
 
 router = APIRouter(prefix="/debug", tags=["debug"])
 

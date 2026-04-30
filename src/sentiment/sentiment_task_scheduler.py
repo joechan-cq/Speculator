@@ -1,16 +1,17 @@
 """
-情绪分析 Celery 任务
-将情绪分析任务从 asyncio 迁移到 Celery，实现进程级隔离
+情绪分析任务调度器（重构版 - SQLAlchemy ORM）
 """
 from datetime import datetime, timedelta
-from typing import Dict, Any, List
+from typing import List, Dict, Any, Optional
+from sqlalchemy import or_
 from celery import shared_task
 from celery.utils.log import get_task_logger
 import redis
 import json
 
 from src.sentiment.analyzer import SentimentAnalyzer
-from src.storage.database import Database
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.task import SentimentTaskConfig, News
 from src.storage.redis_client import get_redis_client
 from config import get_config
 from src.monitor.logger import sentiment_logger
@@ -55,35 +56,41 @@ def update_sentiment_task_status(task_id: int, status: str, **kwargs):
     logger.info(f"情绪分析任务 {task_id} 状态更新：{status}")
 
 
-def query_news_for_analysis(task_id: int, time_range_hours: int = 24) -> List[int]:
+def _query_news_ids_for_analysis(time_range_hours: int = 24) -> List[int]:
     """
-    查询待分析的新闻 ID 列表
+    查询待分析的新闻 ID 列表（使用 SQLAlchemy ORM）
     
     Args:
-        task_id: 任务 ID
-        time_range_hours: 时间范围（小时）
+        time_range_hours: 时间范围（小时），0 表示不限
         
     Returns:
         list: 新闻 ID 列表
     """
-    db = Database(config.database.path)
+    from sqlalchemy import and_
     
-    query = """
-        SELECT id FROM news
-        WHERE (sentiment_label IS NULL OR sentiment_label = '')
-    """
-    params = {}
+    db = SQLAlchemyDatabase(config.database.path)
     
-    if time_range_hours and time_range_hours > 0:
-        cutoff_time = datetime.now() - timedelta(hours=time_range_hours)
-        query += " AND created_at >= :cutoff_time"
-        params['cutoff_time'] = cutoff_time.isoformat()
-    
-    query += " ORDER BY created_at DESC"
-    
-    cursor = db.execute(query, params)
-    news_ids = [row[0] for row in cursor.fetchall()]
-    db.close()
+    with db.session_scope() as session:
+        # 构建查询条件
+        conditions = [
+            or_(
+                News.sentiment_label.is_(None),
+                News.sentiment_label == ''
+            )
+        ]
+        
+        if time_range_hours and time_range_hours > 0:
+            # 使用发布时间（publish_time）而不是入库时间（created_at）
+            cutoff_time = datetime.now() - timedelta(hours=time_range_hours)
+            conditions.append(News.publish_time >= cutoff_time)
+        
+        # 执行查询
+        query = session.query(News.id).filter(and_(*conditions)).order_by(
+            News.publish_time.desc()
+        )
+        
+        results = query.all()
+        news_ids = [row[0] for row in results]
     
     return news_ids
 
@@ -117,13 +124,10 @@ def execute_sentiment_analysis_core(
         }
         analyzer = SentimentAnalyzer.from_config(analyzer_config)
         
-        db = Database(config.database.path)
-        
         # 加载新闻对象
-        news_items = _load_news_items(db, news_ids)
+        news_items = _load_news_items(news_ids)
         
         if not news_items:
-            db.close()
             return {
                 'success': True,
                 'total': 0,
@@ -144,14 +148,12 @@ def execute_sentiment_analysis_core(
                 result = analyzer.analyze(news_item)
                 
                 # 立即保存到数据库
-                _save_result_to_db(db, news_item.id, result)
+                _save_result_to_db(news_item.id, result)
                 analyzed += 1
                 
             except Exception as e:
                 sentiment_logger.error(f"分析或保存失败（新闻 ID: {news_item.id}）: {e}")
                 failed += 1
-        
-        db.close()
         
         return {
             'success': True,
@@ -171,12 +173,11 @@ def execute_sentiment_analysis_core(
         }
 
 
-def _load_news_items(db, news_ids: List[int]):
+def _load_news_items(news_ids: List[int]):
     """
-    从数据库加载新闻对象
+    从数据库加载新闻对象（使用 SQLAlchemy ORM）
     
     Args:
-        db: 数据库连接
         news_ids: 新闻 ID 列表
         
     Returns:
@@ -185,72 +186,60 @@ def _load_news_items(db, news_ids: List[int]):
     if not news_ids:
         return []
     
-    placeholders = ','.join(['?' for _ in news_ids])
-    query = f"""
-        SELECT id, title, content, source, url, publish_time, 
-               news_type, target_code, keywords
-        FROM news
-        WHERE id IN ({placeholders})
-    """
-    cursor = db.execute(query, tuple(news_ids))
+    db = SQLAlchemyDatabase(config.database.path)
     
-    news_items = []
-    for row in cursor.fetchall():
-        news_items.append(type('NewsItem', (), {
-            'id': row[0],
-            'title': row[1],
-            'content': row[2] or '',
-            'source': row[3] or '',
-            'url': row[4],
-            'publish_time': row[5],
-            'news_type': row[6],
-            'target_code': row[7],
-            'keywords': row[8].split(',') if row[8] else []
-        })())
+    with db.session_scope() as session:
+        # 使用 ORM 查询新闻
+        news_items = session.query(News).filter(News.id.in_(news_ids)).all()
+        
+        # 转换为简单对象
+        result = []
+        for news in news_items:
+            result.append(type('NewsItem', (), {
+                'id': news.id,
+                'title': news.title,
+                'content': news.content or '',
+                'source': news.source or '',
+                'url': news.url,
+                'publish_time': news.publish_time,
+                'news_type': news.news_type,
+                'target_code': news.target_code,
+                'keywords': news.keywords.split(',') if news.keywords else []
+            })())
     
-    return news_items
+    return result
 
 
-def _save_result_to_db(db, news_id: int, result):
+def _save_result_to_db(news_id: int, result):
     """
-    保存分析结果到数据库
+    保存分析结果到数据库（使用 SQLAlchemy ORM）
     
     Args:
-        db: 数据库连接
         news_id: 新闻 ID
         result: 情绪分析结果
     """
+    from sqlalchemy import text
+    
     sentiment_logger.info(
         f"保存分析结果：新闻 ID={news_id}, "
         f"label={result.sentiment_label}, score={result.sentiment_score}, "
         f"importance={result.importance_score}"
     )
     
-    update_sql = """
-        UPDATE news SET 
-            sentiment_label = :sentiment_label,
-            sentiment_score = :sentiment_score,
-            importance_score = :importance_score,
-            keywords = :keywords,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = :news_id
-    """
+    db = SQLAlchemyDatabase(config.database.path)
     
-    cursor = db.execute(
-        update_sql,
-        {
-            'sentiment_label': result.sentiment_label,
-            'sentiment_score': round(result.sentiment_score, 4),
-            'importance_score': round(result.importance_score, 4),
-            'keywords': ','.join(result.keywords) if result.keywords else None,
-            'news_id': news_id
-        }
-    )
+    with db.session_scope() as session:
+        news = session.query(News).filter(News.id == news_id).first()
+        
+        if news:
+            news.sentiment_label = result.sentiment_label
+            news.sentiment_score = round(result.sentiment_score, 4)
+            news.importance_score = round(result.importance_score, 4)
+            news.keywords = ','.join(result.keywords) if result.keywords else None
+            news.updated_at = datetime.now()
+            session.flush()
     
-    if cursor.rowcount == 0:
-        sentiment_logger.warning(f"保存分析结果：新闻 ID={news_id} 未找到匹配的记录")
-    else:
-        sentiment_logger.info(f"保存分析结果成功：新闻 ID={news_id}")
+    sentiment_logger.info(f"保存分析结果成功：新闻 ID={news_id}")
 
 
 def update_task_next_run_time(task_id: int, cron_expression: str):
@@ -273,19 +262,19 @@ def update_task_next_run_time(task_id: int, cron_expression: str):
         return
     
     try:
-        db = Database(config.database.path)
-        update_sql = """
-            UPDATE sentiment_task_config
-            SET next_run = :next_run,
-                last_run = :last_run
-            WHERE id = :id
-        """
-        db.execute(update_sql, {
-            'next_run': next_run_time.isoformat(),
-            'last_run': datetime.now().isoformat(),
-            'id': task_id
-        })
-        db.close()
+        db = SQLAlchemyDatabase(config.database.path)
+        
+        with db.session_scope() as session:
+            task = session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.id == task_id
+            ).first()
+            
+            if task:
+                task.next_run = next_run_time
+                task.last_run = datetime.now()
+                session.flush()
+                
+                sentiment_logger.info(f"更新任务下次执行时间：ID={task_id}, next_run={next_run_time}")
     except Exception as e:
         sentiment_logger.error(f"更新任务下次执行时间失败：{e}")
 
@@ -320,7 +309,7 @@ def execute_sentiment_task(
         )
         
         # 查询待分析的新闻
-        news_ids = query_news_for_analysis(task_id, time_range_hours)
+        news_ids = _query_news_ids_for_analysis(time_range_hours)
         
         if not news_ids:
             sentiment_logger.info(f"任务 {task_name}：没有待分析的新闻")

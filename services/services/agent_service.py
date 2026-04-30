@@ -9,8 +9,9 @@ import logging
 from src.agents.stock_analyst_agent import AIStockAnalystAgent
 from src.agents.llm_client import LLMClient
 from services.services.config_service import get_config_service
+from src.monitor.logger import get_services_logger
 
-logger = logging.getLogger(__name__)
+logger = get_services_logger()
 
 
 class AgentService:
