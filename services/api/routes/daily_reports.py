@@ -42,13 +42,25 @@ async def get_daily_report_config():
             
             # 如果不存在，创建默认配置
             if not config_obj:
+                from croniter import croniter
+                
+                cron_expression = '0 8 * * *'
+                # 计算下次执行时间
+                next_run = None
+                try:
+                    cron = croniter(cron_expression, datetime.now())
+                    next_run = cron.get_next(datetime)
+                except Exception as e:
+                    services_logger.warning(f"计算下次执行时间失败：{e}")
+                
                 config_obj = DailyReportConfig(
-                    cron_expression='0 8 * * *',
+                    cron_expression=cron_expression,
                     enabled=True,
                     sectors=["沪深 A 股", "创业板"],
                     stocks=[],
                     kline_period='daily',
-                    kline_pred_len=7
+                    kline_pred_len=7,
+                    next_run=next_run
                 )
                 session.add(config_obj)
                 session.flush()
@@ -95,16 +107,23 @@ async def get_daily_report_config():
 async def update_daily_report_config(config_data: DailyReportConfigUpdate):
     """更新日报任务配置"""
     try:
-        import redis
         from croniter import croniter
         
         update_dict = config_data.dict(exclude_unset=True)
+        config_id = None
+        final_enabled = None
         
-        # 如果更新了 cron_expression 或启用任务，计算下次执行时间
-        if 'cron_expression' in update_dict or update_dict.get('enabled') is True:
-            with db.session_scope() as session:
-                config_obj = session.query(DailyReportConfig).first()
-                cron_expr = update_dict.get('cron_expression', config_obj.cron_expression if config_obj else None)
+        with db.session_scope() as session:
+            config_obj = session.query(DailyReportConfig).first()
+            
+            if not config_obj:
+                raise HTTPException(status_code=404, detail="日报配置不存在")
+            
+            config_id = config_obj.id
+            
+            # 如果更新了 cron_expression 或启用任务，计算下次执行时间
+            if 'cron_expression' in update_dict or update_dict.get('enabled') is True:
+                cron_expr = update_dict.get('cron_expression', config_obj.cron_expression)
                 
                 if cron_expr:
                     try:
@@ -114,25 +133,21 @@ async def update_daily_report_config(config_data: DailyReportConfigUpdate):
                         services_logger.info(f"已计算下次执行时间：{next_run}")
                     except Exception as e:
                         services_logger.warning(f"计算下次执行时间失败：{e}")
-        
-        with db.session_scope() as session:
-            config_obj = session.query(DailyReportConfig).first()
             
-            if not config_obj:
-                raise HTTPException(status_code=404, detail="日报配置不存在")
-            
+            # 更新配置
             for key, value in update_dict.items():
                 if hasattr(config_obj, key):
                     setattr(config_obj, key, value)
             
             session.flush()
+            final_enabled = config_obj.enabled
         
         # 如果启用了任务，清理 Redis 中的旧状态
-        if update_dict.get('enabled') is True:
+        if final_enabled:
             try:
                 from src.storage.redis_client import get_redis_client
                 redis_client = get_redis_client(db=2)
-                redis_key = f"task:status:{config_obj.id}"
+                redis_key = f"task:status:{config_id}"
                 redis_client.delete(redis_key)
                 services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
             except Exception as e:
@@ -141,12 +156,10 @@ async def update_daily_report_config(config_data: DailyReportConfigUpdate):
         # 同步 task_queue
         from src.storage.redis_task_queue import redis_task_queue
         
-        final_enabled = update_dict.get('enabled', config_obj.enabled)
-        
         if final_enabled:
-            redis_task_queue.add_task(config_obj.id, 'daily_report')
+            redis_task_queue.add_task(config_id, 'daily_report')
         else:
-            redis_task_queue.remove_task(config_obj.id, 'daily_report')
+            redis_task_queue.remove_task(config_id, 'daily_report')
         
         return {
             'success': True,

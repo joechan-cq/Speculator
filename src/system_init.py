@@ -208,19 +208,32 @@ class SystemInitializer:
         """
         try:
             from src.storage.task import DailyReportConfig
+            from croniter import croniter
+            from datetime import datetime
             
             with task_db.session_scope() as session:
                 config_obj = session.query(DailyReportConfig).first()
                 
                 if not config_obj:
                     services_logger.info("创建默认日报任务配置...")
+                    
+                    cron_expression = '0 8 * * *'
+                    # 计算下次执行时间
+                    next_run = None
+                    try:
+                        cron = croniter(cron_expression, datetime.now())
+                        next_run = cron.get_next(datetime)
+                    except Exception as e:
+                        services_logger.warning(f"计算下次执行时间失败：{e}")
+                    
                     config_obj = DailyReportConfig(
-                        cron_expression='0 8 * * *',
+                        cron_expression=cron_expression,
                         enabled=True,
                         sectors=["沪深 A 股", "创业板"],
                         stocks=[],
                         kline_period='daily',
-                        kline_pred_len=7
+                        kline_pred_len=7,
+                        next_run=next_run
                     )
                     session.add(config_obj)
                     services_logger.info("✓ 默认日报任务配置已创建")
