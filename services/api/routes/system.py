@@ -208,5 +208,5 @@ async def reload_system_config():
 
 
 # 添加 logger
-import logging
-logger = logging.getLogger(__name__)
+from src.monitor.logger import get_services_logger
+logger = get_services_logger()

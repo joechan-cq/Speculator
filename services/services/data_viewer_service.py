@@ -1,10 +1,10 @@
 """
-数据查看服务（API 适配层）
-调用 storage 和 collector 模块实现数据查看功能
+数据查看服务（重构版 - SQLAlchemy）
 """
 from typing import List, Dict, Any, Optional
-from src.storage.database import Database
-from src.storage.news_schema import init_database
+from sqlalchemy import text, func, or_, and_
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.task import CollectorTaskConfig
 from src.collector.collect_task_config_service import TaskConfigService
 from config import get_config
 
@@ -19,12 +19,9 @@ class DataViewerService:
     
     def _init_database(self):
         """初始化数据库表结构"""
-        db = Database(self.config.database.path)
-        db.connect()
-        try:
-            init_database(db)
-        finally:
-            db.close()
+        db = SQLAlchemyDatabase(self.config.database.path)
+        # init_database 会自动创建表，无需手动操作
+        # 如果需要手动初始化，可以在这里调用
     
     def get_tables(self) -> Dict[str, Any]:
         """获取所有可查看的表"""
@@ -62,35 +59,35 @@ class DataViewerService:
         keyword: Optional[str] = None
     ) -> Dict[str, Any]:
         """查询新闻数据"""
-        db = Database(self.config.database.path)
-        db.connect()
+        db = SQLAlchemyDatabase(self.config.database.path)
         
-        try:
+        with db.engine.connect() as conn:
             # 构建查询条件
-            conditions = []
-            params = []
+            conditions = ["1=1"]
+            params = {}
             
             if news_type:
-                conditions.append("news_type = ?")
-                params.append(news_type)
+                conditions.append("news_type = :news_type")
+                params['news_type'] = news_type
             
             if target_code:
-                conditions.append("target_code = ?")
-                params.append(target_code)
+                conditions.append("target_code = :target_code")
+                params['target_code'] = target_code
             
             if keyword:
-                conditions.append("(title LIKE ? OR content LIKE ?)")
-                params.extend([f"%{keyword}%", f"%{keyword}%"])
+                conditions.append("(title LIKE :keyword1 OR content LIKE :keyword2)")
+                params['keyword1'] = f"%{keyword}%"
+                params['keyword2'] = f"%{keyword}%"
             
-            where_clause = " AND ".join(conditions) if conditions else "1=1"
+            where_clause = " AND ".join(conditions)
             
             # 查询总数
-            count_sql = f"SELECT COUNT(*) FROM news WHERE {where_clause}"
-            total = db.execute(count_sql, params).fetchone()[0]
+            count_sql = text(f"SELECT COUNT(*) FROM news WHERE {where_clause}")
+            total = conn.execute(count_sql, params).scalar()
             
             # 分页查询
             offset = (page - 1) * page_size
-            sql = f"""
+            sql = text(f"""
                 SELECT id, title, content, source, url, publish_time, 
                        news_type, target_code, target_name, keywords,
                        summary, tags, sentiment_score, sentiment_label,
@@ -98,26 +95,26 @@ class DataViewerService:
                 FROM news
                 WHERE {where_clause}
                 ORDER BY publish_time DESC
-                LIMIT ? OFFSET ?
-            """
-            params.extend([page_size, offset])
+                LIMIT :limit OFFSET :offset
+            """)
             
-            cursor = db.execute(sql, params)
-            rows = cursor.fetchall()
+            params['limit'] = page_size
+            params['offset'] = offset
+            
+            result = conn.execute(sql, params)
+            rows = result.fetchall()
             
             # 转换为字典列表
-            columns = [description[0] for description in cursor.description]
+            columns = result.keys()
             data = [dict(zip(columns, row)) for row in rows]
-            
-            return {
-                "data": data,
-                "total": total,
-                "page": page,
-                "page_size": page_size,
-                "total_pages": (total + page_size - 1) // page_size
-            }
-        finally:
-            db.close()
+        
+        return {
+            "data": data,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": (total + page_size - 1) // page_size
+        }
     
     def get_collection_log(
         self,
@@ -127,31 +124,32 @@ class DataViewerService:
         source: Optional[str] = None
     ) -> Dict[str, Any]:
         """查询采集日志"""
-        db = Database(self.config.database.path)
-        db.connect()
+        from sqlalchemy import text
         
-        try:
+        db = SQLAlchemyDatabase(self.config.database.path)
+        
+        with db.engine.connect() as conn:
             # 构建查询条件
-            conditions = []
-            params = []
+            conditions = ["1=1"]
+            params = {}
             
             if status:
-                conditions.append("status = ?")
-                params.append(status)
+                conditions.append("status = :status")
+                params['status'] = status
             
             if source:
-                conditions.append("source = ?")
-                params.append(source)
+                conditions.append("source = :source")
+                params['source'] = source
             
-            where_clause = " AND ".join(conditions) if conditions else "1=1"
+            where_clause = " AND ".join(conditions)
             
             # 查询总数
-            count_sql = f"SELECT COUNT(*) FROM collection_log WHERE {where_clause}"
-            total = db.execute(count_sql, params).fetchone()[0]
+            count_sql = text(f"SELECT COUNT(*) FROM collection_log WHERE {where_clause}")
+            total = conn.execute(count_sql, params).scalar()
             
             # 分页查询
             offset = (page - 1) * page_size
-            sql = f"""
+            sql = text(f"""
                 SELECT id, source, news_type, target_code,
                        total_count, new_count, duplicate_count, error_count,
                        start_time, end_time, created_at,
@@ -159,25 +157,26 @@ class DataViewerService:
                 FROM collection_log
                 WHERE {where_clause}
                 ORDER BY created_at DESC
-                LIMIT ? OFFSET ?
-            """
-            params.extend([page_size, offset])
+                LIMIT :limit OFFSET :offset
+            """)
             
-            cursor = db.execute(sql, params)
-            rows = cursor.fetchall()
+            params['limit'] = page_size
+            params['offset'] = offset
             
-            columns = [description[0] for description in cursor.description]
+            result = conn.execute(sql, params)
+            rows = result.fetchall()
+            
+            # 转换为字典列表
+            columns = result.keys()
             data = [dict(zip(columns, row)) for row in rows]
-            
-            return {
-                "data": data,
-                "total": total,
-                "page": page,
-                "page_size": page_size,
-                "total_pages": (total + page_size - 1) // page_size
-            }
-        finally:
-            db.close()
+        
+        return {
+            "data": data,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": (total + page_size - 1) // page_size
+        }
     
     def get_task_configs(
         self,
@@ -187,77 +186,57 @@ class DataViewerService:
         task_type: Optional[str] = None
     ) -> Dict[str, Any]:
         """查询任务配置"""
-        db = Database(self.config.database.path)
-        db.connect()
+        db = SQLAlchemyDatabase(self.config.database.path)
         
-        try:
+        with db.session_scope() as session:
             # 构建查询条件
+            query = session.query(CollectorTaskConfig)
+            
             conditions = []
-            params = []
             
             if enabled is not None:
-                conditions.append("enabled = ?")
-                params.append(1 if enabled else 0)
+                conditions.append(CollectorTaskConfig.enabled == enabled)
             
             if task_type:
-                conditions.append("task_type = ?")
-                params.append(task_type)
+                conditions.append(CollectorTaskConfig.task_type == task_type)
             
-            where_clause = " AND ".join(conditions) if conditions else "1=1"
+            if conditions:
+                query = query.filter(and_(*conditions))
             
             # 查询总数
-            count_sql = f"SELECT COUNT(*) FROM task_configs WHERE {where_clause}"
-            total = db.execute(count_sql, params).fetchone()[0]
+            total = query.count()
             
             # 分页查询
             offset = (page - 1) * page_size
-            sql = f"""
-                SELECT id, name, task_type, description,
-                       target_code, target_name,
-                       collection_interval, retry_times, retry_interval,
-                       enabled, is_running,
-                       last_run, next_run,
-                       total_runs, success_runs, failed_runs, total_news,
-                       created_at, updated_at, extra_params
-                FROM task_configs
-                WHERE {where_clause}
-                ORDER BY created_at DESC
-                LIMIT ? OFFSET ?
-            """
-            params.extend([page_size, offset])
+            configs = query.order_by(CollectorTaskConfig.created_at.desc()).offset(offset).limit(page_size).all()
             
-            cursor = db.execute(sql, params)
-            rows = cursor.fetchall()
-            
-            columns = [description[0] for description in cursor.description]
-            data = [dict(zip(columns, row)) for row in rows]
-            
-            return {
-                "data": data,
-                "total": total,
-                "page": page,
-                "page_size": page_size,
-                "total_pages": (total + page_size - 1) // page_size
-            }
-        finally:
-            db.close()
+            # 转换为字典列表
+            data = [config.to_dict() for config in configs]
+        
+        return {
+            "data": data,
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "total_pages": (total + page_size - 1) // page_size
+        }
     
     def get_system_config(self) -> Dict[str, Any]:
         """查询系统配置"""
-        db = Database(self.config.database.path)
-        db.connect()
+        from sqlalchemy import text
         
-        try:
-            sql = "SELECT key, value, description, updated_at FROM config ORDER BY key"
-            cursor = db.execute(sql)
-            rows = cursor.fetchall()
+        db = SQLAlchemyDatabase(self.config.database.path)
+        
+        with db.engine.connect() as conn:
+            sql = text("SELECT key, value, description, updated_at FROM config ORDER BY key")
+            result = conn.execute(sql)
+            rows = result.fetchall()
             
-            columns = [description[0] for description in cursor.description]
+            # 转换为字典列表
+            columns = result.keys()
             data = [dict(zip(columns, row)) for row in rows]
-            
-            return {
-                "data": data,
-                "total": len(data)
-            }
-        finally:
-            db.close()
+        
+        return {
+            "data": data,
+            "total": len(data)
+        }

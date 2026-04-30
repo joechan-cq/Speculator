@@ -8,9 +8,10 @@ import akshare as ak
 import pandas as pd
 import numpy as np
 from typing import Dict, Any, Optional
-import logging
 
-logger = logging.getLogger(__name__)
+from ..monitor.logger import get_market_data_logger
+
+logger = get_market_data_logger()
 
 
 class ValuationDataService:

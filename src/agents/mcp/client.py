@@ -7,12 +7,13 @@ MCP Client - 用于连接外部 MCP Server
 3. 作为本地 Tools 的扩展
 """
 import asyncio
-import logging
 from typing import Any, Dict, List, Optional
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-logger = logging.getLogger(__name__)
+from ...monitor.logger import get_agent_logger
+
+logger = get_agent_logger()
 
 try:
     from mcp import ClientSession, StdioServerParameters

@@ -1,12 +1,13 @@
 """
-日报生成任务实现
+日报生成任务实现（重构版 - SQLAlchemy ORM）
 """
 from datetime import datetime
 from typing import Dict, Any
+from sqlalchemy import text
 from src.tasks.base_task import BaseTask, TaskType, TaskStatus
 from src.agents.daily_report_agent import DailyReportAgent
 from src.agents.llm_client import get_llm_client
-from src.storage.database import Database
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
 from config import get_config
 from src.monitor.logger import services_logger
 
@@ -185,45 +186,32 @@ class DailyReportTask(BaseTask):
     
     def _save_report_to_db(self, content: str):
         """
-        保存日报到数据库
+        保存日报到数据库（使用 SQLAlchemy ORM）
         
         Args:
             content: 日报内容
         """
         try:
-            db = Database(config.database.path)
-            
-            insert_sql = """
-                INSERT INTO daily_reports (
-                    report_date,
-                    content,
-                    generated_at,
-                    config_snapshot,
-                    status
-                ) VALUES (
-                    :report_date,
-                    :content,
-                    :generated_at,
-                    :config_snapshot,
-                    :status
-                )
-            """
-            
-            config_snapshot = {
-                'sectors': self.sectors,
-                'stocks': self.stocks,
-                'kline_period': self.kline_period,
-                'kline_pred_len': self.kline_pred_len
-            }
-            
             import json
-            db.execute(insert_sql, {
-                'report_date': datetime.now().strftime("%Y-%m-%d"),
-                'content': content,
-                'generated_at': datetime.now().isoformat(),
-                'config_snapshot': json.dumps(config_snapshot, ensure_ascii=False),
-                'status': 'success'
-            })
+            from src.storage.task import DailyReport
+            
+            db = SQLAlchemyDatabase(config.database.path)
+            
+            with db.session_scope() as session:
+                report = DailyReport(
+                    report_date=datetime.now().strftime("%Y-%m-%d"),
+                    content=content,
+                    generated_at=datetime.now(),
+                    config_snapshot=json.dumps({
+                        'sectors': self.sectors,
+                        'stocks': self.stocks,
+                        'kline_period': self.kline_period,
+                        'kline_pred_len': self.kline_pred_len
+                    }, ensure_ascii=False),
+                    status='success'
+                )
+                session.add(report)
+                session.flush()
             
             services_logger.info(f"日报已保存到数据库")
             
@@ -233,68 +221,53 @@ class DailyReportTask(BaseTask):
     
     def _save_error_log(self, error_message: str):
         """
-        保存错误日志到数据库
+        保存错误日志到数据库（使用 SQLAlchemy ORM）
         
         Args:
             error_message: 错误信息
         """
         try:
-            db = Database(config.database.path)
+            from src.storage.task import DailyReportLog
             
-            insert_sql = """
-                INSERT INTO daily_report_logs (
-                    task_id,
-                    status,
-                    start_time,
-                    end_time,
-                    error_message,
-                    created_at
-                ) VALUES (
-                    :task_id,
-                    :status,
-                    :start_time,
-                    :end_time,
-                    :error_message,
-                    :created_at
+            db = SQLAlchemyDatabase(config.database.path)
+            
+            with db.session_scope() as session:
+                log = DailyReportLog(
+                    task_id=str(self.task_id),
+                    status='failed',
+                    start_time=self.last_run_time if self.last_run_time else None,
+                    end_time=datetime.now(),
+                    error_message=error_message,
+                    created_at=datetime.now()
                 )
-            """
-            
-            db.execute(insert_sql, {
-                'task_id': str(self.task_id),
-                'status': 'failed',
-                'start_time': self.last_run_time.isoformat() if self.last_run_time else None,
-                'end_time': datetime.now().isoformat(),
-                'error_message': error_message,
-                'created_at': datetime.now().isoformat()
-            })
+                session.add(log)
+                session.flush()
             
         except Exception as e:
             services_logger.error(f"保存错误日志失败：{e}")
     
     def _update_next_run_time(self):
-        """更新下次执行时间并持久化到数据库"""
+        """更新下次执行时间并持久化到数据库（使用 SQLAlchemy ORM）"""
         if self.cron_expression:
             self.next_run_time = self.calculate_next_run_time()
             
             # 持久化到数据库
             try:
-                db = Database(config.database.path)
-                update_sql = """
-                    UPDATE daily_report_config
-                    SET next_run = :next_run,
-                        last_run = :last_run,
-                        total_runs = :total_runs,
-                        success_runs = :success_runs,
-                        failed_runs = :failed_runs
-                    WHERE id = :id
-                """
-                db.execute(update_sql, {
-                    'next_run': self.next_run_time.isoformat() if self.next_run_time else None,
-                    'last_run': self.last_run_time.isoformat() if self.last_run_time else None,
-                    'total_runs': self.total_runs,
-                    'success_runs': self.success_runs,
-                    'failed_runs': self.failed_runs,
-                    'id': self.task_id
-                })
+                db = SQLAlchemyDatabase(config.database.path)
+                
+                with db.session_scope() as session:
+                    from src.storage.task import DailyReportConfig
+                    
+                    task = session.query(DailyReportConfig).filter(
+                        DailyReportConfig.id == self.task_id
+                    ).first()
+                    
+                    if task:
+                        task.next_run = self.next_run_time
+                        task.last_run = self.last_run_time
+                        task.total_runs = self.total_runs
+                        task.success_runs = self.success_runs
+                        task.failed_runs = self.failed_runs
+                        session.flush()
             except Exception as e:
                 services_logger.error(f"更新任务下次执行时间失败：{e}")

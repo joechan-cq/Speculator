@@ -4,11 +4,16 @@
 """
 from datetime import datetime
 from typing import List, Optional, Dict, Any
+from sqlalchemy import or_
 
 from src.collector.collect_task_config_service import TaskConfigService
 from src.tasks.registry import task_registry
 from src.storage.redis_task_queue import redis_task_queue
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.task import CollectorTaskConfig
+from src.storage.redis_client import get_redis_client
 from src.monitor.logger import services_logger
+from config import get_config
 
 
 class NewsCollectorService:
@@ -103,24 +108,21 @@ class NewsCollectorService:
                     }
                 
                 # 使用第一个任务的配置
-                from src.storage.database import Database
-                from config import get_config
                 config = get_config()
-                db = Database(config.database.path)
+                db = SQLAlchemyDatabase(config.database.path)
                 
                 first_task_id = enabled_registries[0]['task_id']
-                query = """
-                    SELECT target_code FROM collector_task_config
-                    WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-                """
-                cursor = db.execute(query, {'id': first_task_id})
-                row = cursor.fetchone()
-                db.close()
                 
-                if row and row[0]:
-                    stock_codes = [row[0]]
-                else:
-                    stock_codes = []
+                with db.session_scope() as session:
+                    task = session.query(CollectorTaskConfig).filter(
+                        CollectorTaskConfig.id == first_task_id,
+                        or_(CollectorTaskConfig.is_deleted == False, CollectorTaskConfig.is_deleted == None)
+                    ).first()
+                    
+                    if task and task.target_code:
+                        stock_codes = [task.target_code]
+                    else:
+                        stock_codes = []
             
             if not stock_codes:
                 return {

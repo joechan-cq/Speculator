@@ -9,9 +9,9 @@ from pathlib import Path
 from datetime import datetime
 import re
 
-from src.monitor.logger import LOG_ROOT
+from src.monitor.logger import LOG_ROOT, get_services_logger
 
-logger = logging.getLogger(__name__)
+logger = get_services_logger()
 
 
 class AgentLogService:

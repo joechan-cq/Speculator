@@ -3,11 +3,13 @@
 """
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
-import logging
-from src.storage.database import Database
+from sqlalchemy import func, or_
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.task import SentimentTaskConfig, SentimentTaskLog
+from src.monitor.logger import get_services_logger
 from config import get_config
 
-logger = logging.getLogger(__name__)
+logger = get_services_logger()
 config = get_config()
 
 
@@ -36,54 +38,32 @@ class SentimentTaskService:
         Returns:
             dict: {data: [...], total: int}
         """
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        # 构建查询
-        query = """
-            SELECT id, name, description, task_type,
-                   time_range_hours, batch_size, cron_expression,
-                   enabled, total_runs, success_runs, failed_runs,
-                   last_run, next_run, total_analyzed,
-                   created_at, updated_at, created_by, is_deleted
-            FROM sentiment_task_config
-            WHERE (is_deleted = FALSE OR is_deleted IS NULL)
-        """
-        params = {}
-        
-        if enabled is not None:
-            query += " AND enabled = :enabled"
-            params['enabled'] = enabled
-        
-        if task_type:
-            query += " AND task_type = :task_type"
-            params['task_type'] = task_type
-        
-        query += " ORDER BY created_at DESC"
-        
-        # 分页
-        offset = (page - 1) * page_size
-        query += " LIMIT :limit OFFSET :offset"
-        params['limit'] = page_size
-        params['offset'] = offset
-        
-        cursor = db.execute(query, params)
-        rows = cursor.fetchall()
-        
-        # 获取总数
-        count_query = """
-            SELECT COUNT(*) FROM sentiment_task_config
-            WHERE (is_deleted = FALSE OR is_deleted IS NULL)
-        """
-        count_cursor = db.execute(count_query, params)
-        total = count_cursor.fetchone()[0]
-        
-        # 转换为字典列表
-        configs = []
-        for row in rows:
-            configs.append(self._row_to_dict(row))
+        with db.session_scope() as session:
+            # 构建查询
+            query = session.query(SentimentTaskConfig).filter(
+                or_(SentimentTaskConfig.is_deleted == False, SentimentTaskConfig.is_deleted == None)
+            )
+            
+            if enabled is not None:
+                query = query.filter(SentimentTaskConfig.enabled == enabled)
+            
+            if task_type:
+                query = query.filter(SentimentTaskConfig.task_type == task_type)
+            
+            # 获取总数
+            total = query.count()
+            
+            # 分页和排序
+            offset = (page - 1) * page_size
+            configs = query.order_by(SentimentTaskConfig.created_at.desc()).offset(offset).limit(page_size).all()
+            
+            # 转换为字典列表
+            configs_data = [config.to_dict() for config in configs]
         
         return {
-            'data': configs,
+            'data': configs_data,
             'total': total,
             'page': page,
             'page_size': page_size
@@ -91,24 +71,18 @@ class SentimentTaskService:
     
     def get_task_config(self, task_id: int) -> Optional[Dict[str, Any]]:
         """获取单个任务配置"""
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        query = """
-            SELECT id, name, description, task_type,
-                   time_range_hours, batch_size, cron_expression,
-                   enabled, total_runs, success_runs, failed_runs,
-                   last_run, next_run, total_analyzed,
-                   created_at, updated_at, created_by, is_deleted
-            FROM sentiment_task_config
-            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-        """
-        cursor = db.execute(query, {'id': task_id})
-        row = cursor.fetchone()
-        
-        if not row:
-            return None
-        
-        return self._row_to_dict(row)
+        with db.session_scope() as session:
+            task = session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.id == task_id,
+                or_(SentimentTaskConfig.is_deleted == False, SentimentTaskConfig.is_deleted == None)
+            ).first()
+            
+            if not task:
+                return None
+            
+            return task.to_dict()
     
     def create_task_config(self, config_data: Dict[str, Any]) -> int:
         """
@@ -120,38 +94,26 @@ class SentimentTaskService:
         Returns:
             int: 新建的配置 ID
         """
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        # 设置默认值
-        now = datetime.now().isoformat()
-        
-        insert_sql = """
-            INSERT INTO sentiment_task_config (
-                name, description, task_type,
-                time_range_hours, batch_size, cron_expression,
-                enabled, next_run, created_by
-            ) VALUES (
-                :name, :description, :task_type,
-                :time_range_hours, :batch_size, :cron_expression,
-                :enabled, :next_run, :created_by
+        with db.session_scope() as session:
+            # 创建新任务配置
+            task = SentimentTaskConfig(
+                name=config_data.get('name'),
+                description=config_data.get('description', ''),
+                task_type=config_data.get('task_type', 'manual'),
+                time_range_hours=config_data.get('time_range_hours', 24),
+                batch_size=config_data.get('batch_size', 20),
+                cron_expression=config_data.get('cron_expression'),
+                enabled=config_data.get('enabled', True),
+                next_run=config_data.get('next_run'),
+                created_by=config_data.get('created_by', 'system')
             )
-        """
-        
-        cursor = db.execute(insert_sql, {
-            'name': config_data.get('name'),
-            'description': config_data.get('description', ''),
-            'task_type': config_data.get('task_type', 'manual'),
-            'time_range_hours': config_data.get('time_range_hours', 24),
-            'batch_size': config_data.get('batch_size', 20),
-            'cron_expression': config_data.get('cron_expression'),
-            'enabled': config_data.get('enabled', True),
-            'next_run': config_data.get('next_run'),
-            'created_by': config_data.get('created_by', 'system')
-        })
-        
-        # 获取最后插入的 ID
-        last_id_cursor = db.execute("SELECT last_insert_rowid()")
-        task_id = last_id_cursor.fetchone()[0]
+            
+            session.add(task)
+            session.flush()  # 获取生成的 ID
+            
+            task_id = task.id
         
         logger.info(f"创建情绪分析任务配置：ID={task_id}, name={config_data.get('name')}")
         
@@ -159,38 +121,38 @@ class SentimentTaskService:
     
     def update_task_config(self, task_id: int, config_data: Dict[str, Any]) -> bool:
         """更新任务配置"""
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        # 检查是否存在
-        existing = self.get_task_config(task_id)
-        if not existing:
-            return False
-        
-        update_sql = """
-            UPDATE sentiment_task_config SET
-                name = :name,
-                description = :description,
-                task_type = :task_type,
-                time_range_hours = :time_range_hours,
-                batch_size = :batch_size,
-                cron_expression = :cron_expression,
-                enabled = :enabled,
-                next_run = :next_run,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = :id
-        """
-        
-        db.execute(update_sql, {
-            'id': task_id,
-            'name': config_data.get('name', existing['name']),
-            'description': config_data.get('description', existing['description']),
-            'task_type': config_data.get('task_type', existing['task_type']),
-            'time_range_hours': config_data.get('time_range_hours', existing['time_range_hours']),
-            'batch_size': config_data.get('batch_size', existing['batch_size']),
-            'cron_expression': config_data.get('cron_expression', existing.get('cron_expression')),
-            'enabled': config_data.get('enabled', existing['enabled']),
-            'next_run': config_data.get('next_run', existing.get('next_run'))
-        })
+        with db.session_scope() as session:
+            # 检查是否存在
+            task = session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.id == task_id,
+                or_(SentimentTaskConfig.is_deleted == False, SentimentTaskConfig.is_deleted == None)
+            ).first()
+            
+            if not task:
+                return False
+            
+            # 更新字段
+            if 'name' in config_data:
+                task.name = config_data['name']
+            if 'description' in config_data:
+                task.description = config_data['description']
+            if 'task_type' in config_data:
+                task.task_type = config_data['task_type']
+            if 'time_range_hours' in config_data:
+                task.time_range_hours = config_data['time_range_hours']
+            if 'batch_size' in config_data:
+                task.batch_size = config_data['batch_size']
+            if 'cron_expression' in config_data:
+                task.cron_expression = config_data['cron_expression']
+            if 'enabled' in config_data:
+                task.enabled = config_data['enabled']
+            if 'next_run' in config_data:
+                task.next_run = config_data['next_run']
+            
+            # updated_at 会自动更新（如果模型配置了）
+            session.flush()
         
         logger.info(f"更新情绪分析任务配置：ID={task_id}")
         
@@ -198,22 +160,21 @@ class SentimentTaskService:
     
     def delete_task_config(self, task_id: int) -> bool:
         """删除任务配置（软删除）"""
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        # 检查是否存在
-        existing = self.get_task_config(task_id)
-        if not existing:
-            return False
-        
-        # 软删除
-        update_sql = """
-            UPDATE sentiment_task_config SET
-                is_deleted = TRUE,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = :id
-        """
-        
-        db.execute(update_sql, {'id': task_id})
+        with db.session_scope() as session:
+            # 检查是否存在
+            task = session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.id == task_id,
+                or_(SentimentTaskConfig.is_deleted == False, SentimentTaskConfig.is_deleted == None)
+            ).first()
+            
+            if not task:
+                return False
+            
+            # 软删除
+            task.is_deleted = True
+            session.flush()
         
         logger.info(f"删除情绪分析任务配置：ID={task_id}")
         
@@ -238,7 +199,6 @@ class SentimentTaskService:
             }
         
         # 创建日志记录
-        db = Database(self.db_path)
         log_id = self._create_task_log(task_id, task_config['name'])
         
         try:
@@ -283,53 +243,30 @@ class SentimentTaskService:
         page_size: int = 20
     ) -> Dict[str, Any]:
         """获取任务执行日志"""
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        query = """
-            SELECT * FROM sentiment_task_log
-            WHERE 1=1
-        """
-        params = {}
-        
-        if task_config_id:
-            query += " AND task_config_id = :task_config_id"
-            params['task_config_id'] = task_config_id
-        
-        if status:
-            query += " AND status = :status"
-            params['status'] = status
-        
-        query += " ORDER BY created_at DESC"
-        
-        # 分页
-        offset = (page - 1) * page_size
-        query += " LIMIT :limit OFFSET :offset"
-        params['limit'] = page_size
-        params['offset'] = offset
-        
-        cursor = db.execute(query, params)
-        rows = cursor.fetchall()
-        
-        # 获取总数
-        count_query = """
-            SELECT COUNT(*) FROM sentiment_task_log
-            WHERE 1=1
-        """
-        if task_config_id:
-            count_query += " AND task_config_id = :task_config_id"
-        if status:
-            count_query += " AND status = :status"
-        
-        count_cursor = db.execute(count_query, params)
-        total = count_cursor.fetchone()[0]
-        
-        # 转换为字典列表
-        logs = []
-        for row in rows:
-            logs.append(self._log_row_to_dict(row))
+        with db.session_scope() as session:
+            # 构建查询
+            query = session.query(SentimentTaskLog)
+            
+            if task_config_id:
+                query = query.filter(SentimentTaskLog.task_config_id == task_config_id)
+            
+            if status:
+                query = query.filter(SentimentTaskLog.status == status)
+            
+            # 获取总数
+            total = query.count()
+            
+            # 分页和排序
+            offset = (page - 1) * page_size
+            logs = query.order_by(SentimentTaskLog.created_at.desc()).offset(offset).limit(page_size).all()
+            
+            # 转换为字典列表
+            logs_data = [log.to_dict() for log in logs]
         
         return {
-            'data': logs,
+            'data': logs_data,
             'total': total,
             'page': page,
             'page_size': page_size
@@ -385,47 +322,40 @@ class SentimentTaskService:
         Returns:
             list: 新闻 ID 列表
         """
-        db = Database(self.db_path)
+        from src.storage.news import News
+        db = SQLAlchemyDatabase(self.db_path)
         
-        # 构建查询条件 - 固定查询未分析的新闻
-        query = """
-            SELECT id FROM news
-            WHERE (sentiment_label IS NULL OR sentiment_label = '')
-        """
-        params = {}
+        with db.session_scope() as session:
+            # 构建查询条件 - 固定查询未分析的新闻
+            query = session.query(News.id).filter(
+                or_(News.sentiment_label.is_(None), News.sentiment_label == '')
+            )
+            
+            # 时间范围
+            if task_config.get('time_range_hours') and task_config['time_range_hours'] > 0:
+                cutoff_time = datetime.now() - timedelta(hours=task_config['time_range_hours'])
+                query = query.filter(News.created_at >= cutoff_time)
+            
+            news_ids = [row[0] for row in query.order_by(News.created_at.desc()).all()]
         
-        # 时间范围
-        if task_config['time_range_hours'] and task_config['time_range_hours'] > 0:
-            cutoff_time = datetime.now() - timedelta(hours=task_config['time_range_hours'])
-            query += " AND created_at >= :cutoff_time"
-            params['cutoff_time'] = cutoff_time.isoformat()
-        
-        query += " ORDER BY created_at DESC"
-        
-        cursor = db.execute(query, params)
-        return [row[0] for row in cursor.fetchall()]
+        return news_ids
     
     def _create_task_log(self, task_id: int, task_name: str) -> int:
         """创建任务执行日志"""
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        insert_sql = """
-            INSERT INTO sentiment_task_log (
-                task_config_id, task_name, status, start_time
-            ) VALUES (
-                :task_config_id, :task_name, 'running', :start_time
+        with db.session_scope() as session:
+            log = SentimentTaskLog(
+                task_config_id=task_id,
+                task_name=task_name,
+                status='running',
+                start_time=datetime.now()
             )
-        """
-        
-        now = datetime.now().isoformat()
-        cursor = db.execute(insert_sql, {
-            'task_config_id': task_id,
-            'task_name': task_name,
-            'start_time': now
-        })
-        
-        last_id_cursor = db.execute("SELECT last_insert_rowid()")
-        return last_id_cursor.fetchone()[0]
+            
+            session.add(log)
+            session.flush()
+            
+            return log.id
     
     def _update_task_log(
         self,
@@ -434,63 +364,56 @@ class SentimentTaskService:
         total_news: int,
         analyzed_count: int,
         failed_count: int,
-        error_message: Optional[str] = None
+        error_message: str = None
     ):
         """更新任务执行日志"""
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        end_time = datetime.now().isoformat()
-        
-        # 计算时长
-        start_cursor = db.execute(
-            "SELECT start_time FROM sentiment_task_log WHERE id = :id",
-            {'id': log_id}
-        )
-        start_row = start_cursor.fetchone()
-        if start_row:
-            start_time = datetime.fromisoformat(start_row[0])
-            end_time_dt = datetime.fromisoformat(end_time)
-            duration = (end_time_dt - start_time).total_seconds()
-        else:
-            duration = 0
-        
-        update_sql = """
-            UPDATE sentiment_task_log SET
-                status = :status,
-                total_news = :total_news,
-                analyzed_count = :analyzed_count,
-                failed_count = :failed_count,
-                error_message = :error_message,
-                end_time = :end_time,
-                duration_seconds = :duration
-            WHERE id = :id
-        """
-        
-        db.execute(update_sql, {
-            'id': log_id,
-            'status': status,
-            'total_news': total_news,
-            'analyzed_count': analyzed_count,
-            'failed_count': failed_count,
-            'error_message': error_message,
-            'end_time': end_time,
-            'duration': duration
-        })
+        with db.session_scope() as session:
+            log = session.query(SentimentTaskLog).filter(
+                SentimentTaskLog.id == log_id
+            ).first()
+            
+            if not log:
+                return
+            
+            end_time = datetime.now()
+            
+            # 计算时长
+            if log.start_time:
+                start_time = log.start_time
+                if isinstance(start_time, str):
+                    start_time = datetime.fromisoformat(start_time)
+                duration = (end_time - start_time).total_seconds()
+            else:
+                duration = 0
+            
+            log.status = status
+            log.total_news = total_news
+            log.analyzed_count = analyzed_count
+            log.failed_count = failed_count
+            log.error_message = error_message
+            log.end_time = end_time
+            log.duration_seconds = duration
+            
+            session.flush()
     
     def _update_task_stats(self, task_id: int, result: Dict[str, Any]):
         """更新任务统计信息"""
-        db = Database(self.db_path)
+        db = SQLAlchemyDatabase(self.db_path)
         
-        update_sql = """
-            UPDATE sentiment_task_config SET
-                total_runs = total_runs + 1,
-                success_runs = success_runs + 1,
-                last_run = CURRENT_TIMESTAMP,
-                total_analyzed = total_analyzed + :analyzed_count
-            WHERE id = :id
-        """
-        
-        db.execute(update_sql, {
-            'id': task_id,
-            'analyzed_count': result.get('analyzed', 0)
-        })
+        with db.session_scope() as session:
+            task = session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.id == task_id
+            ).first()
+            
+            if not task:
+                return
+            
+            # 更新统计信息
+            task.total_runs = (task.total_runs or 0) + 1
+            task.success_runs = (task.success_runs or 0) + 1
+            task.last_run = datetime.now()
+            task.total_analyzed = (task.total_analyzed or 0) + result.get('analyzed', 0)
+            
+            session.flush()

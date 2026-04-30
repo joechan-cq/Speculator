@@ -1,12 +1,15 @@
 """
-情绪分析 API 路由
+情绪分析 API 路由（重构版 - SQLAlchemy ORM）
 """
 from fastapi import APIRouter, HTTPException, Query, Body
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
+from sqlalchemy import func
+from datetime import datetime, timedelta
 
 from src.sentiment.sentiment_task_scheduler import execute_sentiment_analysis_core
-from src.storage.database import Database
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.task import News
 from config import get_config
 from src.monitor.logger import services_logger
 
@@ -148,7 +151,7 @@ async def get_sentiment_stats(
     days: int = Query(7, description="统计最近多少天", ge=1, le=30)
 ):
     """
-    获取情绪分析统计信息
+    获取情绪分析统计信息（使用 SQLAlchemy ORM）
     
     Args:
         news_type: 新闻类型
@@ -158,66 +161,63 @@ async def get_sentiment_stats(
         Dict: 统计信息
     """
     try:
-        db = Database(config.database.path)
-        from datetime import datetime, timedelta
+        db = SQLAlchemyDatabase(config.database.path)
         
         cutoff_date = datetime.now() - timedelta(days=days)
         
-        # 构建 SQL 查询
-        query = """
-            SELECT 
-                sentiment_label,
-                COUNT(id) as count,
-                AVG(sentiment_score) as avg_score,
-                AVG(importance_score) as avg_importance
-            FROM news
-            WHERE created_at >= :cutoff_date
-            AND sentiment_label IS NOT NULL
-        """
-        params = {'cutoff_date': cutoff_date.isoformat()}
-        
-        if news_type:
-            query += " AND news_type = :news_type"
-            params['news_type'] = news_type
-        
-        query += " GROUP BY sentiment_label"
-        
-        cursor = db.execute(query, params)
-        results = cursor.fetchall()
-        
-        # 构建统计信息
-        stats = {
-            'total': sum(r[1] for r in results),
-            'by_label': {},
-            'overall_avg_sentiment': 0.0,
-            'overall_avg_importance': 0.0,
-            'period_days': days
-        }
-        
-        # 计算总体平均
-        total_weighted_sentiment = 0.0
-        total_weighted_importance = 0.0
-        
-        for row in results:
-            label, count, avg_score, avg_importance = row
-            stats['by_label'][label] = {
-                'count': count,
-                'avg_sentiment_score': float(avg_score) if avg_score else 0.0,
-                'avg_importance_score': float(avg_importance) if avg_importance else 0.0
+        with db.session_scope() as session:
+            # 构建查询条件
+            query = session.query(
+                News.sentiment_label,
+                func.count(News.id).label('count'),
+                func.avg(News.sentiment_score).label('avg_score'),
+                func.avg(News.importance_score).label('avg_importance')
+            ).filter(
+                News.created_at >= cutoff_date,
+                News.sentiment_label.isnot(None)
+            )
+            
+            # 添加新闻类型筛选
+            if news_type:
+                query = query.filter(News.news_type == news_type)
+            
+            # 按情绪标签分组
+            query = query.group_by(News.sentiment_label)
+            
+            results = query.all()
+            
+            # 构建统计信息
+            stats = {
+                'total': sum(r.count for r in results),
+                'by_label': {},
+                'overall_avg_sentiment': 0.0,
+                'overall_avg_importance': 0.0,
+                'period_days': days
             }
             
-            total_weighted_sentiment += (avg_score or 0.0) * count
-            total_weighted_importance += (avg_importance or 0.0) * count
-        
-        if stats['total'] > 0:
-            stats['overall_avg_sentiment'] = round(
-                total_weighted_sentiment / stats['total'], 4
-            )
-            stats['overall_avg_importance'] = round(
-                total_weighted_importance / stats['total'], 4
-            )
-        
-        return stats
+            # 计算总体平均
+            total_weighted_sentiment = 0.0
+            total_weighted_importance = 0.0
+            
+            for row in results:
+                stats['by_label'][row.sentiment_label] = {
+                    'count': row.count,
+                    'avg_sentiment_score': float(row.avg_score) if row.avg_score else 0.0,
+                    'avg_importance_score': float(row.avg_importance) if row.avg_importance else 0.0
+                }
+                
+                total_weighted_sentiment += (row.avg_score or 0.0) * row.count
+                total_weighted_importance += (row.avg_importance or 0.0) * row.count
+            
+            if stats['total'] > 0:
+                stats['overall_avg_sentiment'] = round(
+                    total_weighted_sentiment / stats['total'], 4
+                )
+                stats['overall_avg_importance'] = round(
+                    total_weighted_importance / stats['total'], 4
+                )
+            
+            return stats
         
     except Exception as e:
         services_logger.error(f"获取情绪统计失败：{e}")
@@ -227,7 +227,7 @@ async def get_sentiment_stats(
 @router.get("/news/{news_id}")
 async def get_news_sentiment(news_id: int):
     """
-    获取单条新闻的情绪分析结果
+    获取单条新闻的情绪分析结果（使用 SQLAlchemy ORM）
     
     Args:
         news_id: 新闻 ID
@@ -236,39 +236,33 @@ async def get_news_sentiment(news_id: int):
         Dict: 情绪分析结果
     """
     try:
-        db = Database(config.database.path)
+        db = SQLAlchemyDatabase(config.database.path)
         
-        # 使用原始 SQL 查询
-        query = """
-            SELECT id, title, sentiment_label, sentiment_score, importance_score, keywords
-            FROM news
-            WHERE id = :news_id
-        """
-        cursor = db.execute(query, {'news_id': news_id})
-        row = cursor.fetchone()
-        
-        if not row:
-            raise HTTPException(status_code=404, detail="新闻不存在")
-        
-        # 检查是否已分析
-        if not row[2]:  # sentiment_label is None
+        with db.session_scope() as session:
+            news = session.query(News).filter(News.id == news_id).first()
+            
+            if not news:
+                raise HTTPException(status_code=404, detail="新闻不存在")
+            
+            # 检查是否已分析
+            if not news.sentiment_label:
+                return {
+                    'success': False,
+                    'message': '该新闻尚未进行情绪分析',
+                    'news_id': news_id
+                }
+            
             return {
-                'success': False,
-                'message': '该新闻尚未进行情绪分析',
-                'news_id': news_id
+                'success': True,
+                'news_id': news_id,
+                'title': news.title,
+                'sentiment': {
+                    'label': news.sentiment_label,
+                    'score': news.sentiment_score,
+                    'importance': news.importance_score,
+                    'keywords': news.keywords.split(',') if news.keywords else []
+                }
             }
-        
-        return {
-            'success': True,
-            'news_id': news_id,
-            'title': row[1],
-            'sentiment': {
-                'label': row[2],
-                'score': row[3],
-                'importance': row[4],
-                'keywords': row[5].split(',') if row[5] else []
-            }
-        }
         
     except HTTPException:
         raise

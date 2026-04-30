@@ -11,8 +11,9 @@ import logging
 from ..base_tool import BaseTool
 from ...predictor import KlinePredictor
 from ...market_data import MarketData
+from ...monitor.logger import get_agent_logger
 
-logger = logging.getLogger(__name__)
+logger = get_agent_logger()
 
 
 class KlinePredictorTool(BaseTool):

@@ -1,12 +1,14 @@
 """
-Redis 任务队列管理
+Redis 任务队列管理（重构版 - SQLAlchemy ORM）
 
 使用 Redis Set 管理已启用的任务，用于前端任务队列展示。
 """
 import json
 from typing import List, Dict, Set
+from sqlalchemy import text, or_
 from src.monitor.logger import services_logger
 from src.storage.redis_client import get_redis_client
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
 
 
 class RedisTaskQueue:
@@ -116,15 +118,15 @@ class RedisTaskQueue:
     
     def sync_from_configs(self) -> Dict[str, Dict[str, int]]:
         """
-        从所有任务配置表同步已启用任务到队列
+        从所有任务配置表同步已启用任务到队列（使用 SQLAlchemy ORM）
         
         用于系统初始化时重建队列。
         
         Returns:
             同步结果统计
         """
-        from src.storage.database import Database
         from config import get_config
+        from src.storage.task import SentimentTaskConfig, CollectorTaskConfig, DailyReportConfig
         
         config = get_config()
         result = {
@@ -134,7 +136,7 @@ class RedisTaskQueue:
         }
         
         try:
-            db = Database(config.database.path)
+            db = SQLAlchemyDatabase(config.database.path)
             
             # 获取当前队列中的任务
             current_members = self.redis_client.smembers(self.queue_key)
@@ -144,63 +146,67 @@ class RedisTaskQueue:
                     task_type, task_id_str = member.split(':', 1)
                     current_tasks.add((task_type, int(task_id_str)))
             
-            # 1. 同步情绪分析任务
-            query = """
-                SELECT id FROM sentiment_task_config
-                WHERE enabled = TRUE AND (is_deleted = FALSE OR is_deleted IS NULL)
-            """
-            cursor = db.execute(query, {})
-            sentiment_ids = {row[0] for row in cursor.fetchall()}
-            
-            # 添加新增的
-            for task_id in sentiment_ids:
-                if ('sentiment', task_id) not in current_tasks:
-                    self.add_task(task_id, 'sentiment')
-                    result['sentiment']['added'] += 1
-            
-            # 移除已禁用的
-            for task_type, task_id in list(current_tasks):
-                if task_type == 'sentiment' and task_id not in sentiment_ids:
-                    self.remove_task(task_id, 'sentiment')
-                    result['sentiment']['removed'] += 1
-            
-            # 2. 同步采集任务
-            query = """
-                SELECT id FROM collector_task_config
-                WHERE enabled = TRUE AND (is_deleted = FALSE OR is_deleted IS NULL)
-            """
-            cursor = db.execute(query, {})
-            collector_ids = {row[0] for row in cursor.fetchall()}
-            
-            for task_id in collector_ids:
-                if ('collector', task_id) not in current_tasks:
-                    self.add_task(task_id, 'collector')
-                    result['collector']['added'] += 1
-            
-            for task_type, task_id in list(current_tasks):
-                if task_type == 'collector' and task_id not in collector_ids:
-                    self.remove_task(task_id, 'collector')
-                    result['collector']['removed'] += 1
-            
-            # 3. 同步日报任务
-            query = """
-                SELECT id FROM daily_report_config
-                WHERE enabled = TRUE
-            """
-            cursor = db.execute(query, {})
-            daily_report_ids = {row[0] for row in cursor.fetchall()}
-            
-            for task_id in daily_report_ids:
-                if ('daily_report', task_id) not in current_tasks:
-                    self.add_task(task_id, 'daily_report')
-                    result['daily_report']['added'] += 1
-            
-            for task_type, task_id in list(current_tasks):
-                if task_type == 'daily_report' and task_id not in daily_report_ids:
-                    self.remove_task(task_id, 'daily_report')
-                    result['daily_report']['removed'] += 1
-            
-            db.close()
+            with db.session_scope() as session:
+                # 1. 同步情绪分析任务
+                sentiment_ids = {
+                    task.id for task in session.query(SentimentTaskConfig.id).filter(
+                        SentimentTaskConfig.enabled == True,
+                        or_(
+                            SentimentTaskConfig.is_deleted == False,
+                            SentimentTaskConfig.is_deleted.is_(None)
+                        )
+                    ).all()
+                }
+                
+                # 添加新增的
+                for task_id in sentiment_ids:
+                    if ('sentiment', task_id) not in current_tasks:
+                        self.add_task(task_id, 'sentiment')
+                        result['sentiment']['added'] += 1
+                
+                # 移除已禁用的
+                for task_type, task_id in list(current_tasks):
+                    if task_type == 'sentiment' and task_id not in sentiment_ids:
+                        self.remove_task(task_id, 'sentiment')
+                        result['sentiment']['removed'] += 1
+                
+                # 2. 同步采集任务
+                collector_ids = {
+                    task.id for task in session.query(CollectorTaskConfig.id).filter(
+                        CollectorTaskConfig.enabled == True,
+                        or_(
+                            CollectorTaskConfig.is_deleted == False,
+                            CollectorTaskConfig.is_deleted.is_(None)
+                        )
+                    ).all()
+                }
+                
+                for task_id in collector_ids:
+                    if ('collector', task_id) not in current_tasks:
+                        self.add_task(task_id, 'collector')
+                        result['collector']['added'] += 1
+                
+                for task_type, task_id in list(current_tasks):
+                    if task_type == 'collector' and task_id not in collector_ids:
+                        self.remove_task(task_id, 'collector')
+                        result['collector']['removed'] += 1
+                
+                # 3. 同步日报任务
+                daily_report_ids = {
+                    task.id for task in session.query(DailyReportConfig.id).filter(
+                        DailyReportConfig.enabled == True
+                    ).all()
+                }
+                
+                for task_id in daily_report_ids:
+                    if ('daily_report', task_id) not in current_tasks:
+                        self.add_task(task_id, 'daily_report')
+                        result['daily_report']['added'] += 1
+                
+                for task_type, task_id in list(current_tasks):
+                    if task_type == 'daily_report' and task_id not in daily_report_ids:
+                        self.remove_task(task_id, 'daily_report')
+                        result['daily_report']['removed'] += 1
             
             services_logger.info(f"任务队列同步完成：{result}")
             return result

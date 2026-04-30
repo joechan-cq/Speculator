@@ -33,7 +33,7 @@ class NewsStorage:
     
     def insert_news(self, news_list: List[NewsItem]) -> dict:
         """
-        插入新闻数据
+        插入新闻数据（使用 SQLAlchemy ORM）
         
         Args:
             news_list: 新闻列表
@@ -47,55 +47,50 @@ class NewsStorage:
         
         logger.debug(f"开始插入 {len(news_list)} 条新闻")
         
-        cursor = self.db.get_connection().cursor()
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.task import News
+        
+        db = SQLAlchemyDatabase(self.db.db_path)
         
         inserted = 0
         duplicate = 0
         
-        for news in news_list:
-            try:
-                # 尝试插入
-                sql = """
-                    INSERT INTO news (
-                        title, content, source, url, publish_time,
-                        news_type, target_code, target_name, keywords,
-                        summary, tags, sentiment_score, sentiment_label, importance_score,
-                        raw_data, checksum
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """
-                
-                params = (
-                    news.title,
-                    news.content,
-                    news.source,
-                    news.url,
-                    news.publish_time.isoformat() if news.publish_time else None,
-                    news.news_type,
-                    news.target_code,
-                    news.target_name,
-                    json.dumps(news.keywords, ensure_ascii=False),
-                    news.summary,
-                    json.dumps(news.tags, ensure_ascii=False) if news.tags else None,
-                    news.sentiment_score,
-                    news.sentiment_label,
-                    news.importance_score,
-                    json.dumps(news.raw_data, ensure_ascii=False) if news.raw_data else None,
-                    news.checksum
-                )
-                
-                cursor.execute(sql, params)
-                inserted += 1
-                
-            except Exception as e:
-                # 如果是唯一约束冲突，则是重复数据
-                if 'UNIQUE constraint failed' in str(e):
-                    duplicate += 1
-                    logger.debug(f"新闻重复：{news.title[:50]}...")
-                else:
+        with db.session_scope() as session:
+            for news in news_list:
+                try:
+                    # 检查是否已存在
+                    existing = session.query(News).filter(
+                        News.checksum == news.checksum
+                    ).first()
+                    
+                    if existing:
+                        duplicate += 1
+                        logger.debug(f"新闻重复：{news.title[:50]}...")
+                    else:
+                        news_item = News(
+                            title=news.title,
+                            content=news.content,
+                            source=news.source,
+                            url=news.url,
+                            publish_time=news.publish_time,
+                            news_type=news.news_type,
+                            target_code=news.target_code,
+                            target_name=news.target_name,
+                            keywords=json.dumps(news.keywords, ensure_ascii=False) if news.keywords else None,
+                            summary=news.summary,
+                            tags=json.dumps(news.tags, ensure_ascii=False) if news.tags else None,
+                            sentiment_score=news.sentiment_score,
+                            sentiment_label=news.sentiment_label,
+                            importance_score=news.importance_score,
+                            raw_data=json.dumps(news.raw_data, ensure_ascii=False) if news.raw_data else None,
+                            checksum=news.checksum
+                        )
+                        session.add(news_item)
+                        inserted += 1
+                        
+                except Exception as e:
                     logger.error(f"插入新闻失败：{e}")
                     raise
-        
-        self.db.get_connection().commit()
         
         logger.debug(f"插入完成：新增 {inserted} 条，重复 {duplicate} 条")
         
@@ -107,7 +102,7 @@ class NewsStorage:
     
     def query_by_stock(self, stock_code: str, days: int = 7, limit: int = 100) -> List[dict]:
         """
-        查询股票新闻
+        查询股票新闻（使用 SQLAlchemy ORM）
         
         Args:
             stock_code: 股票代码
@@ -117,21 +112,49 @@ class NewsStorage:
         Returns:
             list: 新闻列表
         """
-        sql = """
-            SELECT * FROM news 
-            WHERE target_code = ? 
-            AND news_type = 'stock'
-            AND publish_time >= datetime('now', '-{} days')
-            ORDER BY publish_time DESC
-            LIMIT ?
-        """.format(days)
+        from datetime import timedelta
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.task import News
         
-        results = self.db.fetchall(sql, (stock_code, limit))
-        return [dict(row) for row in results]
+        db = SQLAlchemyDatabase(self.db.db_path)
+        cutoff_time = datetime.now() - timedelta(days=days)
+        
+        with db.session_scope() as session:
+            news_items = session.query(News).filter(
+                News.target_code == stock_code,
+                News.news_type == 'stock',
+                News.publish_time >= cutoff_time
+            ).order_by(
+                News.publish_time.desc()
+            ).limit(limit).all()
+            
+            return [self._news_to_dict(news) for news in news_items]
+    
+    def _news_to_dict(self, news) -> dict:
+        """将 ORM 对象转换为字典"""
+        return {
+            'id': news.id,
+            'title': news.title,
+            'content': news.content,
+            'source': news.source,
+            'url': news.url,
+            'publish_time': news.publish_time,
+            'news_type': news.news_type,
+            'target_code': news.target_code,
+            'target_name': news.target_name,
+            'keywords': news.keywords,
+            'sentiment_label': news.sentiment_label,
+            'sentiment_score': news.sentiment_score,
+            'importance_score': news.importance_score,
+            'summary': news.summary,
+            'tags': news.tags,
+            'created_at': news.created_at,
+            'updated_at': news.updated_at
+        }
     
     def query_by_sector(self, sector_name: str, days: int = 7, limit: int = 100) -> List[dict]:
         """
-        查询板块新闻
+        查询板块新闻（使用 SQLAlchemy ORM）
         
         Args:
             sector_name: 板块名称
@@ -141,21 +164,27 @@ class NewsStorage:
         Returns:
             list: 新闻列表
         """
-        sql = """
-            SELECT * FROM news 
-            WHERE target_code = ? 
-            AND news_type = 'sector'
-            AND publish_time >= datetime('now', '-{} days')
-            ORDER BY publish_time DESC
-            LIMIT ?
-        """.format(days)
+        from datetime import timedelta
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.task import News
         
-        results = self.db.fetchall(sql, (sector_name, limit))
-        return [dict(row) for row in results]
+        db = SQLAlchemyDatabase(self.db.db_path)
+        cutoff_time = datetime.now() - timedelta(days=days)
+        
+        with db.session_scope() as session:
+            news_items = session.query(News).filter(
+                News.target_code == sector_name,
+                News.news_type == 'sector',
+                News.publish_time >= cutoff_time
+            ).order_by(
+                News.publish_time.desc()
+            ).limit(limit).all()
+            
+            return [self._news_to_dict(news) for news in news_items]
     
     def query_market_news(self, days: int = 7, limit: int = 100) -> List[dict]:
         """
-        查询市场新闻
+        查询市场新闻（使用 SQLAlchemy ORM）
         
         Args:
             days: 最近 N 天
@@ -164,60 +193,96 @@ class NewsStorage:
         Returns:
             list: 新闻列表
         """
-        sql = """
-            SELECT * FROM news 
-            WHERE news_type = 'market'
-            AND publish_time >= datetime('now', '-{} days')
-            ORDER BY publish_time DESC
-            LIMIT ?
-        """.format(days)
+        from datetime import timedelta
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.task import News
         
-        results = self.db.fetchall(sql, (limit,))
-        return [dict(row) for row in results]
+        db = SQLAlchemyDatabase(self.db.db_path)
+        cutoff_time = datetime.now() - timedelta(days=days)
+        
+        with db.session_scope() as session:
+            news_items = session.query(News).filter(
+                News.news_type == 'market',
+                News.publish_time >= cutoff_time
+            ).order_by(
+                News.publish_time.desc()
+            ).limit(limit).all()
+            
+            return [self._news_to_dict(news) for news in news_items]
     
     def get_total_count(self) -> int:
-        """获取新闻总数"""
-        sql = "SELECT COUNT(*) as count FROM news"
-        result = self.db.fetchone(sql)
-        return result['count'] if result else 0
+        """获取新闻总数（使用 SQLAlchemy ORM）"""
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.task import News
+        
+        db = SQLAlchemyDatabase(self.db.db_path)
+        
+        with db.session_scope() as session:
+            return session.query(News).count()
     
     def get_today_count(self) -> int:
-        """获取今日新闻数量"""
-        sql = "SELECT COUNT(*) as count FROM news WHERE DATE(publish_time) = DATE('now')"
-        result = self.db.fetchone(sql)
-        return result['count'] if result else 0
+        """获取今日新闻数量（使用 SQLAlchemy ORM）"""
+        from datetime import datetime
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.task import News
+        
+        db = SQLAlchemyDatabase(self.db.db_path)
+        today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        
+        with db.session_scope() as session:
+            return session.query(News).filter(
+                News.publish_time >= today_start
+            ).count()
     
-    def log_collection(self, source: str, news_type: str, target_code: str, 
-                      stats: dict, status: str = 'success', error_msg: str = None):
+    def save_collection_log(
+        self,
+        source: str,
+        news_type: str,
+        target_code: Optional[str],
+        stats: dict,
+        status: str,
+        error_msg: Optional[str] = None
+    ):
         """
-        记录采集日志
+        保存采集日志到数据库（使用 SQLAlchemy Core）
         
         Args:
             source: 数据源
             news_type: 新闻类型
             target_code: 目标代码
-            stats: 统计数据
+            stats: 统计信息
             status: 状态
             error_msg: 错误信息
         """
-        sql = """
-            INSERT INTO collection_log (
-                source, news_type, target_code,
-                total_count, new_count, duplicate_count, error_count,
-                status, error_message
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """
+        from sqlalchemy import text
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
         
-        params = (
-            source,
-            news_type,
-            target_code,
-            stats.get('total', 0),
-            stats.get('inserted', 0),
-            stats.get('duplicate', 0),
-            stats.get('error', 0),
-            status,
-            error_msg
-        )
+        db = SQLAlchemyDatabase(self.db.db_path)
         
-        self.db.execute(sql, params)
+        with db.engine.connect() as conn:
+            sql = text("""
+                INSERT INTO collection_log (
+                    source, news_type, target_code,
+                    total_count, new_count, duplicate_count, error_count,
+                    status, error_message
+                ) VALUES (
+                    :source, :news_type, :target_code,
+                    :total_count, :new_count, :duplicate_count, :error_count,
+                    :status, :error_message
+                )
+            """)
+            
+            params = {
+                'source': source,
+                'news_type': news_type,
+                'target_code': target_code,
+                'total_count': stats.get('total', 0),
+                'new_count': stats.get('inserted', 0),
+                'duplicate_count': stats.get('duplicate', 0),
+                'error_count': stats.get('error', 0),
+                'status': status,
+                'error_message': error_msg
+            }
+            
+            conn.execute(sql, params)
+            conn.commit()

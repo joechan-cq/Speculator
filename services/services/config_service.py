@@ -5,10 +5,12 @@
 import yaml
 from pathlib import Path
 from typing import Any, Dict, Optional
-import logging
 from datetime import datetime
+from src.monitor.logger import get_services_logger
+from config import get_config
 
-logger = logging.getLogger(__name__)
+logger = get_services_logger()
+config = get_config()
 
 
 class ConfigService:

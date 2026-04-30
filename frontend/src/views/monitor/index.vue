@@ -219,10 +219,10 @@
                       <span class="time-label">开始:</span>
                       <span class="time-value">{{ formatDateTime(scope.row.start_time) }}</span>
                     </div>
-                    <div v-else-if="scope.row.next_run_time">
+                    <div v-else-if="scope.row.next_run">
                       <span class="time-label">下次:</span>
-                      <span class="time-value">{{ formatDateTime(scope.row.next_run_time) }}</span>
-                      <span class="countdown">({{ formatCountdown(scope.row.next_run_time) }})</span>
+                      <span class="time-value">{{ formatDateTime(scope.row.next_run) }}</span>
+                      <span class="countdown">({{ formatCountdown(scope.row.next_run) }})</span>
                     </div>
                     <div v-else>-</div>
                   </template>

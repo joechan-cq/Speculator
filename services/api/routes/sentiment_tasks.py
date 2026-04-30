@@ -339,32 +339,31 @@ async def execute_task(task_id: int):
         import redis
         import json
         from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
-        from src.storage.database import Database
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.task import SentimentTaskConfig
         from config import get_config
         
         config = get_config()
         
         # 直接从数据库查询任务配置
-        db = Database(config.database.path)
-        query = """
-            SELECT name, time_range_hours, batch_size, cron_expression, enabled
-            FROM sentiment_task_config
-            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
-        """
-        cursor = db.execute(query, {'id': task_id})
-        row = cursor.fetchone()
-        db.close()
+        db = SQLAlchemyDatabase(config.database.path)
         
-        if not row:
-            raise HTTPException(status_code=404, detail="任务配置不存在")
-        
-        if not row[4]:  # enabled
-            raise HTTPException(status_code=400, detail="任务未启用，无法执行")
-        
-        task_name = row[0]
-        time_range_hours = row[1]
-        batch_size = row[2]
-        cron_expression = row[3]
+        with db.session_scope() as session:
+            task = session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.id == task_id,
+                (SentimentTaskConfig.is_deleted == False) | (SentimentTaskConfig.is_deleted == None)
+            ).first()
+            
+            if not task:
+                raise HTTPException(status_code=404, detail="任务配置不存在")
+            
+            if not task.enabled:
+                raise HTTPException(status_code=400, detail="任务未启用，无法执行")
+            
+            task_name = task.name
+            time_range_hours = task.time_range_hours
+            batch_size = task.batch_size
+            cron_expression = task.cron_expression
         
         # 从 Redis 检查实时状态
         from src.storage.redis_client import get_redis_client
@@ -493,21 +492,22 @@ async def get_task_logs(
 async def get_task_log(log_id: int):
     """获取指定任务执行日志的详细信息"""
     try:
-        db_path = task_service.db_path
-        from src.storage.database import Database
+        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.task import SentimentTaskLog
+        from services.services.sentiment_task_service import SentimentTaskService
         
-        db = Database(db_path)
-        query = """
-            SELECT * FROM sentiment_task_log
-            WHERE id = :id
-        """
-        cursor = db.execute(query, {'id': log_id})
-        row = cursor.fetchone()
+        task_service = SentimentTaskService()
+        db = SQLAlchemyDatabase(task_service.db_path)
         
-        if not row:
-            raise HTTPException(status_code=404, detail="日志记录不存在")
-        
-        log_data = task_service._log_row_to_dict(row)
+        with db.session_scope() as session:
+            log = session.query(SentimentTaskLog).filter(
+                SentimentTaskLog.id == log_id
+            ).first()
+            
+            if not log:
+                raise HTTPException(status_code=404, detail="日志记录不存在")
+            
+            log_data = log.to_dict()
         
         return {
             'success': True,

@@ -12,10 +12,11 @@ import subprocess
 import signal
 import atexit
 from typing import Dict, List, Any, Optional
-import logging
 from pathlib import Path
 
-logger = logging.getLogger(__name__)
+from ...monitor.logger import get_agent_logger
+
+logger = get_agent_logger()
 
 
 class MCPServerManager:

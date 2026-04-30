@@ -8,11 +8,69 @@
 4. DailyReportConfig - 日报任务配置
 5. DailyReport - 日报内容
 6. DailyReportLog - 日报执行日志
+7. News - 新闻数据表
 """
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Float, JSON, ForeignKey
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from src.storage.base import Base
+
+
+class News(Base):
+    """新闻数据表"""
+    __tablename__ = 'news'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    
+    # 新闻基本信息
+    title = Column(Text, nullable=False, comment='新闻标题')
+    content = Column(Text, comment='新闻内容')
+    source = Column(String(50), comment='文章来源')
+    url = Column(Text, comment='新闻链接')
+    publish_time = Column(DateTime, comment='发布时间')
+    
+    # 分类信息
+    news_type = Column(String(20), comment='新闻类型：stock(个股), sector(板块), market(市场)')
+    target_code = Column(String(20), comment='目标代码（股票代码或板块名称）')
+    target_name = Column(String(100), comment='目标名称')
+    keywords = Column(Text, comment='关键词（逗号分隔）')
+    
+    # 预留字段
+    summary = Column(Text, comment='新闻摘要')
+    tags = Column(Text, comment='标签')
+    sentiment_score = Column(Float, comment='情感得分（-1 到 1）')
+    sentiment_label = Column(String(20), comment='情感标签')
+    importance_score = Column(Float, default=0, comment='重要性评分（0-5）')
+    
+    # 系统字段
+    created_at = Column(DateTime, server_default=func.now(), comment='入库时间')
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), comment='更新时间')
+    raw_data = Column(Text, comment='原始数据（JSON 格式）')
+    checksum = Column(String(100), comment='数据校验和')
+    
+    def to_dict(self):
+        """转换为字典"""
+        return {
+            'id': self.id,
+            'title': self.title,
+            'content': self.content,
+            'source': self.source,
+            'url': self.url,
+            'publish_time': self.publish_time.isoformat() if self.publish_time else None,
+            'news_type': self.news_type,
+            'target_code': self.target_code,
+            'target_name': self.target_name,
+            'keywords': self.keywords,
+            'summary': self.summary,
+            'tags': self.tags,
+            'sentiment_score': self.sentiment_score,
+            'sentiment_label': self.sentiment_label,
+            'importance_score': self.importance_score,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'raw_data': self.raw_data,
+            'checksum': self.checksum
+        }
 
 
 class SentimentTaskConfig(Base):
