@@ -268,7 +268,7 @@
         </el-form-item>
 
         <el-form-item label="Cron 表达式" prop="cron_expression">
-          <el-input v-model="form.cron_expression" placeholder="如：0 */2 * * *（每 2 小时）">
+          <el-input v-model="form.cron_expression" placeholder="如：0 */2 * * *（每 2 小时）" @input="handleCronChange">
             <template #append>
               <a href="https://crontab.guru/" target="_blank" class="cron-help-link">
                 <el-icon><QuestionFilled /></el-icon>
@@ -276,6 +276,9 @@
             </template>
           </el-input>
           <div class="form-tip">定时执行表达式，留空表示手动执行 | <a href="https://crontab.guru/" target="_blank" class="form-tip-link">Cron 表达式生成器</a></div>
+          <div v-if="parsedInterval" class="form-tip" style="color: #67C23A; margin-top: 5px;">
+            采集间隔：{{ formatInterval(parsedInterval) }}
+          </div>
         </el-form-item>
 
         <el-form-item label="重试次数" prop="retry_times">
@@ -476,6 +479,20 @@ const rules = {
 // 计算当前编辑的任务 ID
 const currentTaskId = computed(() => form.id)
 
+// 计算解析后的采集间隔
+const parsedInterval = computed(() => {
+  if (!form.cron_expression) return null
+  return parseCronInterval(form.cron_expression)
+})
+
+// 处理 Cron 表达式变化
+const handleCronChange = () => {
+  const interval = parseCronInterval(form.cron_expression)
+  if (interval) {
+    form.collection_interval = interval
+  }
+}
+
 // 加载任务列表
 const loadTasks = async () => {
   loading.value = true
@@ -535,6 +552,12 @@ const editTask = (row) => {
   form.cron_expression = row.cron_expression || ''
   form.retry_times = row.retry_times
   form.retry_interval = row.retry_interval
+  
+  // 根据 Cron 表达式自动计算采集间隔
+  const cronInterval = parseCronInterval(form.cron_expression)
+  if (cronInterval) {
+    form.collection_interval = cronInterval
+  }
   
   // 处理数据源默认值
   if (row.data_sources && row.data_sources.length > 0) {
@@ -909,6 +932,41 @@ const formatInterval = (seconds) => {
     return `${(seconds / 60).toFixed(0)}分钟`
   }
   return `${seconds}秒`
+}
+
+// 从 Cron 表达式解析采集间隔（秒）
+const parseCronInterval = (cronExpression) => {
+  if (!cronExpression) return null
+  
+  const parts = cronExpression.trim().split(/\s+/)
+  if (parts.length < 5) return null
+  
+  const [minute, hour, dayOfMonth, month, dayOfWeek] = parts
+  
+  // 解析小时部分：*/3 表示每 3 小时
+  if (hour.startsWith('*/')) {
+    const hours = parseInt(hour.substring(2))
+    if (!isNaN(hours) && hours > 0) {
+      return hours * 3600
+    }
+  }
+  
+  // 解析分钟部分：*/30 表示每 30 分钟
+  if (minute.startsWith('*/')) {
+    const minutes = parseInt(minute.substring(2))
+    if (!isNaN(minutes) && minutes > 0) {
+      return minutes * 60
+    }
+  }
+  
+  // 固定时间点：如 0 9 * * * 表示每天 9 点（24 小时间隔）
+  if (hour !== '*' && minute !== '*' && dayOfMonth === '*' && month === '*') {
+    if (dayOfWeek === '*') {
+      return 24 * 3600 // 每天
+    }
+  }
+  
+  return null
 }
 
 // 获取任务状态类型

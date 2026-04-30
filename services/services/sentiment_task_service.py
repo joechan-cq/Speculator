@@ -4,7 +4,7 @@
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
 from sqlalchemy import func, or_
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.storage.task import SentimentTaskConfig, SentimentTaskLog
 from src.monitor.logger import get_services_logger
 from config import get_config
@@ -17,7 +17,7 @@ class SentimentTaskService:
     """情绪分析任务服务"""
     
     def __init__(self):
-        self.db_path = config.database.path
+        self.db = get_database(config.database.path)
     
     def get_task_configs(
         self,
@@ -38,9 +38,7 @@ class SentimentTaskService:
         Returns:
             dict: {data: [...], total: int}
         """
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             # 构建查询
             query = session.query(SentimentTaskConfig).filter(
                 or_(SentimentTaskConfig.is_deleted == False, SentimentTaskConfig.is_deleted == None)
@@ -71,9 +69,7 @@ class SentimentTaskService:
     
     def get_task_config(self, task_id: int) -> Optional[Dict[str, Any]]:
         """获取单个任务配置"""
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             task = session.query(SentimentTaskConfig).filter(
                 SentimentTaskConfig.id == task_id,
                 or_(SentimentTaskConfig.is_deleted == False, SentimentTaskConfig.is_deleted == None)
@@ -94,9 +90,7 @@ class SentimentTaskService:
         Returns:
             int: 新建的配置 ID
         """
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             # 创建新任务配置
             task = SentimentTaskConfig(
                 name=config_data.get('name'),
@@ -121,9 +115,7 @@ class SentimentTaskService:
     
     def update_task_config(self, task_id: int, config_data: Dict[str, Any]) -> bool:
         """更新任务配置"""
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             # 检查是否存在
             task = session.query(SentimentTaskConfig).filter(
                 SentimentTaskConfig.id == task_id,
@@ -160,9 +152,7 @@ class SentimentTaskService:
     
     def delete_task_config(self, task_id: int) -> bool:
         """删除任务配置（软删除）"""
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             # 检查是否存在
             task = session.query(SentimentTaskConfig).filter(
                 SentimentTaskConfig.id == task_id,
@@ -243,9 +233,7 @@ class SentimentTaskService:
         page_size: int = 20
     ) -> Dict[str, Any]:
         """获取任务执行日志"""
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             # 构建查询
             query = session.query(SentimentTaskLog)
             
@@ -323,9 +311,8 @@ class SentimentTaskService:
             list: 新闻 ID 列表
         """
         from src.storage.news import News
-        db = SQLAlchemyDatabase(self.db_path)
         
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             # 构建查询条件 - 固定查询未分析的新闻
             query = session.query(News.id).filter(
                 or_(News.sentiment_label.is_(None), News.sentiment_label == '')
@@ -342,9 +329,7 @@ class SentimentTaskService:
     
     def _create_task_log(self, task_id: int, task_name: str) -> int:
         """创建任务执行日志"""
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             log = SentimentTaskLog(
                 task_config_id=task_id,
                 task_name=task_name,
@@ -367,9 +352,7 @@ class SentimentTaskService:
         error_message: str = None
     ):
         """更新任务执行日志"""
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             log = session.query(SentimentTaskLog).filter(
                 SentimentTaskLog.id == log_id
             ).first()
@@ -400,9 +383,7 @@ class SentimentTaskService:
     
     def _update_task_stats(self, task_id: int, result: Dict[str, Any]):
         """更新任务统计信息"""
-        db = SQLAlchemyDatabase(self.db_path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             task = session.query(SentimentTaskConfig).filter(
                 SentimentTaskConfig.id == task_id
             ).first()

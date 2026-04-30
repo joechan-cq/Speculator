@@ -339,14 +339,14 @@ async def execute_task(task_id: int):
         import redis
         import json
         from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         from src.storage.task import SentimentTaskConfig
         from config import get_config
         
         config = get_config()
         
         # 直接从数据库查询任务配置
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         with db.session_scope() as session:
             task = session.query(SentimentTaskConfig).filter(
@@ -492,12 +492,12 @@ async def get_task_logs(
 async def get_task_log(log_id: int):
     """获取指定任务执行日志的详细信息"""
     try:
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         from src.storage.task import SentimentTaskLog
         from services.services.sentiment_task_service import SentimentTaskService
         
         task_service = SentimentTaskService()
-        db = SQLAlchemyDatabase(task_service.db_path)
+        db = get_database(task_service.db_path)
         
         with db.session_scope() as session:
             log = session.query(SentimentTaskLog).filter(

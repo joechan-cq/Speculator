@@ -7,7 +7,7 @@ from typing import List, Dict, Any
 from datetime import datetime
 import json
 
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.storage.redis_client import get_redis_client
 from src.storage.task import SentimentTaskConfig, CollectorTaskConfig, DailyReportConfig
 from config import get_config
@@ -32,7 +32,7 @@ async def get_all_tasks():
     from src.storage.redis_task_queue import redis_task_queue
     
     result = []
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     # 从 Redis 获取所有已启用任务
     registries = redis_task_queue.get_all_tasks()
@@ -131,7 +131,7 @@ async def get_task(task_id: str):
     task_id_int = int(task_id)
     task_type = registry['task_type']
     
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     with db.session_scope() as session:
         if task_type == 'sentiment':
@@ -194,7 +194,7 @@ async def start_task(task_id: str):
     except json.JSONDecodeError:
         pass
     
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     # 根据任务类型提交到 Celery
     if task_type == 'sentiment':
@@ -279,7 +279,7 @@ async def enable_task(task_id: str):
     from src.storage.redis_task_queue import redis_task_queue
     
     tid = int(task_id)
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     with db.session_scope() as session:
         # 查找任务类型
@@ -313,7 +313,7 @@ async def disable_task(task_id: str):
     from src.storage.redis_task_queue import redis_task_queue
     
     tid = int(task_id)
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     with db.session_scope() as session:
         # 查找任务类型
@@ -360,7 +360,7 @@ async def get_task_stats():
     
     registries = redis_task_queue.get_all_tasks()
     
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     total_runs = 0
     success_runs = 0

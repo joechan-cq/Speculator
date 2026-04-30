@@ -47,10 +47,10 @@ class NewsStorage:
         
         logger.debug(f"开始插入 {len(news_list)} 条新闻")
         
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = SQLAlchemyDatabase(self.db.db_path)
+        db = get_database(self.db.db_path)
         
         inserted = 0
         duplicate = 0
@@ -113,10 +113,10 @@ class NewsStorage:
             list: 新闻列表
         """
         from datetime import timedelta
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = SQLAlchemyDatabase(self.db.db_path)
+        db = get_database(self.db.db_path)
         cutoff_time = datetime.now() - timedelta(days=days)
         
         with db.session_scope() as session:
@@ -165,10 +165,10 @@ class NewsStorage:
             list: 新闻列表
         """
         from datetime import timedelta
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = SQLAlchemyDatabase(self.db.db_path)
+        db = get_database(self.db.db_path)
         cutoff_time = datetime.now() - timedelta(days=days)
         
         with db.session_scope() as session:
@@ -194,10 +194,10 @@ class NewsStorage:
             list: 新闻列表
         """
         from datetime import timedelta
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = SQLAlchemyDatabase(self.db.db_path)
+        db = get_database(self.db.db_path)
         cutoff_time = datetime.now() - timedelta(days=days)
         
         with db.session_scope() as session:
@@ -212,10 +212,10 @@ class NewsStorage:
     
     def get_total_count(self) -> int:
         """获取新闻总数（使用 SQLAlchemy ORM）"""
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = SQLAlchemyDatabase(self.db.db_path)
+        db = get_database(self.db.db_path)
         
         with db.session_scope() as session:
             return session.query(News).count()
@@ -223,10 +223,10 @@ class NewsStorage:
     def get_today_count(self) -> int:
         """获取今日新闻数量（使用 SQLAlchemy ORM）"""
         from datetime import datetime
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = SQLAlchemyDatabase(self.db.db_path)
+        db = get_database(self.db.db_path)
         today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         
         with db.session_scope() as session:
@@ -255,9 +255,9 @@ class NewsStorage:
             error_msg: 错误信息
         """
         from sqlalchemy import text
-        from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+        from src.storage.sqlalchemy_db import get_database
         
-        db = SQLAlchemyDatabase(self.db.db_path)
+        db = get_database(self.db.db_path)
         
         with db.engine.connect() as conn:
             sql = text("""

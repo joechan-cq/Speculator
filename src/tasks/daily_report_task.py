@@ -7,7 +7,7 @@ from sqlalchemy import text
 from src.tasks.base_task import BaseTask, TaskType, TaskStatus
 from src.agents.daily_report_agent import DailyReportAgent
 from src.agents.llm_client import get_llm_client
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from config import get_config
 from src.monitor.logger import services_logger
 
@@ -195,7 +195,7 @@ class DailyReportTask(BaseTask):
             import json
             from src.storage.task import DailyReport
             
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             with db.session_scope() as session:
                 report = DailyReport(
@@ -229,7 +229,7 @@ class DailyReportTask(BaseTask):
         try:
             from src.storage.task import DailyReportLog
             
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             with db.session_scope() as session:
                 log = DailyReportLog(
@@ -253,7 +253,7 @@ class DailyReportTask(BaseTask):
             
             # 持久化到数据库
             try:
-                db = SQLAlchemyDatabase(config.database.path)
+                db = get_database(config.database.path)
                 
                 with db.session_scope() as session:
                     from src.storage.task import DailyReportConfig

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from src.tasks.base_task import BaseTask, TaskType, TaskStatus
 from src.monitor.logger import services_logger
 from src.collector.collector import NewsCollector
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from config import get_config
 
 config = get_config()
@@ -51,7 +51,7 @@ class CollectorTask(BaseTask):
     def _load_stats(self):
         """从数据库加载任务统计信息（使用 SQLAlchemy ORM）"""
         try:
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             with db.session_scope() as session:
                 from src.storage.task import CollectorTaskConfig
@@ -143,7 +143,7 @@ class CollectorTask(BaseTask):
     def _update_stats(self, results: Dict[str, Any]):
         """更新任务统计信息到数据库（使用 SQLAlchemy ORM）"""
         try:
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             total_count = sum(r.get('count', 0) for r in results.values())
             
             # 更新下次执行时间

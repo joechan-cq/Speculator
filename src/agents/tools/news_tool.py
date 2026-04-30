@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional, Callable
 from datetime import datetime, timedelta
 
 from ..base_tool import BaseTool
-from ...storage.sqlalchemy_db import SQLAlchemyDatabase
+from ...storage.sqlalchemy_db import get_database
 from ...storage.task import News
 from ...monitor.logger import get_agent_logger
 from config import get_config
@@ -122,7 +122,7 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"查询新闻列表：type={news_type}, target={target_code}, sentiment={sentiment_label}, hours={hours}")
             
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             with db.session_scope() as session:
                 # 构建查询条件
@@ -193,7 +193,7 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"查询新闻详情：ID={news_id}")
             
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             with db.session_scope() as session:
                 news = session.query(News).filter(News.id == news_id).first()
@@ -242,7 +242,7 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"查询新闻情绪分析结果：ID={news_id}")
             
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             with db.session_scope() as session:
                 news = session.query(News).filter(News.id == news_id).first()
@@ -285,7 +285,7 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"关键词搜索：{keyword}")
             
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             with db.session_scope() as session:
                 # 在标题、内容、关键词中搜索
@@ -343,7 +343,7 @@ class NewsTool(BaseTool):
         try:
             logger.info(f"查询最近 {hours} 小时的新闻")
             
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             with db.session_scope() as session:
                 cutoff_time = datetime.now() - timedelta(hours=hours)
