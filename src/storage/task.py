@@ -209,7 +209,6 @@ class CollectorTaskConfig(Base):
     
     # 采集参数
     data_sources = Column(JSON, default=list, comment='数据源列表，如 ["eastmoney", "sina", "ths"]')
-    collection_interval = Column(Integer, default=3600, comment='采集间隔（秒）')
     retry_times = Column(Integer, default=3, comment='重试次数')
     retry_interval = Column(Integer, default=60, comment='重试间隔（秒）')
     
@@ -249,7 +248,6 @@ class CollectorTaskConfig(Base):
             'target_code': self.target_code,
             'target_name': self.target_name,
             'data_sources': self.data_sources or [],
-            'collection_interval': self.collection_interval,
             'retry_times': self.retry_times,
             'retry_interval': self.retry_interval,
             'cron_expression': self.cron_expression,
