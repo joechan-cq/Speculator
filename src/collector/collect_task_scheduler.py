@@ -10,18 +10,14 @@ import json
 
 from src.collector.collector import NewsCollector
 from src.collector.collect_task_config_service import TaskConfigService
+from src.storage.redis_client import get_redis_client
 from config import get_config
 
 logger = get_task_logger(__name__)
 config = get_config()
 
 # Redis 连接（用于状态存储）
-redis_client = redis.Redis(
-    host='localhost',
-    port=config.ports.redis,
-    db=2,
-    decode_responses=True
-)
+redis_client = get_redis_client(db=2)
 
 
 @shared_task(bind=True, max_retries=3)
@@ -227,12 +223,23 @@ def run_task_by_config(task_config):
     根据任务配置执行任务
     
     Args:
-        task_config: 任务配置对象
+        task_config: 任务配置对象（CollectorTaskConfig ORM 或 CollectorTask 对象）
     """
     from services.celery_config import celery_app
     
-    task_type = task_config.task_type
-    task_id = task_config.id
+    # 兼容 CollectorTask 和 CollectorTaskConfig 两种对象
+    if hasattr(task_config, 'task_id'):
+        # CollectorTask 对象
+        task_id = task_config.task_id
+        task_type = task_config.target  # target 字段对应 task_type（stock/sector/market）
+        target_code = getattr(task_config, 'target_code', '')
+        target_name = getattr(task_config, 'target', '')
+    else:
+        # CollectorTaskConfig ORM 对象
+        task_id = task_config.id
+        task_type = task_config.task_type
+        target_code = task_config.target_code
+        target_name = task_config.target_name
     
     logger.info(f"开始提交任务：{task_id} - 类型：{task_type}")
     
@@ -244,12 +251,12 @@ def run_task_by_config(task_config):
         # 根据类型执行不同的任务
         if task_type == 'stock':
             task = execute_stock_task.apply_async(
-                args=[task_id, task_config.target_code, task_config.target_name],
+                args=[task_id, target_code, target_name],
                 queue='collector'
             )
         elif task_type == 'sector':
             task = execute_sector_task.apply_async(
-                args=[task_id, task_config.target_name],
+                args=[task_id, target_name],
                 queue='collector'
             )
         elif task_type == 'market':

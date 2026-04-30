@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Type
 from .base_task import BaseTask, TaskType, TaskStatus
 from .sentiment_task import SentimentAnalysisTask
 from .collector_task import CollectorTask
+from .daily_report_task import DailyReportTask
 from src.storage.database import Database
 from config import get_config
 from src.monitor.logger import services_logger
@@ -24,6 +25,7 @@ class TaskRegistry:
         # 注册任务工厂
         self.register_factory(TaskType.SENTIMENT, self._create_sentiment_task)
         self.register_factory(TaskType.COLLECTOR, self._create_collector_task)
+        self.register_factory(TaskType.CUSTOM, self._create_daily_report_task)
     
     def register_factory(self, task_type: TaskType, factory: callable):
         """注册任务工厂"""
@@ -37,6 +39,10 @@ class TaskRegistry:
     def _create_collector_task(self, task_id: int, name: str, config_data: dict, enabled: bool) -> BaseTask:
         """创建新闻采集任务"""
         return CollectorTask(task_id, name, config_data, enabled)
+    
+    def _create_daily_report_task(self, task_id: int, name: str, config_data: dict, enabled: bool) -> BaseTask:
+        """创建日报生成任务"""
+        return DailyReportTask(task_id, name, config_data, enabled)
     
     def load_tasks_from_db(self):
         """从数据库加载所有任务配置"""
@@ -150,6 +156,67 @@ class TaskRegistry:
                 services_logger.error(f"加载新闻采集任务失败 (ID: {task_id}): {e}")
                 import traceback
                 traceback.print_exc()
+        
+        # 加载日报任务
+        services_logger.info("开始加载日报任务...")
+        daily_report_query = """
+            SELECT id, cron_expression, enabled, sectors, stocks,
+                   kline_period, kline_pred_len,
+                   total_runs, success_runs, failed_runs,
+                   last_run, next_run,
+                   created_at, updated_at
+            FROM daily_report_config
+            WHERE enabled = TRUE
+        """
+        
+        cursor = db.execute(daily_report_query, {})
+        rows = cursor.fetchall()
+        services_logger.info(f"查询到 {len(rows)} 个启用的日报任务")
+        
+        for row in rows:
+            try:
+                task_id = row[0]
+                enabled = bool(row[2])
+                
+                # 解析 sectors 和 stocks
+                sectors = []
+                stocks = []
+                if row[3]:
+                    try:
+                        sectors = json.loads(row[3]) if isinstance(row[3], str) else row[3]
+                    except:
+                        sectors = []
+                if row[4]:
+                    try:
+                        stocks = json.loads(row[4]) if isinstance(row[4], str) else row[4]
+                    except:
+                        stocks = []
+                
+                config_data = {
+                    'cron_expression': row[1],
+                    'sectors': sectors,
+                    'stocks': stocks,
+                    'kline_period': row[5],
+                    'kline_pred_len': row[6],
+                    'total_runs': row[7],
+                    'success_runs': row[8],
+                    'failed_runs': row[9],
+                    'last_run': row[10],
+                    'next_run': row[11],
+                }
+                
+                task = self._create_daily_report_task(task_id, "daily_report", config_data, enabled)
+                task.total_runs = row[7] or 0
+                task.success_runs = row[8] or 0
+                task.failed_runs = row[9] or 0
+                
+                # 使用复合键：task_type:id
+                task_key = f"daily_report:{task_id}"
+                self._tasks[task_key] = task
+                services_logger.info(f"加载日报任务：{task}")
+                
+            except Exception as e:
+                services_logger.error(f"加载日报任务失败 (ID: {task_id}): {e}")
     
     def get_task(self, task_id: int, task_type: str = None) -> Optional[BaseTask]:
         """获取任务实例
@@ -241,7 +308,7 @@ class TaskRegistry:
             services_logger.warning(f"任务键不存在，无法移除：{task_key}")
     
     def reload_task(self, task_id: int):
-        """重新加载单个任务（支持 sentiment 和 collector 两种类型）"""
+        """重新加载单个任务（支持 sentiment、collector 和 daily_report 三种类型）"""
         db = Database(config.database.path)
         
         # 先尝试从 sentiment_task_config 加载
@@ -300,6 +367,50 @@ class TaskRegistry:
             
             task = self._create_collector_task(row[0], row[1], config_data, bool(row[9]))
             task_key = f"collector:{task_id}"
+            self._tasks[task_key] = task
+            services_logger.info(f"任务已更新：{task_key}")
+            db.close()
+            return
+        
+        # 最后尝试从 daily_report_config 加载
+        daily_report_query = """
+            SELECT id, cron_expression, enabled, sectors, stocks,
+                   kline_period, kline_pred_len,
+                   next_run
+            FROM daily_report_config
+            WHERE id = :id
+        """
+        
+        cursor = db.execute(daily_report_query, {'id': task_id})
+        row = cursor.fetchone()
+        
+        if row:
+            # 解析 sectors 和 stocks
+            sectors = []
+            stocks = []
+            if row[3]:
+                try:
+                    sectors = json.loads(row[3]) if isinstance(row[3], str) else row[3]
+                except:
+                    sectors = []
+            if row[4]:
+                try:
+                    stocks = json.loads(row[4]) if isinstance(row[4], str) else row[4]
+                except:
+                    stocks = []
+            
+            # 更新或创建 daily_report 任务
+            config_data = {
+                'cron_expression': row[1],
+                'sectors': sectors,
+                'stocks': stocks,
+                'kline_period': row[5],
+                'kline_pred_len': row[6],
+                'next_run': row[7],
+            }
+            
+            task = self._create_daily_report_task(row[0], "daily_report", config_data, bool(row[2]))
+            task_key = f"daily_report:{task_id}"
             self._tasks[task_key] = task
             services_logger.info(f"任务已更新：{task_key}")
             db.close()

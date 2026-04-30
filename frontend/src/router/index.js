@@ -17,13 +17,7 @@ const routes = [
         path: '/collector-tasks',
         name: 'CollectorTasks',
         component: () => import('@/views/collector-tasks/index.vue'),
-        meta: { title: '任务管理', icon: 'Setting' }
-      },
-      {
-        path: '/data-viewer',
-        name: 'DataViewer',
-        component: () => import('@/views/data-viewer/index.vue'),
-        meta: { title: '数据查看', icon: 'DataLine' }
+        meta: { title: '新闻任务管理', icon: 'Setting' }
       },
       {
         path: '/kline-prediction',
@@ -37,6 +31,24 @@ const routes = [
         component: () => import('@/views/ai-stock-analysis/index.vue'),
         meta: { title: 'AI 股票分析', icon: 'ChatDotRound' }
       },
+       {
+        path: '/daily-reports',
+        name: 'DailyReports',
+        component: () => import('@/views/daily-reports/index.vue'),
+        meta: { title: '日报管理', icon: 'Document' }
+      },
+      {
+        path: '/debug',
+        name: 'Debug',
+        component: () => import('@/views/debug/index.vue'),
+        meta: { title: 'LLM 调试', icon: 'Tools' }
+      },
+      {
+        path: '/data-viewer',
+        name: 'DataViewer',
+        component: () => import('@/views/data-viewer/index.vue'),
+        meta: { title: '数据查看', icon: 'DataLine' }
+      },
       {
         path: '/logs',
         name: 'Logs',
@@ -48,12 +60,6 @@ const routes = [
         name: 'Settings',
         component: () => import('@/views/settings/index.vue'),
         meta: { title: '系统设置', icon: 'Setting' }
-      },
-      {
-        path: '/debug',
-        name: 'Debug',
-        component: () => import('@/views/debug/index.vue'),
-        meta: { title: 'LLM 调试', icon: 'Tools' }
       }
     ]
   }

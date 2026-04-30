@@ -19,6 +19,7 @@ from services.api.routes.sentiment_tasks import router as sentiment_tasks_router
 from services.api.routes.agent import router as agent_router
 from services.api.routes.agent_logs import router as agent_logs_router
 from services.api.routes.llm_debug import router as llm_debug_router
+from services.api.routes.daily_reports import router as daily_reports_router
 from services.api.routes.websocket import websocket_endpoint
 from src.monitor.logger import services_logger
 import asyncio
@@ -52,6 +53,7 @@ app.include_router(sentiment_tasks_router, prefix="/api")
 app.include_router(agent_router, prefix="/api")
 app.include_router(agent_logs_router, prefix="/api")
 app.include_router(llm_debug_router, prefix="/api")
+app.include_router(daily_reports_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws")(websocket_endpoint)
@@ -109,11 +111,11 @@ async def startup_event():
     await scheduler.start()
     
     # 注册 API 服务心跳
-    import redis
     from datetime import datetime
     from config import get_config
+    from src.storage.redis_client import get_redis_client
     config = get_config()
-    redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
+    redis_client = get_redis_client(db=0)
     heartbeat_key = "system:heartbeat:api"
     redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
     services_logger.info("API 服务心跳已注册")
@@ -124,11 +126,11 @@ async def startup_event():
 
 async def heartbeat_task():
     """定期更新 API 服务心跳"""
-    import redis
     from datetime import datetime
     from config import get_config
+    from src.storage.redis_client import get_redis_client
     config = get_config()
-    redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
+    redis_client = get_redis_client(db=0)
     heartbeat_key = "system:heartbeat:api"
     
     while True:

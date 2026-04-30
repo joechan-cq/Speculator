@@ -144,13 +144,13 @@ async def create_task(request: TaskCreateRequest):
     with TaskConfigService() as service:
         task = service.create_task(task_data)
         
-        # 同步注册到任务注册表
+        # 同步注册到 task_queue
         try:
-            from src.tasks.registry import task_registry
-            task_registry.reload_task(task.id)
-            services_logger.info(f"已重新加载任务到注册表：{task.id}")
+            from src.storage.redis_task_queue import redis_task_queue
+            redis_task_queue.add_task(task.id, 'collector')
+            services_logger.info(f"已注册任务到 task_queue：{task.id}")
         except Exception as e:
-            services_logger.warning(f"重新加载任务失败：{e}")
+            services_logger.warning(f"注册任务失败：{e}")
         
         return {'success': True, 'task': task.to_dict()}
 
@@ -167,21 +167,31 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
     Returns:
         Dict: 更新结果
     """
+    from datetime import datetime
+    from croniter import croniter
+    
     update_data = request.dict(exclude_unset=True)
+    
+    # 如果更新了 cron_expression，计算下次执行时间
+    if 'cron_expression' in update_data and update_data['cron_expression']:
+        try:
+            cron = croniter(update_data['cron_expression'], datetime.now())
+            update_data['next_run'] = cron.get_next(datetime)
+            services_logger.info(f"已计算下次执行时间：{update_data['next_run']}")
+        except Exception as e:
+            services_logger.warning(f"计算下次执行时间失败：{e}")
     
     with TaskConfigService() as service:
         task = service.update_task(task_id, update_data)
         if not task:
             raise HTTPException(status_code=404, detail="任务不存在")
         
-        # 如果任务已启用且服务正在运行，更新任务注册表中的任务实例
+        # 如果任务已启用，更新 task_queue
         if task.enabled:
             try:
-                from src.tasks.registry import task_registry
-                
-                # 重新加载任务
-                task_registry.reload_task(task_id)
-                services_logger.info(f"已重新加载任务：{task_id}")
+                from src.storage.redis_task_queue import redis_task_queue
+                redis_task_queue.add_task(task_id, 'collector')
+                services_logger.info(f"已更新 task_queue：{task_id}")
                 
                 # 通过 WebSocket 推送任务配置更新
                 from services.api.websocket_manager import ws_manager
@@ -195,7 +205,7 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
                     channel='tasks'
                 )
             except Exception as e:
-                services_logger.warning(f"更新任务注册表失败：{e}")
+                services_logger.warning(f"更新 task_registry 失败：{e}")
         
         return {'success': True, 'task': task.to_dict()}
 
@@ -220,22 +230,21 @@ async def delete_task(task_id: int):
         
         # 清理 Redis 中的任务状态
         try:
-            redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+            from src.storage.redis_client import get_redis_client
+            redis_client = get_redis_client(db=2)
             redis_key = f"task:status:{task_id}"
             redis_client.delete(redis_key)
             services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
         except Exception as e:
             services_logger.warning(f"清理 Redis 状态失败：{e}")
         
-        # 同步从任务注册表中移除
+        # 同步从 task_queue 移除
         try:
-            from src.tasks.registry import task_registry
-            # 使用正确的复合键格式：task_type:id
-            registry_task_key = f"collector:{task_id}"
-            task_registry.unregister(registry_task_key)
-            services_logger.info(f"已从任务注册表中移除：{registry_task_key}")
+            from src.storage.redis_task_queue import redis_task_queue
+            redis_task_queue.remove_task(task_id, 'collector')
+            services_logger.info(f"已从 task_queue 移除：{task_id}")
         except Exception as e:
-            services_logger.warning(f"从任务注册表移除失败：{e}")
+            services_logger.warning(f"从 task_queue 移除失败：{e}")
         
         # 通过 WebSocket 推送任务删除事件
         try:
@@ -278,22 +287,21 @@ async def enable_task(task_id: int):
         
         # 清理 Redis 中的旧状态，避免显示错误的运行状态
         try:
-            redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+            from src.storage.redis_client import get_redis_client
+            redis_client = get_redis_client(db=2)
             redis_key = f"task:status:{task_id}"
             redis_client.delete(redis_key)
             services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
         except Exception as e:
             services_logger.warning(f"清理 Redis 状态失败：{e}")
         
-        # 同步更新任务注册表中的任务实例
+        # 同步更新 task_queue
         try:
-            from src.tasks.registry import task_registry
-            
-            # 重新加载任务
-            task_registry.reload_task(task_id)
-            services_logger.info(f"已重新加载并启用任务：{task_id}")
+            from src.storage.redis_task_queue import redis_task_queue
+            redis_task_queue.add_task(task_id, 'collector')
+            services_logger.info(f"已注册任务到 task_queue：{task_id}")
         except Exception as e:
-            services_logger.warning(f"同步任务注册表失败：{e}")
+            services_logger.warning(f"同步 task_queue 失败：{e}")
             import traceback
             traceback.print_exc()
         
@@ -324,15 +332,13 @@ async def disable_task(task_id: int):
         if not task:
             raise HTTPException(status_code=404, detail="任务不存在")
         
-        # 同步更新任务注册表中的任务实例
+        # 同步从 task_queue 移除
         try:
-            from src.tasks.registry import task_registry
-            
-            # 从注册表移除任务
-            task_registry.remove_task(task_id, task_type='collector')
-            services_logger.info(f"已从注册表移除任务：{task_id}")
+            from src.storage.redis_task_queue import redis_task_queue
+            redis_task_queue.remove_task(task_id, 'collector')
+            services_logger.info(f"已从 task_queue 移除任务：{task_id}")
         except Exception as e:
-            services_logger.warning(f"同步任务注册表失败：{e}")
+            services_logger.warning(f"同步 task_queue 失败：{e}")
         
         # 通过 WebSocket 推送任务状态变化
         try:
@@ -365,15 +371,18 @@ async def toggle_enable_task(task_id: int):
         new_enabled = not task.enabled
         task = service.update_task(task_id, {'enabled': new_enabled})
         
-        # 同步更新任务注册表中的任务实例
+        # 同步更新 task_queue
         try:
-            from src.tasks.registry import task_registry
+            from src.storage.redis_task_queue import redis_task_queue
             
-            # 重新加载任务
-            task_registry.reload_task(task_id)
+            if new_enabled:
+                redis_task_queue.add_task(task_id, 'collector')
+            else:
+                redis_task_queue.remove_task(task_id, 'collector')
+            
             services_logger.info(f"已切换任务状态：{task_id}, enabled={new_enabled}")
         except Exception as e:
-            services_logger.warning(f"同步任务注册表失败：{e}")
+            services_logger.warning(f"同步 task_queue 失败：{e}")
         
         # 通过 WebSocket 推送任务状态变化
         try:

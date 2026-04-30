@@ -165,8 +165,8 @@
               </el-table-column>
               <el-table-column label="运行状态" width="100">
                 <template #default="{ row }">
-                  <el-tag :type="row.is_running ? 'success' : 'info'" size="small">
-                    {{ row.is_running ? '运行中' : '空闲' }}
+                  <el-tag :type="row.is_running ? 'success' : (row.enabled ? 'warning' : 'info')" size="small">
+                    {{ row.is_running ? '运行中' : (row.enabled ? '等待中' : '空闲') }}
                   </el-tag>
                 </template>
               </el-table-column>
@@ -199,6 +199,13 @@
                     <el-button size="small" @click="editSentimentTask(row)">
                       <el-icon><Edit /></el-icon>
                       编辑
+                    </el-button>
+                    <el-button 
+                      size="small" 
+                      :type="row.enabled ? 'warning' : 'success'"
+                      @click="toggleSentimentEnable(row)"
+                    >
+                      {{ row.enabled ? '禁用' : '启用' }}
                     </el-button>
                     <el-button size="small" type="danger" @click="deleteSentimentTask(row)">
                       <el-icon><Delete /></el-icon>
@@ -645,6 +652,33 @@ const cancelSentimentTask = async (row) => {
     if (error !== 'cancel') {
       console.error('取消任务失败:', error)
       ElMessage.error(error.response?.data?.detail || '取消任务失败')
+    }
+  }
+}
+
+// 切换情绪分析任务启用/禁用
+const toggleSentimentEnable = async (row) => {
+  const action = row.enabled ? '禁用' : '启用'
+  try {
+    await ElMessageBox.confirm(`确定要${action}情绪分析任务"${row.name}"吗？`, `确认${action}`, {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: 'warning'
+    })
+    
+    const endpoint = row.enabled ? 'disable' : 'enable'
+    const response = await axios.post(`${API_BASE}/api/sentiment-tasks/configs/${row.id}/${endpoint}`)
+    
+    if (response.data.success) {
+      ElMessage.success(`任务已${action}`)
+      loadSentimentTasks()
+    } else {
+      ElMessage.warning(response.data.message || `${action}任务失败`)
+    }
+  } catch (error) {
+    if (error !== 'cancel') {
+      console.error(`${action}任务失败:`, error)
+      ElMessage.error(error.response?.data?.detail || `${action}任务失败`)
     }
   }
 }
