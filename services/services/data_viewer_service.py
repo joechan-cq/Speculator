@@ -3,7 +3,7 @@
 """
 from typing import List, Dict, Any, Optional
 from sqlalchemy import text, func, or_, and_
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.storage.task import CollectorTaskConfig
 from src.collector.collect_task_config_service import TaskConfigService
 from config import get_config
@@ -14,12 +14,12 @@ class DataViewerService:
     
     def __init__(self):
         self.config = get_config()
+        self.db = get_database(self.config.database.path)
         # 初始化数据库表结构
         self._init_database()
     
     def _init_database(self):
         """初始化数据库表结构"""
-        db = SQLAlchemyDatabase(self.config.database.path)
         # init_database 会自动创建表，无需手动操作
         # 如果需要手动初始化，可以在这里调用
     
@@ -59,9 +59,7 @@ class DataViewerService:
         keyword: Optional[str] = None
     ) -> Dict[str, Any]:
         """查询新闻数据"""
-        db = SQLAlchemyDatabase(self.config.database.path)
-        
-        with db.engine.connect() as conn:
+        with self.db.engine.connect() as conn:
             # 构建查询条件
             conditions = ["1=1"]
             params = {}
@@ -126,9 +124,7 @@ class DataViewerService:
         """查询采集日志"""
         from sqlalchemy import text
         
-        db = SQLAlchemyDatabase(self.config.database.path)
-        
-        with db.engine.connect() as conn:
+        with self.db.engine.connect() as conn:
             # 构建查询条件
             conditions = ["1=1"]
             params = {}
@@ -186,9 +182,7 @@ class DataViewerService:
         task_type: Optional[str] = None
     ) -> Dict[str, Any]:
         """查询任务配置"""
-        db = SQLAlchemyDatabase(self.config.database.path)
-        
-        with db.session_scope() as session:
+        with self.db.session_scope() as session:
             # 构建查询条件
             query = session.query(CollectorTaskConfig)
             
@@ -225,9 +219,7 @@ class DataViewerService:
         """查询系统配置"""
         from sqlalchemy import text
         
-        db = SQLAlchemyDatabase(self.config.database.path)
-        
-        with db.engine.connect() as conn:
+        with self.db.engine.connect() as conn:
             sql = text("SELECT key, value, description, updated_at FROM config ORDER BY key")
             result = conn.execute(sql)
             rows = result.fetchall()

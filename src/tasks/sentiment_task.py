@@ -6,7 +6,7 @@ from typing import Dict, Any, List
 from sqlalchemy import and_, or_
 from src.tasks.base_task import BaseTask, TaskType, TaskStatus
 from src.sentiment.analyzer import SentimentAnalyzer
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from config import get_config
 from src.monitor.logger import sentiment_logger
 
@@ -161,7 +161,7 @@ class SentimentAnalysisTask(BaseTask):
         Returns:
             list: 新闻 ID 列表
         """
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         with db.session_scope() as session:
             from src.storage.task import News
@@ -288,7 +288,7 @@ class SentimentAnalysisTask(BaseTask):
         if not news_ids:
             return []
         
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         with db.session_scope() as session:
             from src.storage.task import News
@@ -323,7 +323,7 @@ class SentimentAnalysisTask(BaseTask):
             news_id: 新闻 ID
             result: 情绪分析结果
         """
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         with db.session_scope() as session:
             from src.storage.task import News
@@ -345,7 +345,7 @@ class SentimentAnalysisTask(BaseTask):
             
             # 持久化到数据库
             try:
-                db = SQLAlchemyDatabase(config.database.path)
+                db = get_database(config.database.path)
                 
                 with db.session_scope() as session:
                     from src.storage.task import SentimentTaskConfig

@@ -8,7 +8,7 @@ from sqlalchemy import func
 from datetime import datetime, timedelta
 
 from src.sentiment.sentiment_task_scheduler import execute_sentiment_analysis_core
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.storage.task import News
 from config import get_config
 from src.monitor.logger import services_logger
@@ -161,7 +161,7 @@ async def get_sentiment_stats(
         Dict: 统计信息
     """
     try:
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         cutoff_date = datetime.now() - timedelta(days=days)
         
@@ -236,7 +236,7 @@ async def get_news_sentiment(news_id: int):
         Dict: 情绪分析结果
     """
     try:
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         with db.session_scope() as session:
             news = session.query(News).filter(News.id == news_id).first()

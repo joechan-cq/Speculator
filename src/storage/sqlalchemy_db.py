@@ -4,10 +4,14 @@ SQLAlchemy 数据库管理
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session, scoped_session
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Dict
 from contextlib import contextmanager
 
 from .base import Base
+
+
+# 全局数据库实例缓存（按 db_path 区分）
+_db_instances: Dict[str, 'SQLAlchemyDatabase'] = {}
 
 
 class SQLAlchemyDatabase:
@@ -28,7 +32,10 @@ class SQLAlchemyDatabase:
         self.engine = create_engine(
             f'sqlite:///{self.db_path}',
             echo=False,
-            connect_args={'check_same_thread': False}
+            connect_args={'check_same_thread': False},
+            pool_pre_ping=True,  # 连接前 ping 测试，自动回收失效连接
+            pool_size=50,  # 连接池大小
+            max_overflow=100  # 最大溢出连接数
         )
         
         # 创建会话工厂
@@ -79,3 +86,45 @@ class SQLAlchemyDatabase:
     def __exit__(self, exc_type, exc_val, exc_tb):
         """上下文管理器出口"""
         self.close()
+
+
+def get_database(db_path: str = "data/app.db") -> SQLAlchemyDatabase:
+    """
+    获取数据库实例（单例模式，按 db_path 缓存）
+    
+    Args:
+        db_path: 数据库文件路径
+        
+    Returns:
+        SQLAlchemyDatabase: 数据库实例
+    """
+    global _db_instances
+    
+    # 规范化路径，确保相同路径使用同一个实例
+    normalized_path = str(Path(db_path).resolve())
+    
+    if normalized_path not in _db_instances:
+        _db_instances[normalized_path] = SQLAlchemyDatabase(db_path)
+    
+    return _db_instances[normalized_path]
+
+
+def close_database(db_path: Optional[str] = None):
+    """
+    关闭数据库连接（用于应用关闭时）
+    
+    Args:
+        db_path: 可选，指定关闭哪个数据库连接，不传则关闭所有
+    """
+    global _db_instances
+    
+    if db_path:
+        normalized_path = str(Path(db_path).resolve())
+        if normalized_path in _db_instances:
+            _db_instances[normalized_path].close()
+            del _db_instances[normalized_path]
+    else:
+        # 关闭所有数据库连接
+        for db in _db_instances.values():
+            db.close()
+        _db_instances.clear()

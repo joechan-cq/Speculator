@@ -8,7 +8,7 @@ from typing import List, Dict, Set
 from sqlalchemy import text, or_
 from src.monitor.logger import services_logger
 from src.storage.redis_client import get_redis_client
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 
 
 class RedisTaskQueue:
@@ -136,7 +136,7 @@ class RedisTaskQueue:
         }
         
         try:
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             # 获取当前队列中的任务
             current_members = self.redis_client.smembers(self.queue_key)

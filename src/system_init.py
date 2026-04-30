@@ -11,7 +11,7 @@
 
 这个模块属于 src 层，负责对底层资源进行初始化
 """
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.monitor.logger import services_logger
 from config import get_config
 
@@ -31,7 +31,7 @@ class SystemInitializer:
         services_logger.info("开始初始化数据库表结构...")
         
         try:
-            db = SQLAlchemyDatabase(config.database.path)
+            db = get_database(config.database.path)
             
             # 使用 SQLAlchemy ORM 初始化所有表
             db.init_tables()
@@ -39,7 +39,7 @@ class SystemInitializer:
             services_logger.info("✓ 数据库表初始化完成")
             services_logger.info(f"数据库路径：{config.database.path}")
             
-            db.close()
+            # 注意：不要关闭数据库连接，因为使用了单例模式
             return True
             
         except Exception as e:
@@ -59,7 +59,7 @@ class SystemInitializer:
         
         try:
             # 使用统一的数据库路径
-            task_db = SQLAlchemyDatabase(config.database.path)
+            task_db = get_database(config.database.path)
             
             # 导入所有任务模型（触发 Base.metadata 注册）
             from src.storage.task import SentimentTaskConfig, SentimentTaskLog, CollectorTaskConfig, DailyReportConfig, DailyReport, DailyReportLog

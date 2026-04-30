@@ -9,7 +9,7 @@ from .base_task import BaseTask, TaskType, TaskStatus
 from .sentiment_task import SentimentAnalysisTask
 from .collector_task import CollectorTask
 from .daily_report_task import DailyReportTask
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.storage.task import SentimentTaskConfig, CollectorTaskConfig, DailyReportConfig
 from config import get_config
 from src.monitor.logger import services_logger
@@ -48,7 +48,7 @@ class TaskRegistry:
     
     def load_tasks_from_db(self):
         """从数据库加载所有任务配置（使用 SQLAlchemy ORM）"""
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         # 加载情绪分析任务
         services_logger.info("开始加载情绪分析任务...")
@@ -305,7 +305,7 @@ class TaskRegistry:
     
     def reload_task(self, task_id: int):
         """重新加载单个任务（支持 sentiment、collector 和 daily_report 三种类型）"""
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         with db.session_scope() as session:
             # 先尝试从 sentiment_task_config 加载

@@ -9,7 +9,7 @@ from sqlalchemy import or_
 from src.collector.collect_task_config_service import TaskConfigService
 from src.tasks.registry import task_registry
 from src.storage.redis_task_queue import redis_task_queue
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.storage.task import CollectorTaskConfig
 from src.storage.redis_client import get_redis_client
 from src.monitor.logger import services_logger
@@ -109,7 +109,7 @@ class NewsCollectorService:
                 
                 # 使用第一个任务的配置
                 config = get_config()
-                db = SQLAlchemyDatabase(config.database.path)
+                db = get_database(config.database.path)
                 
                 first_task_id = enabled_registries[0]['task_id']
                 

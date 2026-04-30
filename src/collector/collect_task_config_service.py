@@ -6,7 +6,7 @@ from typing import List, Optional, Dict, Any
 from sqlalchemy import select
 
 from src.storage.task import CollectorTaskConfig
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from config import get_config
 
 
@@ -21,7 +21,7 @@ class TaskConfigService:
             db_path: 数据库路径
         """
         config = get_config()
-        self.db = SQLAlchemyDatabase(config.database.path)
+        self.db = get_database(config.database.path)
         self._init_tables()
     
     def _init_tables(self):

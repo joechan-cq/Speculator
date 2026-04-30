@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from datetime import datetime
 from src.storage.database import Database
 from src.storage.task import DailyReportConfig, DailyReport, DailyReportLog
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.monitor.logger import services_logger
 from config import get_config
 
@@ -16,7 +16,7 @@ config = get_config()
 router = APIRouter(prefix="/daily-reports", tags=["日报管理"])
 
 # 初始化数据库
-db = SQLAlchemyDatabase(config.database.path)
+db = get_database(config.database.path)
 
 
 # ==================== 请求模型 ====================
@@ -295,6 +295,10 @@ async def generate_daily_report():
         from src.tasks.daily_report_task import DailyReportTask
         
         # 获取配置
+        config_data = None
+        config_id = None
+        config_enabled = None
+        
         with db.session_scope() as session:
             config_obj = session.query(DailyReportConfig).first()
             
@@ -303,11 +307,16 @@ async def generate_daily_report():
             
             if not config_obj.enabled:
                 raise HTTPException(status_code=400, detail="日报任务已禁用，请先启用")
+            
+            # 在 session 关闭前保存必要的数据
+            config_data = config_obj.to_dict()
+            config_id = config_obj.id
+            config_enabled = config_obj.enabled
         
         # 从 Redis 检查实时状态
         from src.storage.redis_client import get_redis_client
         redis_client = get_redis_client(db=2)
-        redis_key = f"task:status:{config_obj.id}"
+        redis_key = f"task:status:{config_id}"
         redis_data = redis_client.get(redis_key)
         
         if redis_data:
@@ -320,17 +329,17 @@ async def generate_daily_report():
         
         # 创建任务实例
         task = DailyReportTask(
-            task_id=config_obj.id,
+            task_id=config_id,
             name="daily_report",
-            config_data=config_obj.to_dict(),
-            enabled=config_obj.enabled
+            config_data=config_data,
+            enabled=config_enabled
         )
         
         # 异步执行任务
         import asyncio
         asyncio.create_task(task.execute())
         
-        services_logger.info(f"手动触发日报生成任务：{config_obj.id}")
+        services_logger.info(f"手动触发日报生成任务：{config_id}")
         
         return {
             'success': True,

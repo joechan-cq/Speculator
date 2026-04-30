@@ -107,21 +107,22 @@ class NewsCollector:
             news_list = self._parse_dataframe(df, 'stock', stock_code, stock_name or stock_code, source)
             result = self.storage.insert_news(news_list)
             
-            self.storage.log_collection(
+            self.storage.save_collection_log(
                 source=source,
                 news_type='stock',
                 target_code=stock_code,
-                stats=result
+                stats=result,
+                status='success'
             )
             
             return result
             
         except Exception as e:
-            self.storage.log_collection(
+            self.storage.save_collection_log(
                 source=source,
                 news_type='stock',
                 target_code=stock_code,
-                stats={'total': 0, 'error': 1},
+                stats={'total': 0, 'inserted': 0, 'duplicate': 0, 'error': 1},
                 status='failed',
                 error_msg=str(e)
             )
@@ -192,21 +193,22 @@ class NewsCollector:
             news_list = self._parse_dataframe(df, 'sector', sector_name, sector_name, source)
             result = self.storage.insert_news(news_list)
             
-            self.storage.log_collection(
+            self.storage.save_collection_log(
                 source=source,
                 news_type='sector',
                 target_code=sector_name,
-                stats=result
+                stats=result,
+                status='success'
             )
             
             return result
             
         except Exception as e:
-            self.storage.log_collection(
+            self.storage.save_collection_log(
                 source=source,
                 news_type='sector',
                 target_code=sector_name,
-                stats={'total': 0, 'error': 1},
+                stats={'total': 0, 'inserted': 0, 'duplicate': 0, 'error': 1},
                 status='failed',
                 error_msg=str(e)
             )
@@ -289,21 +291,22 @@ class NewsCollector:
             result = self.storage.insert_news(news_list)
             
             # 记录日志
-            self.storage.log_collection(
+            self.storage.save_collection_log(
                 source=source,
                 news_type='market',
                 target_code='all',
-                stats=result
+                stats=result,
+                status='success'
             )
             
             return result
             
         except Exception as e:
-            self.storage.log_collection(
+            self.storage.save_collection_log(
                 source=source,
                 news_type='market',
                 target_code='all',
-                stats={'total': 0, 'error': 1},
+                stats={'total': 0, 'inserted': 0, 'duplicate': 0, 'error': 1},
                 status='failed',
                 error_msg=str(e)
             )

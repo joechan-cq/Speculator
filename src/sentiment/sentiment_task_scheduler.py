@@ -10,7 +10,7 @@ import redis
 import json
 
 from src.sentiment.analyzer import SentimentAnalyzer
-from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.storage.sqlalchemy_db import get_database
 from src.storage.task import SentimentTaskConfig, News
 from src.storage.redis_client import get_redis_client
 from config import get_config
@@ -68,7 +68,7 @@ def _query_news_ids_for_analysis(time_range_hours: int = 24) -> List[int]:
     """
     from sqlalchemy import and_
     
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     with db.session_scope() as session:
         # 构建查询条件
@@ -186,7 +186,7 @@ def _load_news_items(news_ids: List[int]):
     if not news_ids:
         return []
     
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     with db.session_scope() as session:
         # 使用 ORM 查询新闻
@@ -226,7 +226,7 @@ def _save_result_to_db(news_id: int, result):
         f"importance={result.importance_score}"
     )
     
-    db = SQLAlchemyDatabase(config.database.path)
+    db = get_database(config.database.path)
     
     with db.session_scope() as session:
         news = session.query(News).filter(News.id == news_id).first()
@@ -262,7 +262,7 @@ def update_task_next_run_time(task_id: int, cron_expression: str):
         return
     
     try:
-        db = SQLAlchemyDatabase(config.database.path)
+        db = get_database(config.database.path)
         
         with db.session_scope() as session:
             task = session.query(SentimentTaskConfig).filter(
