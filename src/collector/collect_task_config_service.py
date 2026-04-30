@@ -1,9 +1,10 @@
 """
 任务配置管理服务
 """
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import List, Optional, Dict, Any
 from sqlalchemy import select
+from croniter import croniter
 
 from src.storage.task import CollectorTaskConfig
 from src.storage.sqlalchemy_db import get_database
@@ -23,6 +24,28 @@ class TaskConfigService:
         config = get_config()
         self.db = get_database(config.database.path)
         self._init_tables()
+    
+    @staticmethod
+    def calculate_next_run(cron_expression: str, base_time: datetime = None) -> Optional[datetime]:
+        """
+        根据 Cron 表达式计算下次执行时间
+        
+        Args:
+            cron_expression: Cron 表达式
+            base_time: 基准时间，默认当前时间
+            
+        Returns:
+            下次执行时间，无法解析时返回 None
+        """
+        if not cron_expression:
+            return None
+        
+        try:
+            base = base_time or datetime.now()
+            cron = croniter(cron_expression, base)
+            return cron.get_next(datetime)
+        except Exception:
+            return None
     
     def _init_tables(self):
         """初始化表结构"""
@@ -187,7 +210,8 @@ class TaskConfigService:
                 task.failed_runs += 1
             
             task.last_run = datetime.now()
-            task.next_run = datetime.now() + timedelta(seconds=task.collection_interval)
+            # 根据 Cron 表达式计算下次执行时间
+            task.next_run = self.calculate_next_run(task.cron_expression)
             
             session.commit()
             session.refresh(task)

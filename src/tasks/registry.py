@@ -127,7 +127,6 @@ class TaskRegistry:
                         'target': task.target,
                         'target_code': task.target_code,
                         'sources': sources,
-                        'collection_interval': task.collection_interval,
                         'cron_expression': task.cron_expression,
                         'total_runs': task.total_runs or 0,
                         'success_runs': task.success_runs or 0,
@@ -355,7 +354,6 @@ class TaskRegistry:
                     'target': collector_task.target,
                     'target_code': collector_task.target_code,
                     'sources': collector_task.data_sources if collector_task.data_sources else [],
-                    'collection_interval': collector_task.collection_interval,
                     'cron_expression': collector_task.cron_expression,
                     'next_run': collector_task.next_run,
                 }

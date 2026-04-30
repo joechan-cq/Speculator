@@ -40,7 +40,8 @@ def update_sentiment_task_status(task_id: int, status: str, **kwargs):
         **kwargs
     }
     
-    redis_key = f"task:status:{task_id}"
+    # 使用统一的 key 格式
+    redis_key = f"task:config:status:{task_id}"
     redis_client.setex(
         redis_key,
         3600,

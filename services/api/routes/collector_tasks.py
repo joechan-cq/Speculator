@@ -23,7 +23,6 @@ class TaskCreateRequest(BaseModel):
     description: Optional[str] = Field(None, description="任务描述", max_length=500)
     target_code: Optional[str] = Field(None, description="目标代码（股票代码/板块名称）")
     target_name: Optional[str] = Field(None, description="目标名称")
-    collection_interval: int = Field(3600, description="采集间隔（秒）", ge=60)
     cron_expression: Optional[str] = Field(None, description="Cron 表达式（如：0 */2 * * * 表示每 2 小时）")
     retry_times: int = Field(3, description="重试次数", ge=0)
     retry_interval: int = Field(60, description="重试间隔（秒）", ge=10)
@@ -37,7 +36,6 @@ class TaskUpdateRequest(BaseModel):
     description: Optional[str] = Field(None, description="任务描述", max_length=500)
     target_code: Optional[str] = Field(None, description="目标代码")
     target_name: Optional[str] = Field(None, description="目标名称")
-    collection_interval: Optional[int] = Field(None, description="采集间隔（秒）", ge=60)
     cron_expression: Optional[str] = Field(None, description="Cron 表达式（如：0 */2 * * * 表示每 2 小时）")
     retry_times: Optional[int] = Field(None, description="重试次数", ge=0)
     retry_interval: Optional[int] = Field(None, description="重试间隔（秒）", ge=10)
@@ -103,7 +101,6 @@ async def create_task(request: TaskCreateRequest):
         Dict: 创建的任务信息
     """
     from datetime import datetime
-    from croniter import croniter
     
     # 验证参数
     if request.task_type == 'stock' and not request.target_code:
@@ -118,11 +115,7 @@ async def create_task(request: TaskCreateRequest):
     # 计算下次执行时间
     next_run = None
     if request.cron_expression:
-        try:
-            cron = croniter(request.cron_expression, datetime.now())
-            next_run = cron.get_next(datetime)
-        except Exception as e:
-            services_logger.warning(f"计算下次执行时间失败：{e}")
+        next_run = TaskConfigService.calculate_next_run(request.cron_expression)
     
     task_data = {
         'name': request.name,
@@ -130,7 +123,6 @@ async def create_task(request: TaskCreateRequest):
         'description': request.description,
         'target_code': request.target_code,
         'target_name': request.target_name,
-        'collection_interval': request.collection_interval,
         'cron_expression': request.cron_expression,
         'next_run': next_run,
         'retry_times': request.retry_times,
@@ -167,19 +159,12 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
     Returns:
         Dict: 更新结果
     """
-    from datetime import datetime
-    from croniter import croniter
-    
     update_data = request.dict(exclude_unset=True)
     
     # 如果更新了 cron_expression，计算下次执行时间
     if 'cron_expression' in update_data and update_data['cron_expression']:
-        try:
-            cron = croniter(update_data['cron_expression'], datetime.now())
-            update_data['next_run'] = cron.get_next(datetime)
-            services_logger.info(f"已计算下次执行时间：{update_data['next_run']}")
-        except Exception as e:
-            services_logger.warning(f"计算下次执行时间失败：{e}")
+        update_data['next_run'] = TaskConfigService.calculate_next_run(update_data['cron_expression'])
+        services_logger.info(f"已计算下次执行时间：{update_data['next_run']}")
     
     with TaskConfigService() as service:
         task = service.update_task(task_id, update_data)

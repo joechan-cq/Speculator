@@ -63,10 +63,12 @@ class SimpleTaskScheduler:
     def _is_task_running(self, task_id: int) -> bool:
         """检查任务是否正在运行（从 Redis 读取）"""
         try:
-            redis_key = f"task:status:{task_id}"
+            # 使用与采集任务调度器一致的 key 格式
+            redis_key = f"task:config:status:{task_id}"
             redis_data = redis_client.get(redis_key)
             if redis_data:
                 status_info = json.loads(redis_data)
+                # 只有 status 为 'running' 时才认为任务正在运行
                 return status_info.get('status') == 'running'
         except Exception:
             pass
