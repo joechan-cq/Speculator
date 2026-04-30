@@ -129,11 +129,11 @@ class SentimentTaskService:
             INSERT INTO sentiment_task_config (
                 name, description, task_type,
                 time_range_hours, batch_size, cron_expression,
-                enabled, created_by
+                enabled, next_run, created_by
             ) VALUES (
                 :name, :description, :task_type,
                 :time_range_hours, :batch_size, :cron_expression,
-                :enabled, :created_by
+                :enabled, :next_run, :created_by
             )
         """
         
@@ -145,6 +145,7 @@ class SentimentTaskService:
             'batch_size': config_data.get('batch_size', 20),
             'cron_expression': config_data.get('cron_expression'),
             'enabled': config_data.get('enabled', True),
+            'next_run': config_data.get('next_run'),
             'created_by': config_data.get('created_by', 'system')
         })
         
@@ -174,6 +175,7 @@ class SentimentTaskService:
                 batch_size = :batch_size,
                 cron_expression = :cron_expression,
                 enabled = :enabled,
+                next_run = :next_run,
                 updated_at = CURRENT_TIMESTAMP
             WHERE id = :id
         """
@@ -186,7 +188,8 @@ class SentimentTaskService:
             'time_range_hours': config_data.get('time_range_hours', existing['time_range_hours']),
             'batch_size': config_data.get('batch_size', existing['batch_size']),
             'cron_expression': config_data.get('cron_expression', existing.get('cron_expression')),
-            'enabled': config_data.get('enabled', existing['enabled'])
+            'enabled': config_data.get('enabled', existing['enabled']),
+            'next_run': config_data.get('next_run', existing.get('next_run'))
         })
         
         logger.info(f"更新情绪分析任务配置：ID={task_id}")

@@ -1,0 +1,365 @@
+"""
+日报任务管理 API 路由
+"""
+from fastapi import APIRouter, HTTPException, Query
+from typing import Optional
+from pydantic import BaseModel, Field
+from datetime import datetime
+from src.storage.database import Database
+from src.storage.task import DailyReportConfig, DailyReport, DailyReportLog
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.monitor.logger import services_logger
+from config import get_config
+
+config = get_config()
+
+router = APIRouter(prefix="/daily-reports", tags=["日报管理"])
+
+# 初始化数据库
+db = SQLAlchemyDatabase(config.database.path)
+
+
+# ==================== 请求模型 ====================
+
+class DailyReportConfigUpdate(BaseModel):
+    """更新日报配置请求"""
+    cron_expression: Optional[str] = Field(None, description="Cron 表达式")
+    enabled: Optional[bool] = Field(None, description="是否启用")
+    sectors: Optional[list] = Field(None, description="关注板块列表")
+    stocks: Optional[list] = Field(None, description="关注股票列表")
+    kline_period: Optional[str] = Field(None, description="K 线周期")
+    kline_pred_len: Optional[int] = Field(None, description="K 线预测长度")
+
+
+# ==================== 配置管理 ====================
+
+@router.get("/config", summary="获取日报配置")
+async def get_daily_report_config():
+    """获取日报任务配置（单例）"""
+    try:
+        with db.session_scope() as session:
+            config_obj = session.query(DailyReportConfig).first()
+            
+            # 如果不存在，创建默认配置
+            if not config_obj:
+                config_obj = DailyReportConfig(
+                    cron_expression='0 8 * * *',
+                    enabled=True,
+                    sectors=["沪深 A 股", "创业板"],
+                    stocks=[],
+                    kline_period='daily',
+                    kline_pred_len=7
+                )
+                session.add(config_obj)
+                session.flush()
+                
+                # 注册到 task_queue
+                try:
+                    from src.storage.redis_task_queue import redis_task_queue
+                    redis_task_queue.add_task(config_obj.id, 'daily_report')
+                    services_logger.info(f"默认日报配置已注册到 task_queue：{config_obj.id}")
+                except Exception as e:
+                    services_logger.warning(f"注册日报任务失败：{e}")
+            
+            # 从 Redis 获取实时状态
+            import json
+            from src.storage.redis_client import get_redis_client
+            redis_client = get_redis_client(db=2)
+            redis_key = f"task:status:{config_obj.id}"
+            redis_data = redis_client.get(redis_key)
+            
+            result = config_obj.to_dict()
+            
+            if redis_data:
+                try:
+                    status_info = json.loads(redis_data)
+                    result['status'] = status_info.get('status', 'pending')
+                    result['is_running'] = status_info.get('status') == 'running'
+                except:
+                    result['status'] = 'pending'
+                    result['is_running'] = False
+            else:
+                result['status'] = 'pending'
+                result['is_running'] = False
+            
+            return {
+                'success': True,
+                'data': result
+            }
+    except Exception as e:
+        services_logger.error(f"获取日报配置失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/config", summary="更新日报配置")
+async def update_daily_report_config(config_data: DailyReportConfigUpdate):
+    """更新日报任务配置"""
+    try:
+        import redis
+        from croniter import croniter
+        
+        update_dict = config_data.dict(exclude_unset=True)
+        
+        # 如果更新了 cron_expression 或启用任务，计算下次执行时间
+        if 'cron_expression' in update_dict or update_dict.get('enabled') is True:
+            with db.session_scope() as session:
+                config_obj = session.query(DailyReportConfig).first()
+                cron_expr = update_dict.get('cron_expression', config_obj.cron_expression if config_obj else None)
+                
+                if cron_expr:
+                    try:
+                        cron = croniter(cron_expr, datetime.now())
+                        next_run = cron.get_next(datetime)
+                        update_dict['next_run'] = next_run
+                        services_logger.info(f"已计算下次执行时间：{next_run}")
+                    except Exception as e:
+                        services_logger.warning(f"计算下次执行时间失败：{e}")
+        
+        with db.session_scope() as session:
+            config_obj = session.query(DailyReportConfig).first()
+            
+            if not config_obj:
+                raise HTTPException(status_code=404, detail="日报配置不存在")
+            
+            for key, value in update_dict.items():
+                if hasattr(config_obj, key):
+                    setattr(config_obj, key, value)
+            
+            session.flush()
+        
+        # 如果启用了任务，清理 Redis 中的旧状态
+        if update_dict.get('enabled') is True:
+            try:
+                from src.storage.redis_client import get_redis_client
+                redis_client = get_redis_client(db=2)
+                redis_key = f"task:status:{config_obj.id}"
+                redis_client.delete(redis_key)
+                services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
+            except Exception as e:
+                services_logger.warning(f"清理 Redis 状态失败：{e}")
+        
+        # 同步 task_queue
+        from src.storage.redis_task_queue import redis_task_queue
+        
+        final_enabled = update_dict.get('enabled', config_obj.enabled)
+        
+        if final_enabled:
+            redis_task_queue.add_task(config_obj.id, 'daily_report')
+        else:
+            redis_task_queue.remove_task(config_obj.id, 'daily_report')
+        
+        return {
+            'success': True,
+            'message': '日报配置更新成功'
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        services_logger.error(f"更新日报配置失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/config/toggle", summary="启用/禁用日报任务")
+async def toggle_daily_report(enabled: bool = Query(..., description="是否启用")):
+    """启用或禁用日报任务"""
+    try:
+        import redis
+        
+        config_id = None
+        
+        with db.session_scope() as session:
+            config_obj = session.query(DailyReportConfig).first()
+            
+            if not config_obj:
+                raise HTTPException(status_code=404, detail="日报配置不存在")
+            
+            config_obj.enabled = enabled
+            session.flush()
+            config_id = config_obj.id
+        
+        # 如果启用了任务，清理 Redis 中的旧状态
+        if enabled:
+            try:
+                from src.storage.redis_client import get_redis_client
+                redis_client = get_redis_client(db=2)
+                redis_key = f"task:status:{config_id}"
+                redis_client.delete(redis_key)
+                services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
+            except Exception as e:
+                services_logger.warning(f"清理 Redis 状态失败：{e}")
+        
+        # 同步 task_queue
+        from src.storage.redis_task_queue import redis_task_queue
+        
+        if enabled:
+            redis_task_queue.add_task(config_id, 'daily_report')
+        else:
+            redis_task_queue.remove_task(config_id, 'daily_report')
+        
+        return {
+            'success': True,
+            'message': f'日报任务已{"启用" if enabled else "禁用"}'
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        services_logger.error(f"切换日报任务状态失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== 日报管理 ====================
+
+@router.get("/reports", summary="获取日报列表")
+async def get_daily_reports(
+    start_date: Optional[str] = Query(None, description="开始日期 (YYYY-MM-DD)"),
+    end_date: Optional[str] = Query(None, description="结束日期 (YYYY-MM-DD)"),
+    status: Optional[str] = Query(None, description="状态"),
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(20, ge=1, le=100, description="每页数量")
+):
+    """获取日报列表"""
+    try:
+        with db.session_scope() as session:
+            query = session.query(DailyReport)
+            
+            # 筛选条件
+            if start_date:
+                query = query.filter(DailyReport.report_date >= start_date)
+            if end_date:
+                query = query.filter(DailyReport.report_date <= end_date)
+            if status:
+                query = query.filter(DailyReport.status == status)
+            
+            # 总数
+            total = query.count()
+            
+            # 分页
+            reports = query.order_by(DailyReport.report_date.desc())\
+                          .offset((page - 1) * page_size)\
+                          .limit(page_size)\
+                          .all()
+            
+            return {
+                'success': True,
+                'data': [report.to_dict() for report in reports],
+                'total': total,
+                'page': page,
+                'page_size': page_size
+            }
+    except Exception as e:
+        services_logger.error(f"获取日报列表失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/reports/{report_id}", summary="获取日报详情")
+async def get_daily_report(report_id: int):
+    """获取单条日报详情"""
+    try:
+        with db.session_scope() as session:
+            report = session.query(DailyReport).filter(DailyReport.id == report_id).first()
+            
+            if not report:
+                raise HTTPException(status_code=404, detail="日报不存在")
+            
+            return {
+                'success': True,
+                'data': report.to_dict()
+            }
+    except HTTPException:
+        raise
+    except Exception as e:
+        services_logger.error(f"获取日报详情失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/generate", summary="手动触发生成日报")
+async def generate_daily_report():
+    """手动触发生成日报"""
+    try:
+        import redis
+        import json
+        from src.tasks.registry import task_registry
+        from src.tasks.daily_report_task import DailyReportTask
+        
+        # 获取配置
+        with db.session_scope() as session:
+            config_obj = session.query(DailyReportConfig).first()
+            
+            if not config_obj:
+                raise HTTPException(status_code=404, detail="日报配置不存在")
+            
+            if not config_obj.enabled:
+                raise HTTPException(status_code=400, detail="日报任务已禁用，请先启用")
+        
+        # 从 Redis 检查实时状态
+        from src.storage.redis_client import get_redis_client
+        redis_client = get_redis_client(db=2)
+        redis_key = f"task:status:{config_obj.id}"
+        redis_data = redis_client.get(redis_key)
+        
+        if redis_data:
+            try:
+                status_info = json.loads(redis_data)
+                if status_info.get('status') == 'running':
+                    raise HTTPException(status_code=400, detail="日报任务正在执行中")
+            except json.JSONDecodeError:
+                pass
+        
+        # 创建任务实例
+        task = DailyReportTask(
+            task_id=config_obj.id,
+            name="daily_report",
+            config_data=config_obj.to_dict(),
+            enabled=config_obj.enabled
+        )
+        
+        # 异步执行任务
+        import asyncio
+        asyncio.create_task(task.execute())
+        
+        services_logger.info(f"手动触发日报生成任务：{config_obj.id}")
+        
+        return {
+            'success': True,
+            'message': '日报生成任务已提交'
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        services_logger.error(f"手动触发生成日报失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ==================== 日志管理 ====================
+
+@router.get("/logs", summary="获取执行日志列表")
+async def get_daily_report_logs(
+    status: Optional[str] = Query(None, description="状态"),
+    page: int = Query(1, ge=1, description="页码"),
+    page_size: int = Query(20, ge=1, le=100, description="每页数量")
+):
+    """获取日报执行日志列表"""
+    try:
+        with db.session_scope() as session:
+            query = session.query(DailyReportLog)
+            
+            if status:
+                query = query.filter(DailyReportLog.status == status)
+            
+            total = query.count()
+            
+            logs = query.order_by(DailyReportLog.created_at.desc())\
+                       .offset((page - 1) * page_size)\
+                       .limit(page_size)\
+                       .all()
+            
+            return {
+                'success': True,
+                'data': [log.to_dict() for log in logs],
+                'total': total,
+                'page': page,
+                'page_size': page_size
+            }
+    except Exception as e:
+        services_logger.error(f"获取执行日志列表失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))

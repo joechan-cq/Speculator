@@ -95,34 +95,6 @@ make start-api
 make start-worker
 ```
 
-## 📡 API 使用示例
-
-### 获取服务状态
-
-```bash
-curl http://localhost:8188/api/collector/status
-```
-
-### 立即采集
-
-```bash
-curl -X POST http://localhost:8188/api/collector/collect-now \
-  -H "Content-Type: application/json" \
-  -d '{"stock_codes": ["600519"]}'
-```
-
-### 更新配置
-
-```bash
-curl -X PUT http://localhost:8188/api/collector/config \
-  -H "Content-Type: application/json" \
-  -d '{
-    "batch_size": 20,
-    "delay_between_requests": 2,
-    "schedule_interval": 7200
-  }'
-```
-
 ## 🔌 WebSocket 连接
 
 前端可以通过 WebSocket 实时接收服务状态更新：

@@ -67,10 +67,13 @@ class SystemInitializer:
             task_db = SQLAlchemyDatabase(config.database.path)
             
             # 导入所有任务模型（触发 Base.metadata 注册）
-            from src.storage.task import SentimentTaskConfig, SentimentTaskLog, CollectorTaskConfig
+            from src.storage.task import SentimentTaskConfig, SentimentTaskLog, CollectorTaskConfig, DailyReportConfig, DailyReport, DailyReportLog
             
             # 初始化表结构
             task_db.init_tables()
+            
+            # 初始化默认日报配置（如果不存在）
+            SystemInitializer.init_daily_report_config(task_db)
             
             services_logger.info("✓ 任务数据库表初始化完成")
             
@@ -197,6 +200,67 @@ class SystemInitializer:
             return False
     
     @staticmethod
+    def init_daily_report_config(task_db):
+        """
+        初始化默认日报配置
+        
+        如果系统中没有日报配置，创建默认配置
+        """
+        try:
+            from src.storage.task import DailyReportConfig
+            
+            with task_db.session_scope() as session:
+                config_obj = session.query(DailyReportConfig).first()
+                
+                if not config_obj:
+                    services_logger.info("创建默认日报任务配置...")
+                    config_obj = DailyReportConfig(
+                        cron_expression='0 8 * * *',
+                        enabled=True,
+                        sectors=["沪深 A 股", "创业板"],
+                        stocks=[],
+                        kline_period='daily',
+                        kline_pred_len=7
+                    )
+                    session.add(config_obj)
+                    services_logger.info("✓ 默认日报任务配置已创建")
+                else:
+                    services_logger.info("✓ 日报任务配置已存在")
+                    
+        except Exception as e:
+            services_logger.error(f"日报配置初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+    
+    @staticmethod
+    def sync_task_registry():
+        """
+        同步已启用任务到 Redis 队列
+        
+        系统启动时调用，确保 Redis 队列与所有配置表的 enabled 状态一致。
+        """
+        services_logger.info("同步已启用任务到 Redis 队列...")
+        
+        try:
+            from src.storage.redis_task_queue import redis_task_queue
+            
+            result = redis_task_queue.sync_from_configs()
+            
+            total_registered = sum(v['added'] for v in result.values())
+            total_unregistered = sum(v['removed'] for v in result.values())
+            
+            services_logger.info(
+                f"✓ 任务队列同步完成：注册 {total_registered} 个，注销 {total_unregistered} 个"
+            )
+            return True
+            
+        except Exception as e:
+            services_logger.error(f"任务队列同步失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    @staticmethod
     def cleanup_mcp_servers():
         """
         清理 MCP Server 资源
@@ -216,67 +280,6 @@ class SystemInitializer:
             
         except Exception as e:
             services_logger.error(f"MCP Server 清理失败：{e}")
-            import traceback
-            traceback.print_exc()
-            return False
-        """
-        初始化默认任务配置
-        
-        如果系统中没有任何任务配置，创建默认任务
-        这是一个可选步骤，用于首次启动时提供默认配置
-        """
-        services_logger.info("检查默认任务配置...")
-        
-        try:
-            from services.services.sentiment_task_service import SentimentTaskService
-            from src.collector.collect_task_config_service import TaskConfigService
-            
-            sentiment_service = SentimentTaskService()
-            collector_service = TaskConfigService()
-            
-            # 检查是否已有情绪分析任务
-            sentiment_configs = sentiment_service.get_task_configs(page=1, page_size=1)
-            if sentiment_configs['total'] == 0:
-                services_logger.info("创建默认情绪分析任务...")
-                default_sentiment_config = {
-                    'name': '新闻情绪分析',
-                    'description': '对采集到的新闻进行情绪分析',
-                    'task_type': 'manual',
-                    'time_range_hours': 24,
-                    'batch_size': 20,
-                    'schedule_interval': 0,  # 0 表示手动执行
-                    'enabled': True,
-                    'created_by': 'system'
-                }
-                sentiment_service.create_task_config(default_sentiment_config)
-                services_logger.info("✓ 默认情绪分析任务已创建")
-            else:
-                services_logger.info(f"✓ 已存在 {sentiment_configs['total']} 个情绪分析任务")
-            
-            # 检查是否已有采集任务
-            collector_configs = collector_service.list_tasks(enabled_only=False)
-            if len(collector_configs) == 0:
-                services_logger.info("创建默认新闻采集任务...")
-                default_collector_config = {
-                    'name': '市场新闻',
-                    'description': '采集全市场新闻',
-                    'task_type': 'market',
-                    'target': 'market',
-                    'target_code': 'all',
-                    'data_sources': ['eastmoney_all', 'caixin', 'baidu_economic'],
-                    'collection_interval': 3600,  # 1 小时（秒）
-                    'enabled': True,
-                    'created_by': 'system'
-                }
-                collector_service.create_task(default_collector_config)
-                services_logger.info("✓ 默认新闻采集任务已创建")
-            else:
-                services_logger.info(f"✓ 已存在 {len(collector_configs)} 个采集任务")
-            
-            return True
-            
-        except Exception as e:
-            services_logger.error(f"默认任务初始化失败：{e}")
             import traceback
             traceback.print_exc()
             return False
@@ -307,17 +310,21 @@ class SystemInitializer:
         
         # 步骤 3: 初始化缓存系统
         if not cls.init_cache():
-            services_logger.warning("缓存系统初始化失败，但系统可以继续运行")
+            services_logger.error("缓存系统初始化失败，但系统可以继续运行")
         
         # 步骤 4: 初始化数据源管理器
         if not cls.init_data_sources():
-            services_logger.warning("数据源管理器初始化失败，但系统可以继续运行")
+            services_logger.error("数据源管理器初始化失败，但系统可以继续运行")
         
         # 步骤 5: 初始化 MCP Server
         if not cls.init_mcp_servers():
-            services_logger.warning("MCP Server 初始化失败，但系统可以继续运行")
+            services_logger.error("MCP Server 初始化失败，但系统可以继续运行")
         
-        # 步骤 6: 初始化默认任务（已禁用）
+        # 步骤 6: 同步已启用任务到 task_registry
+        if not cls.sync_task_registry():
+            services_logger.error("任务注册表同步失败，但系统可以继续运行")
+        
+        # 步骤 7: 初始化默认任务（已禁用）
         # if not cls.init_default_tasks():
         #     services_logger.warning("默认任务初始化失败，但系统可以继续运行")
         

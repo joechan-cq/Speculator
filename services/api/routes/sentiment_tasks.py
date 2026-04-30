@@ -49,7 +49,6 @@ async def get_task_configs(
     try:
         import redis
         import json
-        from src.tasks.registry import task_registry
         
         result = task_service.get_task_configs(
             enabled=enabled,
@@ -59,7 +58,8 @@ async def get_task_configs(
         )
         
         # 从 Redis 获取实时状态（多 worker 环境下内存状态不一致）
-        redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+        from src.storage.redis_client import get_redis_client
+        redis_client = get_redis_client(db=2)
         
         configs = result['data']
         for config in configs:
@@ -131,9 +131,10 @@ async def create_task_config(config_data: TaskConfigCreate):
         
         task_id = task_service.create_task_config(task_dict)
         
-        # 加载任务到注册表
-        from src.tasks.registry import task_registry
-        task_registry.reload_task(task_id)
+        # 如果任务启用，注册到 task_queue
+        if config_data.enabled:
+            from src.storage.redis_task_queue import redis_task_queue
+            redis_task_queue.add_task(task_id, 'sentiment')
         
         return {
             'success': True,
@@ -154,12 +155,13 @@ async def update_task_config(task_id: int, config_data: TaskConfigUpdate):
         
         update_dict = config_data.dict(exclude_unset=True)
         
+        # 获取当前配置
+        current_config = task_service.get_task_config(task_id)
+        if not current_config:
+            raise HTTPException(status_code=404, detail="任务配置不存在")
+        
         # 如果启用了任务或更新了 cron_expression，计算下次执行时间
         if config_data.enabled is True or 'cron_expression' in update_dict:
-            # 获取当前任务的 cron_expression
-            from services.services.sentiment_task_service import SentimentTaskService
-            task_service_temp = SentimentTaskService()
-            current_config = task_service_temp.get_task_config(task_id)
             cron_expr = config_data.cron_expression if config_data.cron_expression is not None else (current_config.get('cron_expression') if current_config else None)
             
             if cron_expr:
@@ -175,19 +177,27 @@ async def update_task_config(task_id: int, config_data: TaskConfigUpdate):
         if not success:
             raise HTTPException(status_code=404, detail="任务配置不存在")
         
+        # 同步 task_queue
+        from src.storage.redis_task_queue import redis_task_queue
+        
+        # 判断最终 enabled 状态
+        final_enabled = update_dict.get('enabled', current_config['enabled'])
+        
+        if final_enabled:
+            redis_task_queue.add_task(task_id, 'sentiment')
+        else:
+            redis_task_queue.remove_task(task_id, 'sentiment')
+        
         # 如果启用了任务，清理 Redis 中的旧状态
-        if config_data.enabled is True:
+        if final_enabled:
             try:
-                redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+                from src.storage.redis_client import get_redis_client
+                redis_client = get_redis_client(db=2)
                 redis_key = f"task:status:{task_id}"
                 redis_client.delete(redis_key)
                 services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
             except Exception as e:
                 services_logger.warning(f"清理 Redis 状态失败：{e}")
-        
-        # 重新加载任务到注册表
-        from src.tasks.registry import task_registry
-        task_registry.reload_task(task_id)
         
         return {
             'success': True,
@@ -208,22 +218,111 @@ async def delete_task_config(task_id: int):
         if not success:
             raise HTTPException(status_code=404, detail="任务配置不存在")
         
+        # 从 task_queue 移除
+        from src.storage.redis_task_queue import redis_task_queue
+        redis_task_queue.remove_task(task_id, 'sentiment')
+        
         # 清理 Redis 中的任务状态
         try:
-            redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+            from src.storage.redis_client import get_redis_client
+            redis_client = get_redis_client(db=2)
             redis_key = f"task:status:{task_id}"
             redis_client.delete(redis_key)
             services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
         except Exception as e:
             services_logger.warning(f"清理 Redis 状态失败：{e}")
         
-        # 从注册表移除任务
-        from src.tasks.registry import task_registry
-        task_registry.remove_task(task_id)
-        
         return {
             'success': True,
             'message': '任务配置删除成功'
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/configs/{task_id}/enable", summary="启用任务")
+async def enable_task(task_id: int):
+    """启用情绪分析任务"""
+    try:
+        import redis
+        from datetime import datetime
+        from croniter import croniter
+        
+        # 获取当前配置
+        current_config = task_service.get_task_config(task_id)
+        if not current_config:
+            raise HTTPException(status_code=404, detail="任务配置不存在")
+        
+        # 计算下次执行时间
+        next_run = None
+        if current_config.get('cron_expression'):
+            try:
+                cron = croniter(current_config['cron_expression'], datetime.now())
+                next_run = cron.get_next(datetime)
+            except Exception as e:
+                services_logger.warning(f"计算下次执行时间失败：{e}")
+        
+        # 更新 enabled
+        task_service.update_task_config(task_id, {
+            'enabled': True,
+            'next_run': next_run
+        })
+        
+        # 注册到 task_queue
+        from src.storage.redis_task_queue import redis_task_queue
+        redis_task_queue.add_task(task_id, 'sentiment')
+        
+        # 清理 Redis 中的旧状态
+        try:
+            from src.storage.redis_client import get_redis_client
+            redis_client = get_redis_client(db=2)
+            redis_key = f"task:status:{task_id}"
+            redis_client.delete(redis_key)
+        except Exception as e:
+            services_logger.warning(f"清理 Redis 状态失败：{e}")
+        
+        return {
+            'success': True,
+            'message': '任务已启用'
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/configs/{task_id}/disable", summary="禁用任务")
+async def disable_task(task_id: int):
+    """禁用情绪分析任务"""
+    try:
+        import redis
+        
+        # 获取当前配置
+        current_config = task_service.get_task_config(task_id)
+        if not current_config:
+            raise HTTPException(status_code=404, detail="任务配置不存在")
+        
+        # 更新 enabled
+        task_service.update_task_config(task_id, {'enabled': False})
+        
+        # 从 task_queue 移除
+        from src.storage.redis_task_queue import redis_task_queue
+        redis_task_queue.remove_task(task_id, 'sentiment')
+        
+        # 清理 Redis 中的状态
+        try:
+            from src.storage.redis_client import get_redis_client
+            redis_client = get_redis_client(db=2)
+            redis_key = f"task:status:{task_id}"
+            redis_client.delete(redis_key)
+        except Exception as e:
+            services_logger.warning(f"清理 Redis 状态失败：{e}")
+        
+        return {
+            'success': True,
+            'message': '任务已禁用'
         }
     except HTTPException:
         raise
@@ -239,16 +338,37 @@ async def execute_task(task_id: int):
     try:
         import redis
         import json
-        from src.tasks.registry import task_registry
         from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
+        from src.storage.database import Database
+        from config import get_config
         
-        # 从注册表获取任务配置
-        task = task_registry.get_task(task_id, task_type='sentiment')
-        if not task:
-            raise HTTPException(status_code=404, detail="任务不存在或未启用")
+        config = get_config()
+        
+        # 直接从数据库查询任务配置
+        db = Database(config.database.path)
+        query = """
+            SELECT name, time_range_hours, batch_size, cron_expression, enabled
+            FROM sentiment_task_config
+            WHERE id = :id AND (is_deleted = FALSE OR is_deleted IS NULL)
+        """
+        cursor = db.execute(query, {'id': task_id})
+        row = cursor.fetchone()
+        db.close()
+        
+        if not row:
+            raise HTTPException(status_code=404, detail="任务配置不存在")
+        
+        if not row[4]:  # enabled
+            raise HTTPException(status_code=400, detail="任务未启用，无法执行")
+        
+        task_name = row[0]
+        time_range_hours = row[1]
+        batch_size = row[2]
+        cron_expression = row[3]
         
         # 从 Redis 检查实时状态
-        redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+        from src.storage.redis_client import get_redis_client
+        redis_client = get_redis_client(db=2)
         redis_key = f"task:status:{task_id}"
         redis_data = redis_client.get(redis_key)
         if redis_data:
@@ -263,16 +383,16 @@ async def execute_task(task_id: int):
         celery_task = execute_sentiment_task.apply_async(
             args=[
                 task_id,
-                task.name,
-                task.time_range_hours,
-                task.batch_size,
-                task.cron_expression
+                task_name,
+                time_range_hours,
+                batch_size,
+                cron_expression
             ],
             queue='sentiment'
         )
         
         services_logger.info(
-            f"情绪分析任务已提交到 Celery：{task_id} - {task.name}, "
+            f"情绪分析任务已提交到 Celery：{task_id} - {task_name}, "
             f"Celery Task ID: {celery_task.id}"
         )
         
@@ -299,7 +419,8 @@ async def cancel_task(task_id: int):
         from services.celery_config import celery_app
         
         # 从 Redis 检查实时状态
-        redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+        from src.storage.redis_client import get_redis_client
+        redis_client = get_redis_client(db=2)
         redis_key = f"task:status:{task_id}"
         redis_data = redis_client.get(redis_key)
         

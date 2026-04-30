@@ -72,7 +72,8 @@ class BaseTask(ABC):
     def _sync_to_redis(self, **kwargs):
         """同步任务状态到 Redis"""
         try:
-            redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+            from src.storage.redis_client import get_redis_client
+            redis_client = get_redis_client(db=2)
             
             status_data = {
                 'task_id': self.task_id,

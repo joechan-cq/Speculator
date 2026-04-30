@@ -76,9 +76,9 @@ import threading
 @worker_ready.connect
 def worker_ready_handler(**kwargs):
     """Worker 就绪时执行"""
-    import redis
     from datetime import datetime
-    redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
+    from src.storage.redis_client import get_redis_client
+    redis_client = get_redis_client(db=0)
     heartbeat_key = "system:heartbeat:celery"
     redis_client.set(heartbeat_key, datetime.now().isoformat(), ex=30)
     services_logger.info("Celery Worker 心跳已注册")

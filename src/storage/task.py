@@ -5,6 +5,9 @@
 1. SentimentTaskConfig - 情绪分析任务配置
 2. SentimentTaskLog - 情绪分析任务执行日志
 3. CollectorTaskConfig - 新闻采集任务配置
+4. DailyReportConfig - 日报任务配置
+5. DailyReport - 日报内容
+6. DailyReportLog - 日报执行日志
 """
 from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Float, JSON, ForeignKey
 from sqlalchemy.sql import func
@@ -37,7 +40,6 @@ class SentimentTaskConfig(Base):
     
     # 调度配置（定时任务使用）
     cron_expression = Column(String(50), comment='Cron 表达式（如：0 */2 * * * 表示每 2 小时）')
-    schedule_interval = Column(Integer, default=0, comment='调度间隔（秒），0 表示手动执行')
     enabled = Column(Boolean, default=True, comment='是否启用')
     
     # 统计信息
@@ -73,7 +75,6 @@ class SentimentTaskConfig(Base):
             'min_importance': self.min_importance,
             'max_importance': self.max_importance,
             'cron_expression': self.cron_expression,
-            'schedule_interval': self.schedule_interval,
             'enabled': self.enabled,
             'total_runs': self.total_runs,
             'success_runs': self.success_runs,
@@ -207,4 +208,109 @@ class CollectorTaskConfig(Base):
             'created_by': self.created_by,
             'is_deleted': self.is_deleted,
             'extra_params': self.extra_params or {}
+        }
+
+
+class DailyReportConfig(Base):
+    """日报任务配置表"""
+    __tablename__ = 'daily_report_config'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    
+    # 调度配置
+    cron_expression = Column(String(50), default='0 8 * * *', comment='Cron 表达式')
+    enabled = Column(Boolean, default=True, comment='是否启用')
+    
+    # 内容配置
+    sectors = Column(JSON, default=list, comment='关注板块列表')
+    stocks = Column(JSON, default=list, comment='关注股票列表')
+    kline_period = Column(String(20), default='daily', comment='K 线周期')
+    kline_pred_len = Column(Integer, default=7, comment='K 线预测长度')
+    
+    # 统计信息
+    total_runs = Column(Integer, default=0, comment='总运行次数')
+    success_runs = Column(Integer, default=0, comment='成功次数')
+    failed_runs = Column(Integer, default=0, comment='失败次数')
+    last_run = Column(DateTime, comment='上次执行时间')
+    next_run = Column(DateTime, comment='下次计划执行时间')
+    
+    # 系统字段
+    created_at = Column(DateTime, server_default=func.now(), comment='创建时间')
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now(), comment='更新时间')
+    
+    def to_dict(self):
+        """转换为字典"""
+        return {
+            'id': self.id,
+            'cron_expression': self.cron_expression,
+            'enabled': self.enabled,
+            'sectors': self.sectors or [],
+            'stocks': self.stocks or [],
+            'kline_period': self.kline_period,
+            'kline_pred_len': self.kline_pred_len,
+            'total_runs': self.total_runs,
+            'success_runs': self.success_runs,
+            'failed_runs': self.failed_runs,
+            'last_run': self.last_run.isoformat() if self.last_run else None,
+            'next_run': self.next_run.isoformat() if self.next_run else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+        }
+
+
+class DailyReport(Base):
+    """日报内容表"""
+    __tablename__ = 'daily_reports'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    
+    # 日报信息
+    report_date = Column(String(20), nullable=False, comment='报告日期')
+    content = Column(Text, nullable=False, comment='日报内容')
+    generated_at = Column(DateTime, server_default=func.now(), comment='生成时间')
+    config_snapshot = Column(JSON, comment='生成时的配置快照')
+    status = Column(String(20), default='success', comment='状态：success/failed')
+    
+    def to_dict(self):
+        """转换为字典"""
+        return {
+            'id': self.id,
+            'report_date': self.report_date,
+            'content': self.content,
+            'generated_at': self.generated_at.isoformat() if self.generated_at else None,
+            'config_snapshot': self.config_snapshot,
+            'status': self.status
+        }
+
+
+class DailyReportLog(Base):
+    """日报执行日志表"""
+    __tablename__ = 'daily_report_logs'
+    
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    
+    # 任务信息
+    task_id = Column(String(50), comment='任务 ID')
+    status = Column(String(20), default='running', comment='状态：running/success/failed')
+    
+    # 执行信息
+    start_time = Column(DateTime, comment='开始时间')
+    end_time = Column(DateTime, comment='结束时间')
+    error_message = Column(Text, comment='错误信息')
+    tool_calls = Column(JSON, comment='工具调用情况')
+    
+    # 系统字段
+    created_at = Column(DateTime, server_default=func.now(), comment='创建时间')
+    
+    def to_dict(self):
+        """转换为字典"""
+        return {
+            'id': self.id,
+            'task_id': self.task_id,
+            'status': self.status,
+            'start_time': self.start_time.isoformat() if self.start_time else None,
+            'end_time': self.end_time.isoformat() if self.end_time else None,
+            'error_message': self.error_message,
+            'tool_calls': self.tool_calls,
+            'created_at': self.created_at.isoformat() if self.created_at else None
         }

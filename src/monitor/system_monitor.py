@@ -9,11 +9,12 @@ import os
 from datetime import datetime
 from typing import Dict, Any, Optional
 from config import get_config
+from src.storage.redis_client import get_redis_client
 
 config = get_config()
 
 # Redis 客户端
-redis_client = redis.Redis(host='localhost', port=config.ports.redis, db=0, decode_responses=True)
+redis_client = get_redis_client(db=0)
 
 # 心跳配置
 HEARTBEAT_KEY = "system:heartbeat:{}"

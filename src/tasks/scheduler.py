@@ -10,10 +10,11 @@ from typing import Dict, List
 
 from .registry import task_registry
 from .base_task import TaskStatus
+from src.storage.redis_client import get_redis_client
 from src.monitor.logger import services_logger
 
 # Redis 连接
-redis_client = redis.Redis(host='localhost', port=6379, db=2, decode_responses=True)
+redis_client = get_redis_client(db=2)
 
 
 class SimpleTaskScheduler:

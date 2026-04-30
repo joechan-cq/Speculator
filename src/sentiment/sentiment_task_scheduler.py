@@ -11,6 +11,7 @@ import json
 
 from src.sentiment.analyzer import SentimentAnalyzer
 from src.storage.database import Database
+from src.storage.redis_client import get_redis_client
 from config import get_config
 from src.monitor.logger import sentiment_logger
 
@@ -18,12 +19,7 @@ logger = get_task_logger(__name__)
 config = get_config()
 
 # Redis 连接（用于状态存储）
-redis_client = redis.Redis(
-    host='localhost',
-    port=config.ports.redis,
-    db=2,
-    decode_responses=True
-)
+redis_client = get_redis_client(db=2)
 
 
 def update_sentiment_task_status(task_id: int, status: str, **kwargs):
@@ -335,7 +331,7 @@ def execute_sentiment_task(
                 analyzed=0,
                 failed=0
             )
-            update_task_next_run_time(task_id, schedule_interval)
+            update_task_next_run_time(task_id, cron_expression)
             
             return {
                 'status': 'success',
@@ -379,7 +375,7 @@ def execute_sentiment_task(
             )
         
         # 更新下次执行时间
-        update_task_next_run_time(task_id, schedule_interval)
+        update_task_next_run_time(task_id, cron_expression)
         
         return {
             'status': 'success' if result.get('success') else 'failed',
@@ -394,7 +390,7 @@ def execute_sentiment_task(
         sentiment_logger.error(f"情绪分析任务失败：{task_id} - {str(e)}", exc_info=True)
         
         update_sentiment_task_status(task_id, 'failed', error=str(e))
-        update_task_next_run_time(task_id, schedule_interval)
+        update_task_next_run_time(task_id, cron_expression)
         
         return {
             'status': 'failed',
