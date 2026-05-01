@@ -232,6 +232,8 @@ async def get_daily_reports(
 ):
     """获取日报列表"""
     try:
+        import json
+        
         with db.session_scope() as session:
             query = session.query(DailyReport)
             
@@ -252,9 +254,39 @@ async def get_daily_reports(
                           .limit(page_size)\
                           .all()
             
+            # 转换数据，解析 config_snapshot
+            data = []
+            for report in reports:
+                report_dict = report.to_dict()
+                
+                # 解析配置快照
+                config_snapshot = {}
+                if report.config_snapshot:
+                    try:
+                        if isinstance(report.config_snapshot, str):
+                            config_snapshot = json.loads(report.config_snapshot)
+                        else:
+                            config_snapshot = report.config_snapshot
+                    except:
+                        config_snapshot = {}
+                
+                # 添加解析后的字段
+                report_dict['sectors'] = config_snapshot.get('sectors', [])
+                report_dict['stocks'] = config_snapshot.get('stocks', [])
+                report_dict['kline_period'] = config_snapshot.get('kline_period', 'daily')
+                report_dict['kline_pred_len'] = config_snapshot.get('kline_pred_len', 7)
+                
+                # 添加 content_length 字段
+                report_dict['content_length'] = len(report.content) if report.content else 0
+                
+                # 添加 generated_at 字段（生成时间）
+                report_dict['created_at'] = report_dict.get('generated_at')
+                
+                data.append(report_dict)
+            
             return {
                 'success': True,
-                'data': [report.to_dict() for report in reports],
+                'data': data,
                 'total': total,
                 'page': page,
                 'page_size': page_size
@@ -274,9 +306,14 @@ async def get_daily_report(report_id: int):
             if not report:
                 raise HTTPException(status_code=404, detail="日报不存在")
             
+            report_dict = report.to_dict()
+            
+            # 添加 created_at 字段（生成时间）
+            report_dict['created_at'] = report_dict.get('generated_at')
+            
             return {
                 'success': True,
-                'data': report.to_dict()
+                'data': report_dict
             }
     except HTTPException:
         raise
