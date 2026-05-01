@@ -248,8 +248,8 @@ async def get_daily_reports(
             # 总数
             total = query.count()
             
-            # 分页
-            reports = query.order_by(DailyReport.report_date.desc())\
+            # 分页 - 按生成时间倒序排列
+            reports = query.order_by(DailyReport.generated_at.desc())\
                           .offset((page - 1) * page_size)\
                           .limit(page_size)\
                           .all()
@@ -386,8 +386,60 @@ async def generate_daily_report():
         if redis_data:
             try:
                 status_info = json.loads(redis_data)
+                # 如果显示 running，需要验证进程是否真的存在
                 if status_info.get('status') == 'running':
-                    raise HTTPException(status_code=400, detail="日报任务正在执行中")
+                    pid = status_info.get('pid')
+                    
+                    if not pid:
+                        # 没有进程 ID，清理残留状态
+                        redis_client.delete(redis_key)
+                        services_logger.warning(f"清理无进程 ID 的 running 状态：{redis_key}")
+                    else:
+                        # 验证进程是否存在
+                        try:
+                            import psutil
+                            pid = int(pid)
+                            if not psutil.pid_exists(pid):
+                                # 进程不存在，清理残留状态
+                                redis_client.delete(redis_key)
+                                services_logger.warning(f"清理进程不存在的 running 状态：{redis_key} (PID={pid})")
+                            else:
+                                # 进程确实存在，确实是正在运行
+                                raise HTTPException(status_code=400, detail="日报任务正在执行中")
+                        except ImportError:
+                            # psutil 未安装，回退到时间验证
+                            from datetime import datetime, timedelta
+                            last_run = status_info.get('last_run')
+                            if last_run:
+                                try:
+                                    last_run_time = datetime.fromisoformat(last_run)
+                                    if datetime.now() - last_run_time > timedelta(minutes=5):
+                                        redis_client.delete(redis_key)
+                                        services_logger.warning(f"清理超时的 running 状态：{redis_key}")
+                                    else:
+                                        raise HTTPException(status_code=400, detail="日报任务正在执行中")
+                                except (ValueError, TypeError):
+                                    redis_client.delete(redis_key)
+                                    services_logger.warning(f"清理时间格式错误的状态：{redis_key}")
+                            else:
+                                redis_client.delete(redis_key)
+                                services_logger.warning(f"清理无 last_run 的 running 状态：{redis_key}")
+                        except Exception as e:
+                            # 其他错误，保守处理，认为任务在运行
+                            services_logger.error(f"验证进程失败：{e}")
+                            raise HTTPException(status_code=400, detail="日报任务正在执行中")
+                elif status_info.get('status') in ['failed', 'success']:
+                    # 如果是失败或成功状态，且超过 1 小时，清理状态
+                    last_run = status_info.get('last_run')
+                    if last_run:
+                        try:
+                            from datetime import datetime, timedelta
+                            last_run_time = datetime.fromisoformat(last_run)
+                            if datetime.now() - last_run_time > timedelta(hours=1):
+                                redis_client.delete(redis_key)
+                                services_logger.info(f"清理旧的任务状态：{redis_key}")
+                        except (ValueError, TypeError):
+                            pass
             except json.JSONDecodeError:
                 pass
         

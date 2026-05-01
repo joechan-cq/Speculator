@@ -11,8 +11,13 @@ from ..tools import (
     MarketDataTool,
     IndustryTool,
     NewsTool,
+    NewsAPITool,
+    FinancialDataTool,
+    ValuationTool,
+    CommonTool,
     KlinePredictorTool
 )
+from ..mcp import MCPTool, global_mcp_registry
 from ..llm_client import LLMClient, get_llm_client
 from .prompts import DAILY_REPORT_PROMPT
 
@@ -75,11 +80,74 @@ class DailyReportAgent(ReActAgent):
         news_tool = NewsTool()
         self.register_tool_from_base_tool(news_tool)
         
+        # 注册 NewsAPITool - 获取新闻 API 数据
+        news_api_tool = NewsAPITool()
+        self.register_tool_from_base_tool(news_api_tool)
+        
+        # 注册 FinancialDataTool - 获取财务数据
+        financial_tool = FinancialDataTool()
+        self.register_tool_from_base_tool(financial_tool)
+        
+        # 注册 ValuationTool - 估值分析
+        valuation_tool = ValuationTool()
+        self.register_tool_from_base_tool(valuation_tool)
+        
+        # 注册 CommonTool - 通用工具（计算器、日期等）
+        common_tool = CommonTool()
+        self.register_tool_from_base_tool(common_tool)
+        
         # 注册 KlinePredictorTool - K 线预测
         kline_predictor_tool = KlinePredictorTool()
         self.register_tool_from_base_tool(kline_predictor_tool)
         
-        logger.info("✅ 已注册日报所需工具")
+        # 注册 MCP 工具（从配置文件加载）
+        self._register_mcp_tools_from_config()
+        
+        logger.info(f"✅ 已注册日报所需工具，总计：{len(self._tools)} 个")
+    
+    def _register_mcp_tools_from_config(self):
+        """
+        从配置文件加载并注册所有启用的 MCP 工具
+        
+        自动遍历 config.yaml 中 mcp.servers 下所有启用的 Server
+        """
+        try:
+            from config import get_config
+            config = get_config()
+            
+            # 检查 MCP 是否启用
+            if not (hasattr(config, 'mcp') and config.mcp.enabled and hasattr(config.mcp, 'servers')):
+                logger.info("ℹ️ MCP 功能未启用")
+                return
+            
+            mcp_servers = config.mcp.servers
+            
+            # 遍历所有启用的 MCP Server
+            for server_name, server_config in mcp_servers.items():
+                if hasattr(server_config, 'enabled') and server_config.enabled:
+                    # 调用基类方法注册
+                    result = self.register_mcp_from_config(server_name)
+                    
+                    # 如果返回的是协程（在异步环境中），需要异步执行
+                    if hasattr(result, '__await__'):
+                        import asyncio
+                        try:
+                            loop = asyncio.get_event_loop()
+                            if loop.is_running():
+                                # 在运行中的事件循环中，创建任务异步执行
+                                asyncio.create_task(result)
+                                logger.info(f"MCP 工具 {server_name} 将在后台异步注册")
+                            else:
+                                # 事件循环未运行，同步执行
+                                loop.run_until_complete(result)
+                        except RuntimeError:
+                            # 没有事件循环，创建新的
+                            loop = asyncio.new_event_loop()
+                            asyncio.set_event_loop(loop)
+                            loop.run_until_complete(result)
+            
+        except Exception as e:
+            logger.warning(f"MCP 工具加载失败：{e}")
     
     def generate_report(
         self,
@@ -259,16 +327,13 @@ class DailyReportAgent(ReActAgent):
         # 动态生成工具信息
         tools_desc = self._build_tools_description()
         
+        # 使用完整的日报模板
         return f"""你是一位资深的 A 股市场分析师，拥有 15 年以上的市场研究经验。
 
 你的任务是：
 每天早上 8 点自动生成 A 股市场日报，为投资者提供全面的市场分析和投资建议。
 
-日报内容要求：
-1. **数据准确**：所有数据必须来自工具调用，不得编造
-2. **分析深入**：不仅罗列数据，更要分析背后的逻辑
-3. **观点明确**：给出明确的投资建议和风险提示
-4. **结构清晰**：按照标准模板组织内容
+{DAILY_REPORT_PROMPT}
 
 {tools_desc}
 

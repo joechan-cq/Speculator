@@ -72,6 +72,7 @@ class BaseTask(ABC):
     def _sync_to_redis(self, **kwargs):
         """同步任务状态到 Redis"""
         try:
+            import os
             from src.storage.redis_client import get_redis_client
             redis_client = get_redis_client(db=2)
             
@@ -80,6 +81,7 @@ class BaseTask(ABC):
                 'task_type': self.task_type.value,
                 'name': self.name,
                 'status': self.status.value,
+                'pid': os.getpid(),  # 记录进程 PID
                 'updated_at': datetime.now().isoformat(),
                 **kwargs
             }

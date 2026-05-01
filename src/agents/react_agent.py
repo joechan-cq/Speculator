@@ -263,6 +263,194 @@ class ReActAgent(ABC):
                 func=method
             )
     
+    def register_mcp_tool(
+        self,
+        name: str,
+        description: str,
+        input_schema: Dict[str, Any],
+        func: Callable
+    ):
+        """
+        注册 MCP (Model Context Protocol) 工具
+        
+        Args:
+            name: 工具名称
+            description: 工具描述
+            input_schema: MCP 格式的输入 schema
+            func: 实际执行的函数
+        """
+        # MCP 工具通常使用标准的 JSON Schema 格式
+        parameters = {
+            "type": "object",
+            "properties": input_schema.get("properties", {}),
+            "required": input_schema.get("required", [])
+        }
+        
+        # 添加额外的 schema 信息
+        if "additionalProperties" in input_schema:
+            parameters["additionalProperties"] = input_schema["additionalProperties"]
+        
+        tool_def = ToolDefinition(
+            name=name,
+            description=description,
+            parameters=parameters,
+            func=func
+        )
+        self._tools[name] = tool_def
+        logger.info(f"注册 MCP 工具：{name}")
+    
+    def register_mcp_tools_from_server(self, mcp_server_tools: List[Dict[str, Any]]):
+        """
+        从 MCP Server 批量注册工具
+        
+        Args:
+            mcp_server_tools: MCP Server 返回的工具列表
+        """
+        for tool_info in mcp_server_tools:
+            tool_name = tool_info.get("name")
+            tool_description = tool_info.get("description", "")
+            input_schema = tool_info.get("inputSchema", {})
+            
+            # MCP 工具需要绑定实际的执行函数
+            # 这里假设有一个通用的 MCP 调用函数
+            if "mcp_call_func" in tool_info:
+                self.register_mcp_tool(
+                    name=tool_name,
+                    description=tool_description,
+                    input_schema=input_schema,
+                    func=tool_info["mcp_call_func"]
+                )
+            else:
+                logger.warning(f"MCP 工具 {tool_name} 缺少执行函数，跳过注册")
+    
+    async def _register_mcp_from_config_async(self, mcp_name: str):
+        """
+        从配置文件加载并注册指定名称的 MCP 工具（异步版本）
+        
+        Args:
+            mcp_name: MCP Server 名称
+        
+        Returns:
+            是否成功
+        """
+        try:
+            from config import get_config
+            config = get_config()
+            
+            # 检查 MCP 是否启用
+            if not (hasattr(config, 'mcp') and config.mcp.enabled):
+                logger.warning(f"MCP 功能未启用，跳过注册 {mcp_name}")
+                return False
+            
+            # 检查是否有 servers 配置
+            if not hasattr(config.mcp, 'servers'):
+                logger.warning(f"没有配置 MCP Servers，跳过注册 {mcp_name}")
+                return False
+            
+            servers = config.mcp.servers
+            
+            # 检查指定的 MCP 是否存在
+            if mcp_name not in servers:
+                logger.warning(f"MCP Server '{mcp_name}' 未在配置文件中找到")
+                return False
+            
+            server_config = servers[mcp_name]
+            
+            # 检查是否启用
+            if not (hasattr(server_config, 'enabled') and server_config.enabled):
+                logger.warning(f"MCP Server '{mcp_name}' 未启用，跳过注册")
+                return False
+            
+            # 从配置创建 MCPToolConfig
+            from .mcp import MCPToolConfig
+            
+            # 构建连接参数
+            port = getattr(server_config, 'port', None)
+            command = getattr(server_config, 'command', None)
+            
+            connection_params = {}
+            if port:
+                connection_params = {"url": f"http://localhost:{port}/sse"}
+            elif command:
+                connection_params = {"command": command, "args": getattr(server_config, 'args', [])}
+            
+            mcp_config = MCPToolConfig(
+                name=mcp_name,
+                description=f"MCP Server: {mcp_name}",
+                connection_type="sse" if port else "stdio",
+                connection_params=connection_params
+            )
+            
+            # 使用 MCPToolLoader 加载工具
+            from .mcp.tool_loader import MCPToolLoader
+            
+            loader = MCPToolLoader()
+            
+            # 异步加载工具
+            tool_infos = await loader.load_from_server(mcp_name, mcp_config)
+            
+            if not tool_infos:
+                logger.warning(f"MCP Server '{mcp_name}' 没有加载到任何工具")
+                return False
+            
+            # 注册每个工具方法
+            for tool_info in tool_infos:
+                # 将 MCP 工具方法注册到工具字典中
+                tool_def = ToolDefinition(
+                    name=tool_info.name,
+                    description=tool_info.description,
+                    parameters=tool_info.input_schema,
+                    func=tool_info.call_method
+                )
+                
+                self._tools[tool_info.name] = tool_def
+                logger.info(f"✅ 已注册 MCP 工具：{tool_info.name} (来自 {mcp_name})")
+            
+            # 保存 loader 以便后续清理
+            if not hasattr(self, '_mcp_loaders'):
+                self._mcp_loaders = []
+            self._mcp_loaders.append(loader)
+            
+            return True
+            
+        except Exception as e:
+            logger.error(f"MCP 工具 {mcp_name} 注册失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+    
+    def register_mcp_from_config(self, mcp_name: str):
+        """
+        从配置文件加载并注册指定名称的 MCP 工具（同步包装器）
+        
+        Args:
+            mcp_name: MCP Server 名称（需要在 config.yaml 的 mcp.servers 中配置）
+        
+        Example:
+            # 注册 duckduckgo MCP 工具
+            self.register_mcp_from_config("duckduckgo")
+        """
+        try:
+            # 尝试获取当前事件循环
+            import asyncio
+            loop = asyncio.get_event_loop()
+            
+            # 检查事件循环是否正在运行
+            if loop.is_running():
+                # 事件循环正在运行，使用异步方式
+                logger.warning(f"事件循环正在运行，MCP 工具 {mcp_name} 将在异步环境中注册")
+                # 返回一个协程对象，由调用者决定如何执行
+                return self._register_mcp_from_config_async(mcp_name)
+            else:
+                # 事件循环未运行，使用同步方式
+                return loop.run_until_complete(self._register_mcp_from_config_async(mcp_name))
+        except RuntimeError:
+            # 没有事件循环，创建一个新的
+            import asyncio
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+            return loop.run_until_complete(self._register_mcp_from_config_async(mcp_name))
+    
     def get_available_tools(self) -> List[Dict[str, Any]]:
         """获取可用的工具列表（用于发送给 LLM）"""
         return [tool.to_dict() for tool in self._tools.values()]

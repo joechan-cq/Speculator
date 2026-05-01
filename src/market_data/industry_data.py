@@ -209,10 +209,35 @@ class IndustryDataService:
             行业排行榜 DataFrame
         """
         try:
-            # 获取所有行业数据
-            df = ak.stock_board_industry_name_em()
+            # 主数据源：东方财富行业资金流向（数据最丰富，包含涨跌幅、资金流向等）
+            try:
+                logger.info("尝试从东方财富行业资金流向获取数据（主数据源）...")
+                df = ak.stock_fund_flow_industry()
+                
+                if df is not None and not df.empty:
+                    logger.info(f"东方财富行业资金流向数据获取成功，共 {len(df)} 个行业")
+                    # 标准化列名
+                    df = df.rename(columns={
+                        '行业': '行业名称',
+                        '行业-涨跌幅': '涨跌幅',
+                        '流入资金': '流入资金',
+                        '流出资金': '流出资金',
+                        '净额': '净额',
+                        '公司家数': '公司家数',
+                        '领涨股': '领涨股',
+                        '领涨股-涨跌幅': '领涨股涨跌幅',
+                        '当前价': '当前价'
+                    })
+                else:
+                    logger.warning("东方财富行业资金流向数据为空，尝试备用源...")
+                    df = self._get_industry_rank_backup()
+                    
+            except Exception as primary_error:
+                logger.warning(f"东方财富行业资金流向数据获取失败：{primary_error}，尝试备用源...")
+                df = self._get_industry_rank_backup()
             
             if df is None or df.empty:
+                logger.error("所有数据源均获取失败")
                 return pd.DataFrame()
             
             # 按指定字段排序
@@ -237,6 +262,31 @@ class IndustryDataService:
         except Exception as e:
             logger.error(f"获取行业排行榜失败：{e}")
             return pd.DataFrame()
+    
+    def _get_industry_rank_backup(self) -> pd.DataFrame:
+        """
+        备用数据源获取行业数据
+        
+        Returns:
+            行业数据 DataFrame
+        """
+        # 备用源：同花顺行业数据（只有名称和代码，没有涨跌幅）
+        try:
+            logger.info("尝试从同花顺获取行业数据（备用源）...")
+            df = ak.stock_board_industry_name_ths()
+            
+            if df is not None and not df.empty:
+                logger.info(f"同花顺数据获取成功，共 {len(df)} 个行业（无涨跌幅数据）")
+                # 标准化列名
+                if 'name' in df.columns:
+                    df = df.rename(columns={'name': '行业名称', 'code': '板块代码'})
+                return df
+            
+        except Exception as e:
+            logger.warning(f"同花顺数据获取失败：{e}")
+        
+        logger.error("所有备用数据源均获取失败")
+        return pd.DataFrame()
     
     def get_stock_industry(self, symbol: str) -> Optional[str]:
         """

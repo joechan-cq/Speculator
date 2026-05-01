@@ -23,10 +23,10 @@ class ValuationDataService:
     
     def get_stock_pe_pb(self, symbol: str) -> pd.DataFrame:
         """
-        获取股票市盈率（PE）和市净率（PB）
+        获取股票 PE/PB 数据（使用同花顺 iFinD 数据源）
         
         Args:
-            symbol: 股票代码
+            symbol: 股票代码（如 "000001"）
         
         Returns:
             PE/PB 数据 DataFrame
@@ -38,17 +38,40 @@ class ValuationDataService:
             - 市净率（MRQ）
         """
         try:
-            df = ak.stock_a_pe_and_pb(symbol=symbol)
+            # 尝试使用同花顺数据源
+            df = ak.stock_profile_cninfo(symbol=symbol)
             
             if df is None or df.empty:
-                logger.warning(f"股票 {symbol} PE/PB 数据为空")
+                logger.warning(f"股票 {symbol} 基础数据为空")
                 return pd.DataFrame()
             
+            # 从基础数据中提取估值信息
+            result = pd.DataFrame([{
+                '市盈率': df.iloc[0].get('市盈率', 0),
+                '市净率': df.iloc[0].get('市净率', 0),
+                '市盈率 TTM': df.iloc[0].get('市盈率 TTM', 0),
+                '市净率 MRQ': df.iloc[0].get('市净率 MRQ', 0),
+            }])
+            
             logger.info(f"获取股票 {symbol} PE/PB 成功")
-            return df
+            return result
             
         except Exception as e:
             logger.error(f"获取股票 {symbol} PE/PB 失败：{e}")
+            # 如果同花顺失败，尝试使用乐咕乐股数据
+            try:
+                # 乐咕乐股提供市场平均 PE/PB
+                df = ak.stock_market_pe_lg(symbol='上证')
+                if df is not None and not df.empty:
+                    result = pd.DataFrame([{
+                        '市盈率': df.iloc[-1].get('市盈率', 0),
+                        '市净率': df.iloc[-1].get('市净率', 0),
+                    }])
+                    logger.info(f"使用乐咕乐股获取 {symbol} PE/PB 成功（市场平均）")
+                    return result
+            except Exception as e2:
+                logger.error(f"乐咕乐股获取 PE/PB 也失败：{e2}")
+            
             return pd.DataFrame()
     
     def get_stock_valuation(self, symbol: str) -> Dict[str, Any]:
@@ -101,17 +124,28 @@ class ValuationDataService:
             历史 PE DataFrame
         """
         try:
-            # 获取 PE/PB 历史数据
-            df = ak.stock_a_pe_and_pb(symbol=symbol)
+            # 使用同花顺数据源获取历史估值
+            df = ak.stock_financial_analysis_indicator(symbol=symbol)
             
             if df is None or df.empty:
+                logger.warning(f"股票 {symbol} 财务指标数据为空")
+                return pd.DataFrame()
+            
+            # 提取市盈率相关列
+            pe_columns = [col for col in df.columns if '市盈率' in col or 'PE' in col.upper()]
+            if not pe_columns:
+                logger.warning(f"股票 {symbol} 没有市盈率历史数据")
                 return pd.DataFrame()
             
             # 取最近 years 年数据
-            df = df.head(years * 12)  # 月度数据
+            df = df.head(years * 4)  # 季度数据
             
             logger.info(f"获取股票 {symbol} 历史 PE 成功，共 {len(df)} 条记录")
-            return df
+            return df[pe_columns]
+            
+        except Exception as e:
+            logger.error(f"获取股票 {symbol} 历史 PE 失败：{e}")
+            return pd.DataFrame()
             
         except Exception as e:
             logger.error(f"获取股票 {symbol} 历史 PE 失败：{e}")
