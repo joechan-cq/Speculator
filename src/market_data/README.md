@@ -9,10 +9,11 @@ src/market_data/
 ├── __init__.py              # 模块入口
 ├── cache.py                 # 缓存管理
 ├── models.py                # 数据模型
-├── financial_data.py        # 财务数据服务 ✅ 新增
-├── industry_data.py         # 行业分析服务 ✅ 新增
-├── valuation_data.py        # 估值分析服务 ✅ 新增
-├── capital_flow.py          # 资金流向服务 ✅ 新增
+├── financial_data.py        # 财务数据服务 ✅
+├── industry_data.py         # 行业分析服务 ✅
+├── valuation_data.py        # 估值分析服务 ✅
+├── capital_flow.py          # 资金流向服务 ✅
+├── market_overview.py       # 市场概览服务 ✅ 新增
 └── tests/                   # 测试文件目录
     └── test_market_data.py
 ```
@@ -300,6 +301,74 @@ print(f"相对行业估值：{industry_comparison['pe_ratio']:.2f}倍")
 3. **API 限制**：
    - 避免频繁调用（建议间隔 >= 1 秒）
    - 批量数据获取建议使用缓存
+
+## 新增功能：市场概览与日报支持 📊
+
+### 市场概览服务
+
+```python
+from src.market_data import (
+    get_market_overview,
+    get_market_sentiment,
+    get_global_indices,
+    get_commodity_prices,
+    get_exchange_rate
+)
+
+# 1. 获取完整市场概览
+overview = get_market_overview()
+print(f"市场情绪：{overview['market_sentiment']['sentiment']}")
+print(f"上涨家数：{overview['market_sentiment']['rise_count']}")
+print(f"北向资金：{overview['market_sentiment']['northbound_flow']:.2f}亿")
+
+# 2. 获取市场情绪
+sentiment = get_market_sentiment()
+print(f"涨停家数：{sentiment['limit_up']}")
+print(f"北向资金：{sentiment['northbound_flow']:.2f}亿")
+
+# 3. 获取全球市场数据
+global_idx = get_global_indices()
+commodities = get_commodity_prices()
+exchange_rate = get_exchange_rate()
+```
+
+### 行业与资金流分析
+
+```python
+from src.market_data import get_industry_service, get_capital_flow_service
+
+industry = get_industry_service()
+
+# 获取行业排行榜
+rise_rank = industry.get_industry_rank(rank_type="rise")  # 涨幅榜
+fall_rank = industry.get_industry_rank(rank_type="fall")  # 跌幅榜
+fund_flow_rank = industry.get_industry_rank(rank_type="fund_flow")  # 资金流榜
+
+# 获取行业资金流
+flow = industry.get_industry_fund_flow("新能源")
+
+capital_flow = get_capital_flow_service()
+
+# 获取北向资金
+northbound = capital_flow.get_northbound_flow_daily()
+
+# 获取龙虎榜
+dtb = capital_flow.get_dragon_tiger_list("600519")
+```
+
+### 工具方法（Agents/Tools）
+
+在 `market_data_tool` 中新增了以下工具方法：
+
+- `market_overview`: 市场概览数据
+- `market_sentiment`: 市场情绪指标
+- `sector_rank`: 板块排行榜（领涨/领跌/资金流）
+- `main_force_flow`: 主力资金流向
+- `northbound_flow`: 北向资金数据
+- `dragon_tiger_list`: 龙虎榜数据
+- `valuation`: 股票估值指标
+- `financial_indicators`: 财务指标
+- `global_indices`: 全球股指和大宗商品
 
 ## 测试
 

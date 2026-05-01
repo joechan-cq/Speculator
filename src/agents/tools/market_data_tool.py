@@ -74,6 +74,69 @@ class MarketDataTool(BaseTool):
             {"symbol": "股票代码"},
             {"symbol": "股票代码", "name": "股票名称", "current_price": "当前价格", "change_percent": "涨跌幅"}
         ),
+        (
+            "market_overview",
+            "获取市场概览数据",
+            "get_market_overview",
+            {},
+            {"market_sentiment": "市场情绪", "exchange_rate": "汇率", "global_indices": "全球股指", "commodities": "大宗商品"}
+        ),
+        (
+            "market_sentiment",
+            "获取市场情绪指标",
+            "get_market_sentiment",
+            {},
+            {"rise_count": "上涨家数", "fall_count": "下跌家数", "limit_up": "涨停家数", "northbound_flow": "北向资金净流入"}
+        ),
+        (
+            "sector_rank",
+            "获取板块排行榜",
+            "get_sector_rank",
+            {"rank_type": "排行榜类型（rise/fall/fund_flow）", "top_n": "返回前 N 个"},
+            {"rank_type": "排行榜类型", "sectors": "板块列表"}
+        ),
+        (
+            "main_force_flow",
+            "获取主力资金流向",
+            "get_main_force_flow",
+            {"target_type": "目标类型（industry/stock）", "symbol": "股票代码或行业名称"},
+            {"main_force_net_inflow": "主力净流入", "sectors": "行业资金流列表"}
+        ),
+        (
+            "northbound_flow",
+            "获取北向资金数据",
+            "get_northbound_flow",
+            {"symbol": "股票代码（可选）"},
+            {"flow": "净流入", "holdings": "持股数据"}
+        ),
+        (
+            "dragon_tiger_list",
+            "获取龙虎榜数据",
+            "get_dragon_tiger_list",
+            {"symbol": "股票代码"},
+            {"buy_seats": "买入席位", "sell_seats": "卖出席位"}
+        ),
+        (
+            "valuation",
+            "获取股票估值指标",
+            "get_valuation",
+            {"symbol": "股票代码"},
+            {"pe": "市盈率", "pb": "市净率", "pe_percentile": "PE 历史分位"}
+        ),
+        (
+            "financial_indicators",
+            "获取财务指标",
+            "get_financial_indicators",
+            {"symbol": "股票代码"},
+            {"roe": "ROE", "revenue": "营业收入", "net_profit": "净利润"}
+        ),
+        (
+            "global_indices",
+            "获取全球股指和大宗商品",
+            "get_global_indices",
+            {},
+            {"us_indices": "美股指数", "commodities": "大宗商品价格", "exchange_rate": "汇率"}
+        ),
     ]
     
     def __init__(self, enable_cache: bool = True):
@@ -99,6 +162,16 @@ class MarketDataTool(BaseTool):
             "get_batch_quote": self.get_batch_quote,
             "get_sector_quote": self.get_sector_quote,
             "get_summary": self.get_summary,
+            # 新增方法
+            "get_market_overview": self.get_market_overview,
+            "get_market_sentiment": self.get_market_sentiment,
+            "get_sector_rank": self.get_sector_rank,
+            "get_main_force_flow": self.get_main_force_flow,
+            "get_northbound_flow": self.get_northbound_flow,
+            "get_dragon_tiger_list": self.get_dragon_tiger_list,
+            "get_valuation": self.get_valuation,
+            "get_financial_indicators": self.get_financial_indicators,
+            "get_global_indices": self.get_global_indices,
         }
     
     def get_quote(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
@@ -413,3 +486,287 @@ class MarketDataTool(BaseTool):
             return 0.0
         
         return ((last_close - first_close) / first_close) * 100
+    
+    # ============== 新增工具方法实现 ==============
+    
+    def get_market_overview(self) -> Dict[str, Any]:
+        """获取市场概览数据"""
+        try:
+            from ...market_data import get_market_overview
+            result = get_market_overview()
+            
+            logger.info("市场概览数据获取成功")
+            return result
+            
+        except Exception as e:
+            logger.error(f"获取市场概览失败：{e}")
+            return {"error": str(e)}
+    
+    def get_market_sentiment(self) -> Dict[str, Any]:
+        """获取市场情绪指标"""
+        try:
+            from ...market_data import get_market_sentiment
+            
+            result = get_market_sentiment()
+            
+            logger.info(f"市场情绪获取成功：{result.get('sentiment', '未知')}")
+            return result
+            
+        except Exception as e:
+            logger.error(f"获取市场情绪失败：{e}")
+            return {"error": str(e)}
+    
+    def get_sector_rank(self, rank_type: str = "rise", top_n: int = 10) -> Dict[str, Any]:
+        """获取板块排行榜"""
+        try:
+            from ...market_data import get_industry_service
+            
+            industry_service = get_industry_service()
+            
+            # 获取行业排行榜
+            rank_df = industry_service.get_industry_rank(rank_type=rank_type)
+            
+            if rank_df.empty:
+                return {"error": "板块排行榜数据为空"}
+            
+            # 取前 N 个
+            rank_df = rank_df.head(top_n)
+            
+            # 转换为字典
+            sectors = []
+            for _, row in rank_df.iterrows():
+                sector = {
+                    "name": row.get("板块名称", row.get("板块", "")),
+                    "change_percent": float(row.get("涨跌幅", 0)),
+                    "change_amount": float(row.get("涨跌额", 0)),
+                    "latest_price": float(row.get("最新价", 0)),
+                }
+                sectors.append(sector)
+            
+            result = {
+                "rank_type": rank_type,
+                "top_n": top_n,
+                "sectors": sectors,
+            }
+            
+            logger.info(f"板块排行榜获取成功，共 {len(sectors)} 个板块")
+            return result
+            
+        except Exception as e:
+            logger.error(f"获取板块排行榜失败：{e}")
+            return {"error": str(e)}
+    
+    def get_main_force_flow(self, target_type: str = "industry", symbol: str = "") -> Dict[str, Any]:
+        """获取主力资金流向"""
+        try:
+            from ...market_data import get_capital_flow_service, get_industry_service
+            
+            capital_flow_service = get_capital_flow_service()
+            industry_service = get_industry_service()
+            
+            if target_type == "stock" and symbol:
+                # 个股资金流
+                flow_df = capital_flow_service.get_stock_fund_flow(symbol)
+                
+                if flow_df.empty:
+                    return {"error": f"未找到股票 {symbol} 的资金流数据"}
+                
+                latest = flow_df.iloc[0]
+                result = {
+                    "target_type": "stock",
+                    "symbol": symbol,
+                    "main_force_net_inflow": float(latest.get("主力净流入", 0)),
+                    "super_large_net_inflow": float(latest.get("超大单净流入", 0)),
+                    "large_net_inflow": float(latest.get("大单净流入", 0)),
+                }
+            
+            elif target_type == "industry":
+                # 行业资金流
+                flow_rank_df = industry_service.get_industry_fund_flow_rank()
+                
+                if flow_rank_df.empty:
+                    return {"error": "行业资金流数据为空"}
+                
+                # 转换为字典
+                sectors = []
+                for _, row in flow_rank_df.iterrows():
+                    sector = {
+                        "name": row.get("行业名称", row.get("板块名称", "")),
+                        "main_force_net_inflow": float(row.get("主力净流入", 0)),
+                    }
+                    sectors.append(sector)
+                
+                result = {
+                    "target_type": "industry",
+                    "sectors": sectors,
+                }
+            else:
+                return {"error": "参数错误"}
+            
+            logger.info(f"主力资金流向获取成功")
+            return result
+            
+        except Exception as e:
+            logger.error(f"获取主力资金流向失败：{e}")
+            return {"error": str(e)}
+    
+    def get_northbound_flow(self, symbol: str = "") -> Dict[str, Any]:
+        """获取北向资金数据"""
+        try:
+            from ...market_data import get_capital_flow_service
+            
+            capital_flow_service = get_capital_flow_service()
+            
+            if symbol:
+                # 北向资金持股
+                holdings_df = capital_flow_service.get_northbound_flow(symbol)
+                
+                if holdings_df.empty:
+                    return {"error": f"未找到股票 {symbol} 的北向资金数据"}
+                
+                latest = holdings_df.iloc[0]
+                result = {
+                    "symbol": symbol,
+                    "holdings": {
+                        "share_count": float(latest.get("持股数量", 0)),
+                        "share_ratio": float(latest.get("持股比例", 0)),
+                        "market_value": float(latest.get("持股市值", 0)),
+                    }
+                }
+            else:
+                # 北向资金总体净流入
+                daily_flow_df = capital_flow_service.get_northbound_flow_daily()
+                
+                if daily_flow_df.empty:
+                    return {"error": "北向资金日度数据为空"}
+                
+                latest = daily_flow_df.iloc[0]
+                result = {
+                    "total_flow": {
+                        "net_inflow": float(latest.get("北向资金净流入", 0)) / 100000000,  # 转换为亿
+                        "shanghai_inflow": float(latest.get("沪股通净流入", 0)) / 100000000,
+                        "shenzhen_inflow": float(latest.get("深股通净流入", 0)) / 100000000,
+                    }
+                }
+            
+            logger.info(f"北向资金数据获取成功")
+            return result
+            
+        except Exception as e:
+            logger.error(f"获取北向资金数据失败：{e}")
+            return {"error": str(e)}
+    
+    def get_dragon_tiger_list(self, symbol: str) -> Dict[str, Any]:
+        """获取龙虎榜数据"""
+        try:
+            from ...market_data import get_dragon_tiger_list
+            
+            dtb_df = get_dragon_tiger_list(symbol)
+            
+            if dtb_df.empty:
+                return {"error": f"未找到股票 {symbol} 的龙虎榜数据"}
+            
+            # 提取买入席位和卖出席位
+            buy_seats = []
+            sell_seats = []
+            
+            # 根据实际数据结构调整
+            for _, row in dtb_df.iterrows():
+                if "买入营业部" in row:
+                    buy_seats.append({
+                        "seat_name": row.get("买入营业部", ""),
+                        "buy_amount": float(row.get("买入金额", 0)),
+                    })
+                if "卖出营业部" in row:
+                    sell_seats.append({
+                        "seat_name": row.get("卖出营业部", ""),
+                        "sell_amount": float(row.get("卖出金额", 0)),
+                    })
+            
+            result = {
+                "symbol": symbol,
+                "buy_seats": buy_seats[:5],  # 前 5 大买入
+                "sell_seats": sell_seats[:5],  # 前 5 大卖出
+            }
+            
+            logger.info(f"龙虎榜数据获取成功")
+            return result
+            
+        except Exception as e:
+            logger.error(f"获取龙虎榜数据失败：{e}")
+            return {"error": str(e)}
+    
+    def get_valuation(self, symbol: str) -> Dict[str, Any]:
+        """获取股票估值指标"""
+        try:
+            from ...market_data import get_valuation
+            
+            valuation = get_valuation(symbol)
+            
+            if not valuation:
+                return {"error": f"未找到股票 {symbol} 的估值数据"}
+            
+            logger.info(f"股票 {symbol} 估值获取成功：PE={valuation.get('pe', 0)}")
+            return valuation
+            
+        except Exception as e:
+            logger.error(f"获取股票估值失败：{e}")
+            return {"error": str(e)}
+    
+    def get_financial_indicators(self, symbol: str) -> Dict[str, Any]:
+        """获取财务指标"""
+        try:
+            from ...market_data import get_financial_indicators
+            
+            indicators_df = get_financial_indicators(symbol)
+            
+            if indicators_df.empty:
+                return {"error": f"未找到股票 {symbol} 的财务指标数据"}
+            
+            # 获取最新报告期数据
+            latest = indicators_df.iloc[0]
+            
+            result = {
+                "symbol": symbol,
+                "indicators": {
+                    "roe": float(latest.get("净资产收益率", 0)),
+                    "revenue": float(latest.get("营业总收入", 0)),
+                    "net_profit": float(latest.get("净利润", 0)),
+                    "gross_margin": float(latest.get("销售毛利率", 0)),
+                    "debt_ratio": float(latest.get("资产负债率", 0)),
+                }
+            }
+            
+            logger.info(f"股票 {symbol} 财务指标获取成功")
+            return result
+            
+        except Exception as e:
+            logger.error(f"获取财务指标失败：{e}")
+            return {"error": str(e)}
+    
+    def get_global_indices(self) -> Dict[str, Any]:
+        """获取全球股指和大宗商品价格"""
+        try:
+            from ...market_data import get_global_indices, get_commodity_prices, get_exchange_rate
+            
+            # 获取全球股指
+            global_indices_df = get_global_indices()
+            
+            # 获取大宗商品价格
+            commodities = get_commodity_prices()
+            
+            # 获取汇率
+            exchange_rate = get_exchange_rate()
+            
+            result = {
+                "global_indices": global_indices_df.to_dict(orient="records") if not global_indices_df.empty else [],
+                "commodities": commodities,
+                "exchange_rate": exchange_rate,
+            }
+            
+            logger.info(f"全球股指和大宗商品数据获取成功")
+            return result
+            
+        except Exception as e:
+            logger.error(f"获取全球股指和大宗商品失败：{e}")
+            return {"error": str(e)}

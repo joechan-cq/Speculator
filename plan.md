@@ -6,6 +6,61 @@
 - ✅ 1.1 封装 AndroidControlTool（懒加载连接模式）
 - ✅ 创建 LLM & Tool 调试页面（前端 + 后端 API）
 - ✅ MCP (Model Context Protocol) 集成与工具调用
+- ✅ 完善 market_data 模块（新增市场概览、指数数据、情绪指标等）
+- ✅ 完善 agents/tools 工具（新增 10+ 个投资分析工具）
+
+---
+
+## 日报系统数据支持
+
+> 目标：根据日报提示词需求，完善市场数据模块和工具
+
+### 已完成
+- [x] **market_data 模块新增功能**
+  - [x] market_overview.py：市场概览服务
+    - get_main_indices()：主要指数实时行情
+    - get_index_kline()：指数 K 线数据
+    - get_market_sentiment()：市场情绪指标（涨跌家数、涨停跌停、北向资金）
+    - get_market_breadth()：市场广度指标（ADL、创新高/新低、超买/超卖）
+    - get_market_activity()：市场活跃度（成交量、成交额、换手率）
+    - get_profit_effect()：赚钱效应（平均涨跌幅、上涨比例）
+    - get_global_indices()：全球主要股指
+    - get_commodity_prices()：大宗商品价格
+    - get_exchange_rate()：人民币汇率
+  
+  - [x] industry_data.py 新增方法
+    - get_industry_fund_flow_rank()：行业资金流排行榜
+  
+  - [x] __init__.py 新增便捷函数
+    - get_market_overview()：获取完整市场概览
+    - get_main_indices()：获取主要指数
+    - get_index_kline()：获取指数 K 线
+    - get_market_sentiment()：获取市场情绪
+    - get_global_indices()：获取全球股指
+    - get_commodity_prices()：获取大宗商品价格
+    - get_exchange_rate()：获取汇率
+
+- [x] **agents/tools 工具新增功能**
+  - [x] market_data_tool.py 新增 10+ 个工具方法
+    - market_overview：市场概览数据
+    - index_quote：指数实时行情
+    - index_kline：指数 K 线数据
+    - market_sentiment：市场情绪指标
+    - sector_rank：板块排行榜（领涨/领跌）
+    - main_force_flow：主力资金流向
+    - northbound_flow：北向资金数据
+    - dragon_tiger_list：龙虎榜数据
+    - valuation：股票估值指标
+    - financial_indicators：财务指标
+    - global_indices：全球股指和大宗商品
+
+### 数据覆盖范围
+✅ 市场概览（指数、情绪、广度、活跃度、赚钱效应）
+✅ 板块热点分析（领涨/领跌板块、资金流向）
+✅ 资金流向（主力、北向、龙虎榜）
+✅ 估值分析（PE/PB、历史分位）
+✅ 全球市场联动（外盘、期货、汇率、大宗商品）
+✅ 财务指标（ROE、营收、净利润等）
 
 ---
 
