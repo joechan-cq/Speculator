@@ -179,10 +179,10 @@
               <el-input-number
                 v-model="agentLlmConfig.max_tokens"
                 :min="100"
-                :max="4000"
+                :max="32000"
                 :step="100"
               />
-              <div class="form-tip">单次响应最大输出长度（推荐 500）</div>
+              <div class="form-tip">单次响应最大输出长度（日报生成建议 8000+）</div>
             </el-form-item>
 
             <el-divider />
@@ -237,9 +237,9 @@ const llmConfig = reactive({
   model: '',
   base_url: '',
   temperature: 0.1,
-  max_tokens: 500,
-  sentiment_prompt: ''
-})
+  max_tokens: 8000,
+    sentiment_prompt: ''
+  })
 
 // AI Agent 配置（与情绪分析共享 LLM 配置）
 const agentLlmConfig = reactive({
@@ -248,7 +248,7 @@ const agentLlmConfig = reactive({
   model: '',
   base_url: '',
   temperature: 0.7,
-  max_tokens: 2000
+  max_tokens: 8000
 })
 
 // 默认 Prompt 模板
