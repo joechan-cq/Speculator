@@ -55,6 +55,8 @@ async def get_all_tasks(enabled_only: bool = False):
     Returns:
         List[Dict]: 任务配置列表
     """
+    from src.tasks.registry import task_registry
+    
     with TaskConfigService() as service:
         tasks = service.get_all_tasks(enabled_only)
         # 添加实时状态
@@ -63,6 +65,13 @@ async def get_all_tasks(enabled_only: bool = False):
             task_dict = task.to_dict()
             status = get_task_status(task.id)
             task_dict['current_status'] = status
+            
+            # 从任务注册表获取最新的 next_run
+            task_instance = task_registry.get_task(task.id, 'collector')
+            if task_instance:
+                task_dict['next_run'] = task_instance.next_run.isoformat() if task_instance.next_run else None
+                task_dict['last_run'] = task_instance.last_run_time.isoformat() if task_instance.last_run_time else None
+            
             result.append(task_dict)
         return result
 

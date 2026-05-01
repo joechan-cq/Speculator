@@ -40,13 +40,13 @@ class CollectorTask(BaseTask):
                 try:
                     next_run_time = datetime.fromisoformat(next_run)
                     if next_run_time <= datetime.now():
-                        self.next_run_time = self.calculate_next_run_time()
+                        self.next_run = self.calculate_next_run_time()
                     else:
-                        self.next_run_time = next_run_time
+                        self.next_run = next_run_time
                 except:
-                    self.next_run_time = self.calculate_next_run_time()
+                    self.next_run = self.calculate_next_run_time()
             else:
-                self.next_run_time = self.calculate_next_run_time()
+                self.next_run = self.calculate_next_run_time()
     
     def _load_stats(self):
         """从数据库加载任务统计信息（使用 SQLAlchemy ORM）"""
@@ -70,9 +70,9 @@ class CollectorTask(BaseTask):
                     if task.next_run and self.cron_expression:
                         next_run_time = datetime.fromisoformat(task.next_run)
                         if next_run_time <= datetime.now():
-                            self.next_run_time = self.calculate_next_run_time()
+                            self.next_run = self.calculate_next_run_time()
                         else:
-                            self.next_run_time = next_run_time
+                            self.next_run = next_run_time
         except Exception as e:
             services_logger.error(f"加载任务统计失败：{e}")
     
@@ -143,30 +143,17 @@ class CollectorTask(BaseTask):
     def _update_stats(self, results: Dict[str, Any]):
         """更新任务统计信息到数据库（使用 SQLAlchemy ORM）"""
         try:
-            db = get_database(config.database.path)
             total_count = sum(r.get('count', 0) for r in results.values())
             
-            # 更新下次执行时间
-            next_run = None
-            if self.cron_expression:
-                next_run_time = self.calculate_next_run_time()
-                next_run = next_run_time.isoformat() if next_run_time else None
-                self.next_run_time = next_run_time
+            # 更新统计信息
+            self.total_collected = (self.total_collected or 0) + total_count
             
-            with db.session_scope() as session:
-                from src.storage.task import CollectorTaskConfig
-                
-                task = session.query(CollectorTaskConfig).filter(
-                    CollectorTaskConfig.id == self.task_id
-                ).first()
-                
-                if task:
-                    task.total_runs = self.total_runs
-                    task.success_runs = self.success_runs
-                    task.failed_runs = self.failed_runs
-                    task.last_run = self.last_run_time.isoformat() if self.last_run_time else None
-                    task.next_run = next_run
-                    task.total_collected = (task.total_collected or 0) + total_count
-                    session.flush()
+            # 更新下次执行时间
+            if self.cron_expression:
+                self.next_run = self.calculate_next_run_time()
+            
+            # 使用统一的同步方法
+            from src.tasks.registry import task_registry
+            task_registry.sync_task_to_db(self, 'collector')
         except Exception as e:
             services_logger.error(f"更新任务统计失败：{e}")

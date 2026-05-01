@@ -3,6 +3,7 @@
 统一管理所有任务的注册、查找和执行
 """
 import json
+from datetime import datetime
 from typing import Dict, List, Optional, Type
 from sqlalchemy import or_
 from .base_task import BaseTask, TaskType, TaskStatus
@@ -45,6 +46,64 @@ class TaskRegistry:
     def _create_daily_report_task(self, task_id: int, name: str, config_data: dict, enabled: bool) -> BaseTask:
         """创建日报生成任务"""
         return DailyReportTask(task_id, name, config_data, enabled)
+    
+    def sync_task_to_db(self, task: BaseTask, task_type: str) -> bool:
+        """
+        将任务实例的数据同步到数据库
+        
+        Args:
+            task: 任务实例
+            task_type: 任务类型 (sentiment/collector/daily_report)
+        
+        Returns:
+            是否同步成功
+        """
+        try:
+            db = get_database(config.database.path)
+            
+            with db.session_scope() as session:
+                if task_type == 'sentiment':
+                    db_task = session.query(SentimentTaskConfig).filter(
+                        SentimentTaskConfig.id == task.task_id
+                    ).first()
+                    if db_task:
+                        db_task.next_run = task.next_run
+                        db_task.last_run = task.last_run_time
+                        db_task.total_runs = task.total_runs
+                        db_task.success_runs = task.success_runs
+                        db_task.failed_runs = task.failed_runs
+                        db_task.total_analyzed = task.total_analyzed if hasattr(task, 'total_analyzed') else 0
+                        
+                elif task_type == 'collector':
+                    db_task = session.query(CollectorTaskConfig).filter(
+                        CollectorTaskConfig.id == task.task_id
+                    ).first()
+                    if db_task:
+                        db_task.next_run = task.next_run
+                        db_task.last_run = task.last_run_time
+                        db_task.total_runs = task.total_runs
+                        db_task.success_runs = task.success_runs
+                        db_task.failed_runs = task.failed_runs
+                        db_task.total_collected = task.total_collected if hasattr(task, 'total_collected') else 0
+                        
+                elif task_type == 'daily_report':
+                    db_task = session.query(DailyReportConfig).filter(
+                        DailyReportConfig.id == task.task_id
+                    ).first()
+                    if db_task:
+                        db_task.next_run = task.next_run
+                        db_task.last_run = task.last_run_time
+                        db_task.total_runs = task.total_runs
+                        db_task.success_runs = task.success_runs
+                        db_task.failed_runs = task.failed_runs
+                
+                session.flush()
+                services_logger.debug(f"任务 {task_type}:{task.task_id} 数据已同步到数据库")
+                return True
+                
+        except Exception as e:
+            services_logger.error(f"同步任务数据到数据库失败：{e}")
+            return False
     
     def load_tasks_from_db(self):
         """从数据库加载所有任务配置（使用 SQLAlchemy ORM）"""
@@ -89,9 +148,35 @@ class TaskRegistry:
                     task_instance.success_runs = task.success_runs or 0
                     task_instance.failed_runs = task.failed_runs or 0
                     
+                    # 设置下次执行时间，如果是过去时间则重新计算
+                    if task.next_run:
+                        try:
+                            next_run_dt = task.next_run if isinstance(task.next_run, datetime) else datetime.fromisoformat(task.next_run)
+                            if next_run_dt <= datetime.now():
+                                # 是过去时间，重新计算
+                                task_instance.next_run = task_instance.calculate_next_run_time()
+                                # 同步更新数据库
+                                task.next_run = task_instance.next_run
+                                services_logger.info(f"情绪分析任务 {task.id} 下次执行时间为过去时间，已重新计算：{task_instance.next_run}")
+                            else:
+                                task_instance.next_run = next_run_dt
+                        except Exception as e:
+                            services_logger.error(f"情绪分析任务 {task.id} 解析 next_run 失败：{e}")
+                            task_instance.next_run = task_instance.calculate_next_run_time()
+                            task.next_run = task_instance.next_run
+                    else:
+                        task_instance.next_run = task_instance.calculate_next_run_time()
+                        task.next_run = task_instance.next_run
+                    
+                    task_instance.cron_expression = task.cron_expression  # 设置 Cron 表达式
+                    
                     # 使用复合键：task_type:id
                     task_key = f"sentiment:{task.id}"
                     self._tasks[task_key] = task_instance
+                    
+                    # 同步到数据库
+                    self.sync_task_to_db(task_instance, 'sentiment')
+                    
                     services_logger.info(f"加载情绪分析任务：{task}")
                     
                 except Exception as e:
@@ -146,9 +231,35 @@ class TaskRegistry:
                     task_instance.success_runs = task.success_runs or 0
                     task_instance.failed_runs = task.failed_runs or 0
                     
+                    # 设置下次执行时间，如果是过去时间则重新计算
+                    if task.next_run:
+                        try:
+                            next_run_dt = task.next_run if isinstance(task.next_run, datetime) else datetime.fromisoformat(task.next_run)
+                            if next_run_dt <= datetime.now():
+                                # 是过去时间，重新计算
+                                task_instance.next_run = task_instance.calculate_next_run_time()
+                                # 同步更新数据库
+                                task.next_run = task_instance.next_run
+                                services_logger.info(f"采集任务 {task.id} 下次执行时间为过去时间，已重新计算：{task_instance.next_run}")
+                            else:
+                                task_instance.next_run = next_run_dt
+                        except Exception as e:
+                            services_logger.error(f"采集任务 {task.id} 解析 next_run 失败：{e}")
+                            task_instance.next_run = task_instance.calculate_next_run_time()
+                            task.next_run = task_instance.next_run
+                    else:
+                        task_instance.next_run = task_instance.calculate_next_run_time()
+                        task.next_run = task_instance.next_run
+                    
+                    task_instance.cron_expression = task.cron_expression  # 设置 Cron 表达式
+                    
                     # 使用复合键：task_type:id
                     task_key = f"collector:{task.id}"
                     self._tasks[task_key] = task_instance
+                    
+                    # 同步到数据库
+                    self.sync_task_to_db(task_instance, 'collector')
+                    
                     services_logger.info(f"加载新闻采集任务：{task}")
                     
                 except Exception as e:
@@ -205,9 +316,35 @@ class TaskRegistry:
                     task_instance.success_runs = task.success_runs or 0
                     task_instance.failed_runs = task.failed_runs or 0
                     
+                    # 设置下次执行时间，如果是过去时间则重新计算
+                    if task.next_run:
+                        try:
+                            next_run_dt = task.next_run if isinstance(task.next_run, datetime) else datetime.fromisoformat(task.next_run)
+                            if next_run_dt <= datetime.now():
+                                # 是过去时间，重新计算
+                                task_instance.next_run = task_instance.calculate_next_run_time()
+                                # 同步更新数据库
+                                task.next_run = task_instance.next_run
+                                services_logger.info(f"日报任务 {task.id} 下次执行时间为过去时间，已重新计算：{task_instance.next_run}")
+                            else:
+                                task_instance.next_run = next_run_dt
+                        except Exception as e:
+                            services_logger.error(f"日报任务 {task.id} 解析 next_run 失败：{e}")
+                            task_instance.next_run = task_instance.calculate_next_run_time()
+                            task.next_run = task_instance.next_run
+                    else:
+                        task_instance.next_run = task_instance.calculate_next_run_time()
+                        task.next_run = task_instance.next_run
+                    
+                    task_instance.cron_expression = task.cron_expression  # 设置 Cron 表达式
+                    
                     # 使用复合键：task_type:id
                     task_key = f"daily_report:{task.id}"
                     self._tasks[task_key] = task_instance
+                    
+                    # 同步到数据库
+                    self.sync_task_to_db(task_instance, 'daily_report')
+                    
                     services_logger.info(f"加载日报任务：{task}")
                     
                 except Exception as e:

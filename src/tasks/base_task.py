@@ -45,7 +45,7 @@ class BaseTask(ABC):
         self.config = config
         self.enabled = enabled
         self.status = TaskStatus.PENDING
-        self.next_run_time: Optional[datetime] = None
+        self.next_run: Optional[datetime] = None
         self.last_run_time: Optional[datetime] = None
         self.total_runs = 0
         self.success_runs = 0
@@ -161,7 +161,7 @@ class BaseTask(ABC):
             'status': self.status.value,
             'enabled': self.enabled,
             'cron_expression': self.cron_expression,  # Cron 表达式
-            'next_run_time': self.next_run_time.isoformat() if self.next_run_time else None,
+            'next_run': self.next_run.isoformat() if self.next_run else None,
             'last_run_time': self.last_run_time.isoformat() if self.last_run_time else None,
             'total_runs': self.total_runs,
             'success_runs': self.success_runs,
