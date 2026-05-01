@@ -68,8 +68,8 @@ llm:
 agent_llm:
   api_key: sk-dffca3ec0476461d8fdb8d5c0b48dee2
   base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  model: qwen3.6-plus
-  max_tokens: 2000
+  model: qwen3.6-flash
+  max_tokens: 4000
   temperature: 0.4
   timeout: 300
 mcp:

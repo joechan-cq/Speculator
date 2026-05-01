@@ -9,7 +9,7 @@ from src.agents.daily_report_agent import DailyReportAgent
 from src.agents.llm_client import LLMClient
 from src.storage.sqlalchemy_db import get_database
 from config import get_config
-from src.monitor.logger import services_logger
+from src.monitor.logger import daily_report_task_logger
 
 config = get_config()
 
@@ -54,7 +54,7 @@ class DailyReportTask(BaseTask):
         Returns:
             dict: 执行结果
         """
-        services_logger.info(f"开始执行日报生成任务：{self.name} (ID: {self.task_id})")
+        daily_report_task_logger.info(f"开始执行日报生成任务：{self.name} (ID: {self.task_id})")
         
         # 重置取消标志
         self.reset_cancel_flag()
@@ -68,7 +68,7 @@ class DailyReportTask(BaseTask):
         try:
             # 检查是否被取消
             if self.is_cancelled():
-                services_logger.info(f"任务 {self.name} 已被取消")
+                daily_report_task_logger.info(f"任务 {self.name} 已被取消")
                 self.update_status(TaskStatus.PENDING)
                 return {
                     'success': False,
@@ -91,9 +91,9 @@ class DailyReportTask(BaseTask):
                     timeout=300
                 )
                 
-                services_logger.info(f"日报任务 LLM 配置加载成功：model={llm_config.get('model', 'unknown')}")
+                daily_report_task_logger.info(f"日报任务 LLM 配置加载成功：model={llm_config.get('model', 'unknown')}")
             except Exception as e:
-                services_logger.error(f"加载 LLM 配置失败：{e}")
+                daily_report_task_logger.error(f"加载 LLM 配置失败：{e}")
                 self.update_status(TaskStatus.FAILED, error=f"LLM 配置加载失败：{str(e)}")
                 return {
                     'success': False,
@@ -107,10 +107,12 @@ class DailyReportTask(BaseTask):
                 enable_cache=True
             )
             
-            # 生成日报
-            services_logger.info(f"开始生成日报，关注板块：{self.sectors}，关注股票：{self.stocks}")
+            # 生成日报（在线程池中执行，避免阻塞事件循环）
+            daily_report_task_logger.info(f"开始生成日报，关注板块：{self.sectors}，关注股票：{self.stocks}")
             
-            result = agent.generate_report(
+            import asyncio
+            result = await asyncio.to_thread(
+                agent.generate_report,
                 report_date=datetime.now().strftime("%Y-%m-%d"),
                 sectors=self.sectors,
                 stocks=self.stocks,
@@ -120,7 +122,7 @@ class DailyReportTask(BaseTask):
             
             # 检查是否被取消
             if self.is_cancelled():
-                services_logger.info(f"任务 {self.name} 在执行过程中被取消")
+                daily_report_task_logger.info(f"任务 {self.name} 在执行过程中被取消")
                 self.update_status(TaskStatus.PENDING)
                 return {
                     'success': False,
@@ -148,7 +150,7 @@ class DailyReportTask(BaseTask):
                 # 更新下次执行时间
                 self._update_next_run_time()
                 
-                services_logger.info(
+                daily_report_task_logger.info(
                     f"任务 {self.name} 执行完成：内容长度 {len(result.content)} 字符，"
                     f"工具调用 {len(result.tool_calls)} 次，耗时 {duration:.2f} 秒"
                 )
@@ -180,7 +182,7 @@ class DailyReportTask(BaseTask):
                 # 即使失败也更新下次执行时间
                 self._update_next_run_time()
                 
-                services_logger.error(f"任务 {self.name} 执行失败：{error_msg}")
+                daily_report_task_logger.error(f"任务 {self.name} 执行失败：{error_msg}")
                 
                 return {
                     'success': False,
@@ -189,7 +191,7 @@ class DailyReportTask(BaseTask):
                 }
             
         except Exception as e:
-            services_logger.error(f"任务 {self.name} 执行异常：{e}")
+            daily_report_task_logger.error(f"任务 {self.name} 执行异常：{e}")
             
             end_time = datetime.now()
             duration = (end_time - start_time).total_seconds()
@@ -237,10 +239,10 @@ class DailyReportTask(BaseTask):
                 session.add(report)
                 session.flush()
             
-            services_logger.info(f"日报已保存到数据库")
+            daily_report_task_logger.info(f"日报已保存到数据库")
             
         except Exception as e:
-            services_logger.error(f"保存日报到数据库失败：{e}")
+            daily_report_task_logger.error(f"保存日报到数据库失败：{e}")
             raise
     
     def _save_error_log(self, error_message: str):
@@ -268,7 +270,7 @@ class DailyReportTask(BaseTask):
                 session.flush()
             
         except Exception as e:
-            services_logger.error(f"保存错误日志失败：{e}")
+            daily_report_task_logger.error(f"保存错误日志失败：{e}")
     
     def _update_next_run_time(self):
         """更新下次执行时间并持久化到数据库（使用 SQLAlchemy ORM）"""

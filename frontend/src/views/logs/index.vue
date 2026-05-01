@@ -320,7 +320,9 @@ const moduleLabels = {
   'mobile_control': '移动端控制',
   'system': '系统',
   'predictor': '预测模块',
-  'services': '服务层'
+  'services': '服务层',
+  'daily_report': '日报生成',
+  'daily_report_task': '日报任务'
 }
 
 function getModuleLabel(mod) {

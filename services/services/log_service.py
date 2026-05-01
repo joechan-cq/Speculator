@@ -23,7 +23,9 @@ class LogService:
         'mobile_control',
         'system',
         'predictor',
-        'services'
+        'services',
+        'daily_report',
+        'daily_report_task'
     ]
     
     def __init__(self):
