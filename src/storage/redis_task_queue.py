@@ -208,6 +208,9 @@ class RedisTaskQueue:
                         self.remove_task(task_id, 'daily_report')
                         result['daily_report']['removed'] += 1
             
+            # 4. 清理所有已禁用任务的 Redis 状态（防止残留 running 状态）
+            self._cleanup_stale_task_status(db, sentiment_ids, collector_ids, daily_report_ids)
+            
             services_logger.info(f"任务队列同步完成：{result}")
             return result
             
@@ -216,6 +219,156 @@ class RedisTaskQueue:
             import traceback
             traceback.print_exc()
             return result
+    
+    def _cleanup_stale_task_status(self, db, active_sentiment_ids: set, active_collector_ids: set, active_daily_report_ids: set):
+        """
+        清理所有已禁用/不存在任务的 Redis 状态
+        
+        防止任务被强制退出后 Redis 中仍保留 running 状态
+        
+        Args:
+            db: 数据库实例
+            active_sentiment_ids: 启用的情绪分析任务 ID 集合
+            active_collector_ids: 启用的采集任务 ID 集合
+            active_daily_report_ids: 启用的日报任务 ID 集合
+        """
+        try:
+            from src.storage.task import SentimentTaskConfig, CollectorTaskConfig, DailyReportConfig
+            
+            with db.session_scope() as session:
+                # 获取所有已禁用的任务 ID
+                disabled_sentiment_ids = {
+                    task.id for task in session.query(SentimentTaskConfig.id).filter(
+                        SentimentTaskConfig.enabled == False
+                    ).all()
+                }
+                disabled_collector_ids = {
+                    task.id for task in session.query(CollectorTaskConfig.id).filter(
+                        CollectorTaskConfig.enabled == False
+                    ).all()
+                }
+                disabled_daily_report_ids = {
+                    task.id for task in session.query(DailyReportConfig.id).filter(
+                        DailyReportConfig.enabled == False
+                    ).all()
+                }
+            
+            # 清理已禁用任务的状态
+            for task_id in disabled_sentiment_ids:
+                redis_key = f"task:status:{task_id}"
+                if self.redis_client.exists(redis_key):
+                    self.redis_client.delete(redis_key)
+                    services_logger.info(f"清理残留任务状态：{redis_key}")
+            
+            for task_id in disabled_collector_ids:
+                redis_key = f"task:status:{task_id}"
+                if self.redis_client.exists(redis_key):
+                    self.redis_client.delete(redis_key)
+                    services_logger.info(f"清理残留任务状态：{redis_key}")
+            
+            for task_id in disabled_daily_report_ids:
+                redis_key = f"task:status:{task_id}"
+                if self.redis_client.exists(redis_key):
+                    self.redis_client.delete(redis_key)
+                    services_logger.info(f"清理残留任务状态：{redis_key}")
+            
+            # 清理不存在任务的状态（数据库中被删除的任务）
+            all_task_keys = self.redis_client.keys("task:status:*")
+            for key in all_task_keys:
+                key_str = key.decode('utf-8') if isinstance(key, bytes) else key
+                # 提取任务 ID
+                parts = key_str.split(':')
+                if len(parts) == 3:
+                    try:
+                        task_id = int(parts[2])
+                        task_type = parts[1]
+                        
+                        # 检查该任务是否还存在
+                        if task_type == 'sentiment' and task_id not in active_sentiment_ids and task_id not in disabled_sentiment_ids:
+                            self.redis_client.delete(key)
+                            services_logger.info(f"清理不存在任务状态：{key_str}")
+                        elif task_type == 'collector' and task_id not in active_collector_ids and task_id not in disabled_collector_ids:
+                            self.redis_client.delete(key)
+                            services_logger.info(f"清理不存在任务状态：{key_str}")
+                        elif task_type == 'daily_report' and task_id not in active_daily_report_ids and task_id not in disabled_daily_report_ids:
+                            self.redis_client.delete(key)
+                            services_logger.info(f"清理不存在任务状态：{key_str}")
+                    except (ValueError, IndexError):
+                        continue
+            
+            # 检查 running 状态的任务，验证进程是否真的存在
+            self._verify_running_tasks()
+            
+            services_logger.info("已完成残留任务状态清理")
+            
+        except Exception as e:
+            services_logger.error(f"清理残留任务状态失败：{e}")
+    
+    def _verify_running_tasks(self):
+        """
+        验证所有 running 状态的任务，检查对应进程是否真的存在
+        
+        如果进程不存在，说明是残留状态，需要清理
+        """
+        try:
+            import os
+            import psutil
+            
+            all_task_keys = self.redis_client.keys("task:status:*")
+            for key in all_task_keys:
+                key_str = key.decode('utf-8') if isinstance(key, bytes) else key
+                
+                try:
+                    redis_data = self.redis_client.get(key)
+                    if not redis_data:
+                        continue
+                    
+                    status_info = json.loads(redis_data)
+                    
+                    # 只检查 running 状态的任务
+                    if status_info.get('status') != 'running':
+                        continue
+                    
+                    # 获取进程 ID
+                    pid = status_info.get('pid')
+                    if not pid:
+                        # 没有进程 ID，可能是旧数据，清理
+                        self.redis_client.delete(key)
+                        services_logger.warning(f"清理无进程 ID 的 running 状态：{key_str}")
+                        continue
+                    
+                    # 检查进程是否存在
+                    pid = int(pid)
+                    if not psutil.pid_exists(pid):
+                        # 进程不存在，清理残留状态
+                        self.redis_client.delete(key)
+                        services_logger.warning(f"清理进程不存在的 running 状态：{key_str} (PID={pid})")
+                    else:
+                        # 进程存在，验证是否是当前 Python 进程的子进程
+                        try:
+                            process = psutil.Process(pid)
+                            # 检查是否是 Python 进程
+                            if 'python' not in process.name().lower():
+                                self.redis_client.delete(key)
+                                services_logger.warning(f"清理非 Python 进程的 running 状态：{key_str} (PID={pid})")
+                            else:
+                                services_logger.info(f"验证通过：任务正在运行 {key_str} (PID={pid})")
+                        except (psutil.NoSuchProcess, psutil.AccessDenied):
+                            # 无法访问进程信息，清理
+                            self.redis_client.delete(key)
+                            services_logger.warning(f"清理无法访问的进程：{key_str} (PID={pid})")
+                
+                except json.JSONDecodeError:
+                    # JSON 解析失败，清理
+                    self.redis_client.delete(key)
+                    services_logger.warning(f"清理 JSON 格式错误的状态：{key_str}")
+                except Exception as e:
+                    services_logger.error(f"验证任务状态失败 {key_str}: {e}")
+            
+            services_logger.info("已完成 running 任务进程验证")
+            
+        except Exception as e:
+            services_logger.error(f"验证 running 任务失败：{e}")
 
 
 # 全局单例

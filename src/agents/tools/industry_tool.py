@@ -300,11 +300,32 @@ class IndustryTool(BaseTool):
         try:
             logger.info(f"获取行业排行榜，类型：{rank_type}")
             
-            df = self.industry_service.get_industry_rank(rank_type)
+            # 重试机制：最多重试 3 次
+            df = pd.DataFrame()
+            max_retries = 3
+            for attempt in range(max_retries):
+                try:
+                    df = self.industry_service.get_industry_rank(rank_type)
+                    if df is not None and not df.empty:
+                        break
+                    else:
+                        logger.warning(f"第 {attempt + 1} 次尝试获取行业排行榜（{rank_type}）数据为空")
+                except Exception as retry_error:
+                    if attempt < max_retries - 1:
+                        logger.warning(f"第 {attempt + 1} 次尝试获取行业排行榜失败：{retry_error}，{max_retries - attempt - 1} 秒后重试...")
+                        import time
+                        time.sleep(max_retries - attempt)  # 递减等待时间
+                    else:
+                        raise retry_error
             
             if df.empty:
                 logger.warning(f"行业排行榜（{rank_type}）数据为空")
-                return {"rank_type": rank_type, "count": 0, "data": []}
+                return {
+                    "rank_type": rank_type,
+                    "count": 0,
+                    "data": [],
+                    "message": "行业排行榜数据暂时不可用，请稍后重试"
+                }
             
             # 转换为字典列表
             data = self._df_to_dict_list(df)
@@ -320,7 +341,11 @@ class IndustryTool(BaseTool):
             
         except Exception as e:
             logger.error(f"获取行业排行榜失败：{e}")
-            return {"error": str(e)}
+            return {
+                "error": str(e),
+                "rank_type": rank_type,
+                "message": "获取行业排行榜失败，可能是数据源暂时不可用，请稍后重试"
+            }
     
     def get_stock_industry(self, symbol: str) -> Dict[str, Any]:
         """
