@@ -6,7 +6,7 @@ from typing import Dict, Any
 from sqlalchemy import text
 from src.tasks.base_task import BaseTask, TaskType, TaskStatus
 from src.agents.daily_report_agent import DailyReportAgent
-from src.agents.llm_client import get_llm_client
+from src.agents.llm_client import LLMClient
 from src.storage.sqlalchemy_db import get_database
 from config import get_config
 from src.monitor.logger import services_logger
@@ -75,8 +75,32 @@ class DailyReportTask(BaseTask):
                     'message': '任务已取消'
                 }
             
+            # 从配置文件加载 LLM 配置
+            try:
+                from services.services.config_service import get_config_service
+                config_service = get_config_service()
+                llm_config = config_service.get_agent_llm_config()
+                
+                # 创建 LLM 客户端
+                llm_client = LLMClient(
+                    api_key=llm_config.get('api_key'),
+                    base_url=llm_config.get('base_url', 'https://api.openai.com/v1'),
+                    model=llm_config.get('model', 'gpt-3.5-turbo'),
+                    max_tokens=llm_config.get('max_tokens', 2000),
+                    temperature=llm_config.get('temperature', 0.7),
+                    timeout=300
+                )
+                
+                services_logger.info(f"日报任务 LLM 配置加载成功：model={llm_config.get('model', 'unknown')}")
+            except Exception as e:
+                services_logger.error(f"加载 LLM 配置失败：{e}")
+                self.update_status(TaskStatus.FAILED, error=f"LLM 配置加载失败：{str(e)}")
+                return {
+                    'success': False,
+                    'error': f'LLM 配置加载失败：{str(e)}'
+                }
+            
             # 初始化日报 Agent
-            llm_client = get_llm_client()
             agent = DailyReportAgent(
                 llm_client=llm_client,
                 max_iterations=20,

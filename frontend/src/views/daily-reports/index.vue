@@ -8,7 +8,120 @@
       </template>
 
       <el-tabs v-model="activeTab" class="report-tabs">
-        <!-- 配置页签 -->
+        <!-- 日报列表页签 -->
+        <el-tab-pane label="📄 日报列表" name="reports">
+          <div class="tab-content">
+            <div class="filter-bar">
+              <el-date-picker
+                v-model="dateRange"
+                type="daterange"
+                range-separator="至"
+                start-placeholder="开始日期"
+                end-placeholder="结束日期"
+                format="YYYY-MM-DD"
+                value-format="YYYY-MM-DD"
+                @change="handleDateChange"
+              />
+              <el-select
+                v-model="statusFilter"
+                placeholder="状态筛选"
+                clearable
+                @change="loadReports"
+                style="width: 150px; margin-left: 10px;"
+              >
+                <el-option label="成功" value="success" />
+                <el-option label="失败" value="failed" />
+              </el-select>
+              <el-button @click="loadReports" style="margin-left: 10px;">
+                刷新
+              </el-button>
+            </div>
+
+            <el-table
+              :data="reports"
+              v-loading="reportsLoading"
+              style="width: 100%"
+              stripe
+            >
+              <el-table-column prop="report_date" label="日期" width="120" />
+              <el-table-column prop="status" label="状态" width="100">
+                <template #default="{ row }">
+                  <el-tag :type="row.status === 'success' ? 'success' : 'danger'">
+                    {{ row.status === 'success' ? '成功' : '失败' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="sectors" label="关注板块" width="200">
+                <template #default="{ row }">
+                  <el-tag
+                    v-for="(sector, index) in parseConfigSnapshot(row).sectors"
+                    :key="index"
+                    size="small"
+                    style="margin-right: 5px; margin-bottom: 3px;"
+                  >
+                    {{ sector }}
+                  </el-tag>
+                </template>
+              </el-table-column>
+              <el-table-column prop="stocks" label="关注股票" width="200">
+                <template #default="{ row }">
+                  <el-tag
+                    v-for="(stock, index) in parseConfigSnapshot(row).stocks"
+                    :key="index"
+                    size="small"
+                    type="info"
+                    style="margin-right: 5px; margin-bottom: 3px;"
+                  >
+                    {{ stock }}
+                  </el-tag>
+                  <span v-if="!parseConfigSnapshot(row).stocks || parseConfigSnapshot(row).stocks.length === 0" style="color: #909399; font-size: 12px;">
+                    无
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="kline_period" label="K 线周期" width="100">
+                <template #default="{ row }">
+                  {{ getKlinePeriodLabel(parseConfigSnapshot(row).kline_period) }}
+                </template>
+              </el-table-column>
+              <el-table-column prop="kline_pred_len" label="预测长度" width="100">
+                <template #default="{ row }">
+                  {{ parseConfigSnapshot(row).kline_pred_len || '-' }}天
+                </template>
+              </el-table-column>
+              <el-table-column prop="content_length" label="内容长度" width="120">
+                <template #default="{ row }">
+                  {{ row.content_length }} 字符
+                </template>
+              </el-table-column>
+              <el-table-column prop="created_at" label="生成时间" width="180">
+                <template #default="{ row }">
+                  {{ formatDateTime(row.created_at) }}
+                </template>
+              </el-table-column>
+              <el-table-column label="操作" width="120" fixed="right">
+                <template #default="{ row }">
+                  <el-button size="small" type="primary" @click="viewReport(row.id)">
+                    查看
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+
+            <el-pagination
+              v-model:current-page="currentPage"
+              v-model:page-size="pageSize"
+              :total="totalReports"
+              :page-sizes="[10, 20, 50]"
+              layout="total, sizes, prev, pager, next"
+              @size-change="loadReports"
+              @current-change="loadReports"
+              style="margin-top: 20px; justify-content: flex-end;"
+            />
+          </div>
+        </el-tab-pane>
+
+        <!-- 任务配置页签 -->
         <el-tab-pane label="⚙️ 任务配置" name="config">
           <div class="tab-content">
             <el-form
@@ -173,153 +286,6 @@
             </el-form>
           </div>
         </el-tab-pane>
-
-        <!-- 日报列表页签 -->
-        <el-tab-pane label="📄 日报列表" name="reports">
-          <div class="tab-content">
-            <div class="filter-bar">
-              <el-date-picker
-                v-model="dateRange"
-                type="daterange"
-                range-separator="至"
-                start-placeholder="开始日期"
-                end-placeholder="结束日期"
-                format="YYYY-MM-DD"
-                value-format="YYYY-MM-DD"
-                @change="handleDateChange"
-              />
-              <el-select
-                v-model="statusFilter"
-                placeholder="状态筛选"
-                clearable
-                @change="loadReports"
-                style="width: 150px; margin-left: 10px;"
-              >
-                <el-option label="成功" value="success" />
-                <el-option label="失败" value="failed" />
-              </el-select>
-              <el-button @click="loadReports" style="margin-left: 10px;">
-                刷新
-              </el-button>
-            </div>
-
-            <el-table
-              :data="reports"
-              v-loading="reportsLoading"
-              style="width: 100%"
-              stripe
-            >
-              <el-table-column prop="report_date" label="日期" width="120" />
-              <el-table-column prop="status" label="状态" width="100">
-                <template #default="{ row }">
-                  <el-tag :type="row.status === 'success' ? 'success' : 'danger'">
-                    {{ row.status === 'success' ? '成功' : '失败' }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="content_length" label="内容长度" width="120">
-                <template #default="{ row }">
-                  {{ row.content_length }} 字符
-                </template>
-              </el-table-column>
-              <el-table-column prop="tool_calls" label="工具调用" width="100" />
-              <el-table-column prop="duration" label="耗时" width="100">
-                <template #default="{ row }">
-                  {{ row.duration ? row.duration.toFixed(1) + 's' : '-' }}
-                </template>
-              </el-table-column>
-              <el-table-column prop="created_at" label="生成时间" width="180">
-                <template #default="{ row }">
-                  {{ formatDateTime(row.created_at) }}
-                </template>
-              </el-table-column>
-              <el-table-column label="操作" width="120" fixed="right">
-                <template #default="{ row }">
-                  <el-button size="small" type="primary" @click="viewReport(row.id)">
-                    查看
-                  </el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-
-            <el-pagination
-              v-model:current-page="currentPage"
-              v-model:page-size="pageSize"
-              :total="totalReports"
-              :page-sizes="[10, 20, 50]"
-              layout="total, sizes, prev, pager, next"
-              @size-change="loadReports"
-              @current-change="loadReports"
-              style="margin-top: 20px; justify-content: flex-end;"
-            />
-          </div>
-        </el-tab-pane>
-
-        <!-- 执行日志页签 -->
-        <el-tab-pane label="📋 执行日志" name="logs">
-          <div class="tab-content">
-            <div class="filter-bar">
-              <el-select
-                v-model="logStatusFilter"
-                placeholder="状态筛选"
-                clearable
-                @change="loadLogs"
-                style="width: 150px;"
-              >
-                <el-option label="成功" value="success" />
-                <el-option label="失败" value="failed" />
-                <el-option label="运行中" value="running" />
-              </el-select>
-              <el-button @click="loadLogs" style="margin-left: 10px;">
-                刷新
-              </el-button>
-            </div>
-
-            <el-table
-              :data="logs"
-              v-loading="logsLoading"
-              style="width: 100%"
-              stripe
-            >
-              <el-table-column prop="status" label="状态" width="100">
-                <template #default="{ row }">
-                  <el-tag :type="getStatusType(row.status)">
-                    {{ getStatusLabel(row.status) }}
-                  </el-tag>
-                </template>
-              </el-table-column>
-              <el-table-column prop="message" label="消息" min-width="200" show-overflow-tooltip />
-              <el-table-column prop="duration" label="耗时" width="100">
-                <template #default="{ row }">
-                  {{ row.duration ? row.duration.toFixed(1) + 's' : '-' }}
-                </template>
-              </el-table-column>
-              <el-table-column prop="created_at" label="时间" width="180">
-                <template #default="{ row }">
-                  {{ formatDateTime(row.created_at) }}
-                </template>
-              </el-table-column>
-              <el-table-column label="操作" width="100" fixed="right">
-                <template #default="{ row }">
-                  <el-button size="small" @click="viewLogDetail(row)">
-                    详情
-                  </el-button>
-                </template>
-              </el-table-column>
-            </el-table>
-
-            <el-pagination
-              v-model:current-page="logPage"
-              v-model:page-size="logPageSize"
-              :total="totalLogs"
-              :page-sizes="[10, 20, 50]"
-              layout="total, sizes, prev, pager, next"
-              @size-change="loadLogs"
-              @current-change="loadLogs"
-              style="margin-top: 20px; justify-content: flex-end;"
-            />
-          </div>
-        </el-tab-pane>
       </el-tabs>
     </el-card>
 
@@ -343,64 +309,37 @@
           </el-descriptions>
         </div>
         <div class="report-body" v-if="currentReport">
-          <pre class="report-text">{{ currentReport.content }}</pre>
+          <div class="markdown-content" v-html="renderedContent"></div>
         </div>
-      </div>
-    </el-dialog>
-
-    <!-- 日志详情对话框 -->
-    <el-dialog
-      v-model="logDialogVisible"
-      title="执行日志详情"
-      width="60%"
-    >
-      <div v-if="currentLog" class="log-detail">
-        <el-descriptions :column="2" border>
-          <el-descriptions-item label="状态">
-            <el-tag :type="getStatusType(currentLog.status)">
-              {{ getStatusLabel(currentLog.status) }}
-            </el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="耗时">
-            {{ currentLog.duration ? currentLog.duration.toFixed(1) + 's' : '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="内容长度">
-            {{ currentLog.content_length || '-' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="工具调用次数">
-            {{ currentLog.tool_calls || 0 }}
-          </el-descriptions-item>
-          <el-descriptions-item label="创建时间" :span="2">
-            {{ formatDateTime(currentLog.created_at) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="消息" :span="2">
-            {{ currentLog.message || '无' }}
-          </el-descriptions-item>
-          <el-descriptions-item label="错误信息" :span="2" v-if="currentLog.error">
-            <pre class="error-text">{{ currentLog.error }}</pre>
-          </el-descriptions-item>
-        </el-descriptions>
       </div>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Link } from '@element-plus/icons-vue'
+import MarkdownIt from 'markdown-it'
 import {
   getDailyReportConfig,
   updateDailyReportConfig,
   toggleDailyReport,
   generateDailyReport,
   getDailyReports,
-  getDailyReport,
-  getDailyReportLogs
+  getDailyReport
 } from '@/api/dailyReports'
 
+// 初始化 Markdown 渲染器
+const md = new MarkdownIt({
+  html: true,
+  linkify: true,
+  typographer: true,
+  breaks: true
+})
+
 // 当前激活的标签页
-const activeTab = ref('config')
+const activeTab = ref('reports')
 
 // 表单引用
 const configFormRef = ref(null)
@@ -410,7 +349,6 @@ const configLoading = ref(false)
 const saving = ref(false)
 const generating = ref(false)
 const reportsLoading = ref(false)
-const logsLoading = ref(false)
 const reportDetailLoading = ref(false)
 
 // 配置表单
@@ -455,18 +393,17 @@ const totalReports = ref(0)
 const dateRange = ref(null)
 const statusFilter = ref(null)
 
-// 日志列表
-const logs = ref([])
-const logPage = ref(1)
-const logPageSize = ref(20)
-const totalLogs = ref(0)
-const logStatusFilter = ref(null)
-
 // 对话框
 const reportDialogVisible = ref(false)
-const logDialogVisible = ref(false)
 const currentReport = ref(null)
-const currentLog = ref(null)
+
+// 渲染 Markdown 内容
+const renderedContent = computed(() => {
+  if (!currentReport.value || !currentReport.value.content) {
+    return ''
+  }
+  return md.render(currentReport.value.content)
+})
 
 // 格式化日期时间
 const formatDateTime = (dateStr) => {
@@ -502,6 +439,46 @@ const getStatusLabel = (status) => {
     pending: '等待中'
   }
   return labelMap[status] || status
+}
+
+// 解析配置快照
+const parseConfigSnapshot = (report) => {
+  if (!report) return { sectors: [], stocks: [], kline_period: 'daily', kline_pred_len: 7 }
+  
+  // 如果已经解析过，直接返回
+  if (report.sectors !== undefined) {
+    return {
+      sectors: report.sectors || [],
+      stocks: report.stocks || [],
+      kline_period: report.kline_period || 'daily',
+      kline_pred_len: report.kline_pred_len || 7
+    }
+  }
+  
+  // 否则从 config_snapshot 解析
+  let config = { sectors: [], stocks: [], kline_period: 'daily', kline_pred_len: 7 }
+  if (report.config_snapshot) {
+    try {
+      if (typeof report.config_snapshot === 'string') {
+        config = JSON.parse(report.config_snapshot)
+      } else {
+        config = report.config_snapshot
+      }
+    } catch (e) {
+      console.error('解析 config_snapshot 失败:', e)
+    }
+  }
+  return config
+}
+
+// 获取 K 线周期标签
+const getKlinePeriodLabel = (period) => {
+  const labelMap = {
+    'daily': '日线',
+    'weekly': '周线',
+    'monthly': '月线'
+  }
+  return labelMap[period] || period || '日线'
 }
 
 // 加载配置
@@ -637,41 +614,10 @@ const viewReport = async (id) => {
   }
 }
 
-// 加载日志列表
-const loadLogs = async () => {
-  logsLoading.value = true
-  try {
-    const params = {
-      page: logPage.value,
-      page_size: logPageSize.value
-    }
-    if (logStatusFilter.value) {
-      params.status = logStatusFilter.value
-    }
-
-    const res = await getDailyReportLogs(params)
-    if (res.success) {
-      logs.value = res.data
-      totalLogs.value = res.total
-    }
-  } catch (error) {
-    ElMessage.error('加载日志列表失败：' + (error.message || '未知错误'))
-  } finally {
-    logsLoading.value = false
-  }
-}
-
-// 查看日志详情
-const viewLogDetail = (log) => {
-  currentLog.value = log
-  logDialogVisible.value = true
-}
-
 // 初始化
 onMounted(() => {
   loadConfig()
   loadReports()
-  loadLogs()
 })
 </script>
 
@@ -774,34 +720,164 @@ onMounted(() => {
 .report-body {
   max-height: 70vh;
   overflow-y: auto;
+  padding: 20px;
 }
 
-.report-text {
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  font-family: 'Microsoft YaHei', sans-serif;
+.markdown-content {
+  font-family: 'Microsoft YaHei', 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB', Arial, sans-serif;
   font-size: 14px;
   line-height: 1.8;
-  padding: 20px;
-  background-color: #f5f7fa;
-  border-radius: 4px;
-  margin: 0;
+  color: #2c3e50;
 }
 
-.log-detail {
-  padding: 10px 0;
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4,
+.markdown-content h5,
+.markdown-content h6 {
+  margin-top: 24px;
+  margin-bottom: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: #1a202c;
 }
 
-.error-text {
-  color: #F56C6C;
-  white-space: pre-wrap;
-  word-wrap: break-word;
-  font-size: 12px;
-  max-height: 300px;
-  overflow-y: auto;
+.markdown-content h1 {
+  font-size: 24px;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid #eaecef;
+}
+
+.markdown-content h2 {
+  font-size: 20px;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid #eaecef;
+}
+
+.markdown-content h3 {
+  font-size: 16px;
+}
+
+.markdown-content h4 {
+  font-size: 14px;
+}
+
+.markdown-content p {
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+
+.markdown-content a {
+  color: #409EFF;
+  text-decoration: none;
+}
+
+.markdown-content a:hover {
+  text-decoration: underline;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+  padding-left: 2em;
+  margin-top: 0;
+  margin-bottom: 16px;
+}
+
+.markdown-content li {
+  margin-top: 4px;
+  margin-bottom: 4px;
+}
+
+.markdown-content li > ul,
+.markdown-content li > ol {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.markdown-content code {
+  padding: 0.2em 0.4em;
   margin: 0;
-  padding: 10px;
-  background-color: #fef0f0;
-  border-radius: 4px;
+  font-size: 85%;
+  background-color: #f6f8fa;
+  border-radius: 3px;
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+.markdown-content pre {
+  padding: 16px;
+  overflow: auto;
+  font-size: 85%;
+  line-height: 1.45;
+  background-color: #f6f8fa;
+  border-radius: 3px;
+}
+
+.markdown-content pre code {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  line-height: inherit;
+  word-wrap: normal;
+  background-color: transparent;
+  border: 0;
+}
+
+.markdown-content blockquote {
+  padding: 0 1em;
+  color: #6a737d;
+  border-left: 0.25em solid #dfe2e5;
+  margin: 0 0 16px 0;
+}
+
+.markdown-content table {
+  display: block;
+  width: 100%;
+  overflow: auto;
+  margin-top: 0;
+  margin-bottom: 16px;
+  border-spacing: 0;
+  border-collapse: collapse;
+}
+
+.markdown-content table th {
+  font-weight: 600;
+  padding: 6px 13px;
+  border: 1px solid #dfe2e5;
+  background-color: #f6f8fa;
+}
+
+.markdown-content table td {
+  padding: 6px 13px;
+  border: 1px solid #dfe2e5;
+}
+
+.markdown-content table tr {
+  background-color: #fff;
+  border-top: 1px solid #c6cbd1;
+}
+
+.markdown-content table tr:nth-child(2n) {
+  background-color: #f6f8fa;
+}
+
+.markdown-content hr {
+  height: 0.25em;
+  padding: 0;
+  margin: 24px 0;
+  background-color: #e1e4e8;
+  border: 0;
+}
+
+.markdown-content strong {
+  font-weight: 600;
+  color: #24292e;
+}
+
+.markdown-content img {
+  max-width: 100%;
+  box-sizing: content-box;
+  background-color: #fff;
 }
 </style>
