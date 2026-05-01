@@ -32,20 +32,20 @@ class SentimentAnalysisTask(BaseTask):
         
         # 设置下次执行时间
         if self.cron_expression:
-            # 如果数据库中有 next_run_time，则使用它；否则根据 cron 计算
+            # 如果数据库中有 next_run，则使用它；否则根据 cron 计算
             next_run = config_data.get('next_run')
             if next_run:
                 try:
                     next_run_time = datetime.fromisoformat(next_run)
-                    # 如果 next_run_time 是过去的时间，说明是系统重启，重新计算
+                    # 如果 next_run 是过去的时间，说明是系统重启，重新计算
                     if next_run_time <= datetime.now():
-                        self.next_run_time = self.calculate_next_run_time()
+                        self.next_run = self.calculate_next_run_time()
                     else:
-                        self.next_run_time = next_run_time
+                        self.next_run = next_run_time
                 except:
-                    self.next_run_time = self.calculate_next_run_time()
+                    self.next_run = self.calculate_next_run_time()
             else:
-                self.next_run_time = self.calculate_next_run_time()
+                self.next_run = self.calculate_next_run_time()
     
     async def execute(self) -> Dict[str, Any]:
         """
@@ -341,25 +341,8 @@ class SentimentAnalysisTask(BaseTask):
     def _update_next_run_time(self):
         """更新下次执行时间并持久化到数据库"""
         if self.cron_expression:
-            self.next_run_time = self.calculate_next_run_time()
+            self.next_run = self.calculate_next_run_time()
             
-            # 持久化到数据库
-            try:
-                db = get_database(config.database.path)
-                
-                with db.session_scope() as session:
-                    from src.storage.task import SentimentTaskConfig
-                    
-                    task = session.query(SentimentTaskConfig).filter(
-                        SentimentTaskConfig.id == self.task_id
-                    ).first()
-                    
-                    if task:
-                        task.next_run = self.next_run_time
-                        task.last_run = self.last_run_time
-                        task.total_runs = self.total_runs
-                        task.success_runs = self.success_runs
-                        task.failed_runs = self.failed_runs
-                        session.flush()
-            except Exception as e:
-                sentiment_logger.error(f"更新任务下次执行时间失败：{e}")
+            # 使用统一的同步方法
+            from src.tasks.registry import task_registry
+            task_registry.sync_task_to_db(self, 'sentiment')

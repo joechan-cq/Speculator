@@ -87,7 +87,7 @@ class SimpleTaskScheduler:
                 continue
             
             # 检查是否到执行时间
-            if not task.next_run_time or task.next_run_time > now:
+            if not task.next_run or task.next_run > now:
                 continue
             
             # 从 Redis 检查是否正在运行
