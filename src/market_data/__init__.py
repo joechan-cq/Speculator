@@ -861,3 +861,55 @@ def get_dragon_tiger_list(symbol: str) -> pd.DataFrame:
     """获取龙虎榜数据"""
     service = CapitalFlowService()
     return service.get_dragon_tiger_list(symbol)
+
+
+# ============== 市场概览服务 ==============
+
+from .market_overview import (
+    MarketOverviewService,
+    get_market_overview_service,
+)
+
+
+# 便捷函数：获取市场概览
+def get_market_overview() -> Dict[str, Any]:
+    """
+    获取市场概览数据
+    
+    Returns:
+        市场概览字典，包含：
+        - market_sentiment: 市场情绪
+        - exchange_rate: 汇率
+        - global_indices: 全球股指
+        - commodities: 大宗商品
+    """
+    service = get_market_overview_service()
+    return service.get_market_overview()
+
+
+# 便捷函数：获取市场情绪
+def get_market_sentiment() -> Dict[str, Any]:
+    """获取市场情绪指标"""
+    service = get_market_overview_service()
+    return service.get_market_sentiment()
+
+
+# 便捷函数：获取全球股指
+def get_global_indices() -> pd.DataFrame:
+    """获取全球主要股指行情"""
+    service = get_market_overview_service()
+    return service.get_global_indices()
+
+
+# 便捷函数：获取大宗商品价格
+def get_commodity_prices() -> Dict[str, Any]:
+    """获取大宗商品价格"""
+    service = get_market_overview_service()
+    return service.get_commodity_prices()
+
+
+# 便捷函数：获取汇率
+def get_exchange_rate() -> Dict[str, float]:
+    """获取人民币汇率"""
+    service = get_market_overview_service()
+    return service.get_exchange_rate()

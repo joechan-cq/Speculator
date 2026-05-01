@@ -196,71 +196,89 @@ class IndustryDataService:
     
     def get_industry_rank(self, rank_type: str = "rise") -> pd.DataFrame:
         """
-        获取行业排行榜
+        获取行业板块排行榜
         
         Args:
             rank_type: 排行榜类型
                 - "rise": 涨幅榜
                 - "fall": 跌幅榜
-                - "volume": 成交量榜
-                - "turnover": 成交额榜
+                - "fund_flow": 资金流入榜
         
         Returns:
             行业排行榜 DataFrame
+            
+        数据字段示例:
+            - 行业名称、行业指数
+            - 涨跌幅、涨跌额
+            - 成交量、成交额
         """
         try:
-            # 主数据源：东方财富行业资金流向（数据最丰富，包含涨跌幅、资金流向等）
-            try:
-                logger.info("尝试从东方财富行业资金流向获取数据（主数据源）...")
-                df = ak.stock_fund_flow_industry()
-                
-                if df is not None and not df.empty:
-                    logger.info(f"东方财富行业资金流向数据获取成功，共 {len(df)} 个行业")
-                    # 标准化列名
-                    df = df.rename(columns={
-                        '行业': '行业名称',
-                        '行业-涨跌幅': '涨跌幅',
-                        '流入资金': '流入资金',
-                        '流出资金': '流出资金',
-                        '净额': '净额',
-                        '公司家数': '公司家数',
-                        '领涨股': '领涨股',
-                        '领涨股-涨跌幅': '领涨股涨跌幅',
-                        '当前价': '当前价'
-                    })
-                else:
-                    logger.warning("东方财富行业资金流向数据为空，尝试备用源...")
-                    df = self._get_industry_rank_backup()
-                    
-            except Exception as primary_error:
-                logger.warning(f"东方财富行业资金流向数据获取失败：{primary_error}，尝试备用源...")
-                df = self._get_industry_rank_backup()
+            # 获取行业资金流数据（包含涨跌幅）
+            df = ak.stock_fund_flow_industry()
             
             if df is None or df.empty:
-                logger.error("所有数据源均获取失败")
+                logger.warning("行业板块数据为空")
                 return pd.DataFrame()
             
-            # 按指定字段排序
-            sort_column_map = {
-                "rise": "涨跌幅",
-                "fall": "涨跌幅",
-                "volume": "成交量",
-                "turnover": "成交额"
-            }
+            # 根据类型排序
+            if rank_type == "rise":
+                # 涨幅榜
+                result = df.nlargest(50, '行业 - 涨跌幅')
+            elif rank_type == "fall":
+                # 跌幅榜
+                result = df.nsmallest(50, '行业 - 涨跌幅')
+            elif rank_type == "fund_flow":
+                # 资金流入榜
+                result = df.nlargest(50, '净额')
+            else:
+                logger.warning(f"未知的排行榜类型：{rank_type}，使用涨幅榜")
+                result = df.nlargest(50, '行业 - 涨跌幅')
             
-            sort_column = sort_column_map.get(rank_type, "涨跌幅")
+            logger.info(f"获取行业{rank_type}榜成功，共 {len(result)} 个行业")
+            return result
             
-            if sort_column in df.columns:
-                df = df.sort_values(
-                    by=sort_column,
-                    ascending=(rank_type == "fall")
-                )
+        except Exception as e:
+            logger.error(f"获取行业板块排行榜失败：{e}")
+            return pd.DataFrame()
+    
+    def get_industry_fund_flow_rank(self) -> pd.DataFrame:
+        """
+        获取行业资金流排行榜
+        
+        Returns:
+            行业资金流排行榜 DataFrame
             
-            logger.info(f"获取行业排行榜（{rank_type}）成功，共 {len(df)} 个行业")
+        数据字段:
+            - 行业名称
+            - 主力净流入
+            - 公司家数
+            - 领涨股
+        """
+        try:
+            # 使用东方财富行业资金流向接口
+            df = ak.stock_fund_flow_industry()
+            
+            if df is None or df.empty:
+                logger.warning("行业资金流数据为空")
+                return pd.DataFrame()
+            
+            # 标准化列名
+            df = df.rename(columns={
+                '行业': '行业名称',
+                '净额': '主力净流入',
+                '公司家数': '公司家数',
+                '领涨股': '领涨股',
+            })
+            
+            # 按主力净流入排序
+            if '主力净流入' in df.columns:
+                df = df.sort_values(by='主力净流入', ascending=False)
+            
+            logger.info(f"获取行业资金流排行榜成功，共 {len(df)} 个行业")
             return df
             
         except Exception as e:
-            logger.error(f"获取行业排行榜失败：{e}")
+            logger.error(f"获取行业资金流排行榜失败：{e}")
             return pd.DataFrame()
     
     def _get_industry_rank_backup(self) -> pd.DataFrame:

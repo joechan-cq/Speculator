@@ -124,7 +124,8 @@ class CapitalFlowService:
             北向资金日度净流入 DataFrame
         """
         try:
-            df = ak.stock_hsgt_em()
+            # 尝试使用 stock_hsgt_hist_em 接口
+            df = ak.stock_hsgt_hist_em()
             
             if df is None or df.empty:
                 logger.warning("北向资金日度数据为空")
@@ -155,11 +156,16 @@ class CapitalFlowService:
             - 净买入额
         """
         try:
-            df = ak.stock_lhb_detail_em(symbol=symbol)
+            # 尝试使用不带参数的接口获取个股龙虎榜
+            df = ak.stock_lhb_detail_em()
             
             if df is None or df.empty:
                 logger.warning(f"股票 {symbol} 龙虎榜数据为空")
                 return pd.DataFrame()
+            
+            # 筛选指定股票的数据
+            if '代码' in df.columns:
+                df = df[df['代码'] == symbol]
             
             logger.info(f"获取股票 {symbol} 龙虎榜成功")
             return df
