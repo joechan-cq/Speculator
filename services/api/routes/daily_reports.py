@@ -322,6 +322,33 @@ async def get_daily_report(report_id: int):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.delete("/reports/{report_id}", summary="删除日报")
+async def delete_daily_report(report_id: int):
+    """删除指定的日报"""
+    try:
+        with db.session_scope() as session:
+            report = session.query(DailyReport).filter(DailyReport.id == report_id).first()
+            
+            if not report:
+                raise HTTPException(status_code=404, detail="日报不存在")
+            
+            # 直接删除数据
+            session.delete(report)
+            session.flush()
+            
+            services_logger.info(f"日报已删除：ID={report_id}, 日期={report.report_date}")
+            
+            return {
+                'success': True,
+                'message': '日报删除成功'
+            }
+    except HTTPException:
+        raise
+    except Exception as e:
+        services_logger.error(f"删除日报失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @router.post("/generate", summary="手动触发生成日报")
 async def generate_daily_report():
     """手动触发生成日报"""
