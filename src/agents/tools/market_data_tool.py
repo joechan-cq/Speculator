@@ -569,9 +569,13 @@ class MarketDataTool(BaseTool):
                 flow_df = capital_flow_service.get_stock_fund_flow(symbol)
                 
                 if flow_df.empty:
-                    return {"error": f"未找到股票 {symbol} 的资金流数据"}
+                    return {"error": f"未找到股票 {symbol} 的资金流数据，AKShare 接口可能暂不可用"}
                 
-                latest = flow_df.iloc[0]
+                # 安全获取数据，处理列名不存在的情况
+                latest = flow_df.iloc[0] if len(flow_df) > 0 else None
+                if latest is None:
+                    return {"error": f"股票 {symbol} 资金流数据为空"}
+                
                 result = {
                     "target_type": "stock",
                     "symbol": symbol,
@@ -721,19 +725,23 @@ class MarketDataTool(BaseTool):
             indicators_df = get_financial_indicators(symbol)
             
             if indicators_df.empty:
-                return {"error": f"未找到股票 {symbol} 的财务指标数据"}
+                return {"error": f"未找到股票 {symbol} 的财务指标数据，AKShare 接口可能暂不可用"}
             
-            # 获取最新报告期数据
+            # 安全获取最新数据
+            if len(indicators_df) == 0:
+                return {"error": f"股票 {symbol} 财务指标数据为空"}
+            
             latest = indicators_df.iloc[0]
             
+            # 安全提取指标，处理列名不存在的情况
             result = {
                 "symbol": symbol,
                 "indicators": {
-                    "roe": float(latest.get("净资产收益率", 0)),
-                    "revenue": float(latest.get("营业总收入", 0)),
-                    "net_profit": float(latest.get("净利润", 0)),
-                    "gross_margin": float(latest.get("销售毛利率", 0)),
-                    "debt_ratio": float(latest.get("资产负债率", 0)),
+                    "roe": float(latest.get("净资产收益率", 0) or 0),
+                    "revenue": float(latest.get("营业总收入", 0) or 0),
+                    "net_profit": float(latest.get("净利润", 0) or 0),
+                    "gross_margin": float(latest.get("销售毛利率", 0) or 0),
+                    "debt_ratio": float(latest.get("资产负债率", 0) or 0),
                 }
             }
             
@@ -741,8 +749,9 @@ class MarketDataTool(BaseTool):
             return result
             
         except Exception as e:
-            logger.error(f"获取财务指标失败：{e}")
-            return {"error": str(e)}
+            error_msg = str(e)
+            logger.error(f"获取财务指标失败：{error_msg}")
+            return {"error": f"获取财务指标失败：{error_msg}"}
     
     def get_global_indices(self) -> Dict[str, Any]:
         """获取全球股指和大宗商品价格"""

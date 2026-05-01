@@ -48,7 +48,15 @@ class CapitalFlowService:
             return df
             
         except Exception as e:
-            logger.error(f"获取股票 {symbol} 资金流失败：{e}")
+            error_msg = str(e)
+            logger.error(f"获取股票 {symbol} 资金流失败：{error_msg}")
+            
+            # 提供更友好的错误提示
+            if "接口" in error_msg or "访问" in error_msg:
+                logger.warning(f"AKShare 接口暂时不可用，请稍后重试")
+            elif "代码" in error_msg or "symbol" in error_msg:
+                logger.warning(f"股票代码 {symbol} 可能无效或已退市")
+            
             return pd.DataFrame()
     
     def get_main_force_flow(self, symbol: str) -> Dict[str, Any]:
