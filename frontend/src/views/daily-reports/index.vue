@@ -99,10 +99,18 @@
                   {{ formatDateTime(row.created_at) }}
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="120" fixed="right">
+              <el-table-column label="操作" width="180" fixed="right">
                 <template #default="{ row }">
                   <el-button size="small" type="primary" @click="viewReport(row.id)">
                     查看
+                  </el-button>
+                  <el-button 
+                    size="small" 
+                    type="danger" 
+                    @click="deleteReport(row.id)"
+                    :loading="deleting === row.id"
+                  >
+                    删除
                   </el-button>
                 </template>
               </el-table-column>
@@ -321,6 +329,7 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Link } from '@element-plus/icons-vue'
 import MarkdownIt from 'markdown-it'
+import axios from 'axios'
 import {
   getDailyReportConfig,
   updateDailyReportConfig,
@@ -329,6 +338,8 @@ import {
   getDailyReports,
   getDailyReport
 } from '@/api/dailyReports'
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8188'
 
 // 初始化 Markdown 渲染器
 const md = new MarkdownIt({
@@ -350,6 +361,7 @@ const saving = ref(false)
 const generating = ref(false)
 const reportsLoading = ref(false)
 const reportDetailLoading = ref(false)
+const deleting = ref(null)  // 当前正在删除的日报 ID
 
 // 配置表单
 const configForm = reactive({
@@ -611,6 +623,44 @@ const viewReport = async (id) => {
     ElMessage.error('加载日报详情失败：' + (error.message || '未知错误'))
   } finally {
     reportDetailLoading.value = false
+  }
+}
+
+// 删除日报
+const deleteReport = async (id) => {
+  try {
+    await ElMessageBox.confirm(
+      '确定要删除这条日报吗？删除后无法恢复。',
+      '删除确认',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning',
+      }
+    )
+    
+    deleting.value = id
+    try {
+      const response = await axios.delete(`${API_BASE}/api/daily-reports/reports/${id}`)
+      
+      if (response.data.success) {
+        ElMessage.success('日报删除成功')
+        // 重新加载列表
+        await loadReports()
+      } else {
+        ElMessage.error('删除失败：' + (response.data.message || '未知错误'))
+      }
+    } catch (error) {
+      if (error.response?.status === 404) {
+        ElMessage.error('日报不存在')
+      } else {
+        ElMessage.error('删除失败：' + (error.message || '未知错误'))
+      }
+    } finally {
+      deleting.value = null
+    }
+  } catch {
+    // 用户取消删除
   }
 }
 
