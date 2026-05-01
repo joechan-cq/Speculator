@@ -99,15 +99,11 @@ class CollectorTask(BaseTask):
                     )
                     results[source] = result
             elif self.target == 'stock':
-                # 个股新闻采集
+                # 个股新闻采集（只支持东方财富）
                 if not self.target_code:
                     raise ValueError("个股采集需要指定目标代码")
-                for source in self.sources:
-                    result = collector.collect_stock_news(
-                        stock_code=self.target_code,
-                        sources=[source]
-                    )
-                    results[source] = result
+                result = collector.collect_stock_news(stock_code=self.target_code)
+                results['eastmoney'] = result
             
             # 更新统计信息
             self._update_stats(results)

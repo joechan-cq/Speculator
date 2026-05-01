@@ -208,7 +208,12 @@ class FinancialDataService:
         try:
             df = ak.stock_financial_analysis_indicator_em(symbol=symbol)
             
-            if df is None or df.empty:
+            # 检查返回值是否为 None
+            if df is None:
+                logger.warning(f"股票 {symbol} 财务指标数据为 None，AKShare 接口返回异常")
+                return pd.DataFrame()
+            
+            if df.empty:
                 logger.warning(f"股票 {symbol} 财务指标数据为空")
                 return pd.DataFrame()
             
@@ -216,7 +221,15 @@ class FinancialDataService:
             return df
             
         except Exception as e:
-            logger.error(f"获取 {symbol} 财务指标失败：{e}")
+            error_msg = str(e)
+            logger.error(f"获取 {symbol} 财务指标失败：{error_msg}")
+            
+            # 提供更友好的错误提示
+            if "NoneType" in error_msg or "subscriptable" in error_msg:
+                logger.warning(f"AKShare 接口返回数据格式异常，请稍后重试")
+            elif "接口" in error_msg or "访问" in error_msg:
+                logger.warning(f"AKShare 接口暂时不可用")
+            
             return pd.DataFrame()
     
     def get_financial_abstract(self, symbol: str) -> pd.DataFrame:

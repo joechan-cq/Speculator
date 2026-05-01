@@ -36,14 +36,13 @@ def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = No
         # 获取任务配置
         with TaskConfigService() as service:
             task_config = service.get_task(task_id)
-            data_sources = task_config.data_sources if task_config and task_config.data_sources else ['eastmoney']
         
         # 更新任务状态（包含 celery_task_id）
         update_task_status(task_id, 'running', celery_task_id=self.request.id)
         
-        # 执行采集
+        # 执行采集（只支持东方财富数据源）
         collector = NewsCollector(db_path=config.database.path)
-        result = collector.collect_stock_news(stock_code, stock_name, sources=data_sources)
+        result = collector.collect_stock_news(stock_code, stock_name)
         
         # 更新统计
         with TaskConfigService() as service:
@@ -102,14 +101,13 @@ def execute_sector_task(self, task_id: int, sector_name: str):
         # 获取任务配置
         with TaskConfigService() as service:
             task_config = service.get_task(task_id)
-            data_sources = task_config.data_sources if task_config and task_config.data_sources else ['eastmoney']
         
         # 更新任务状态（包含 celery_task_id）
         update_task_status(task_id, 'running', celery_task_id=self.request.id)
         
-        # 执行采集
+        # 执行采集（只支持东方财富数据源）
         collector = NewsCollector(db_path=config.database.path)
-        result = collector.collect_sector_news(sector_name, sources=data_sources)
+        result = collector.collect_sector_news(sector_name)
         
         # 更新统计
         with TaskConfigService() as service:

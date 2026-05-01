@@ -2,7 +2,7 @@
 新闻采集器
 
 支持采集以下类型的新闻：
-- 个股新闻（支持东方财富、新浪、同花顺数据源）
+- 个股新闻（支持东方财富数据源）
 - 板块新闻（行业/概念板块）
 - 市场新闻（财新、百度经济、CCTV、期货等）
 
@@ -20,8 +20,8 @@ from src.monitor import get_collector_logger
 # 获取日志记录器
 logger = get_collector_logger()
 
-# 支持的数据源
-SUPPORTED_NEWS_SOURCES = ['eastmoney', 'sina', 'ths']
+# 支持的数据源（个股和板块新闻只支持东方财富）
+SUPPORTED_NEWS_SOURCES = ['eastmoney']
 
 
 class NewsCollector:
@@ -40,43 +40,26 @@ class NewsCollector:
         self.storage.init()  # 初始化表结构
         logger.info("数据库表结构初始化完成")
     
-    def collect_stock_news(self, stock_code: str, stock_name: str = None, sources: List[str] = None) -> dict:
+    def collect_stock_news(self, stock_code: str, stock_name: str = None) -> dict:
         """
-        采集个股新闻
+        采集个股新闻（只支持东方财富数据源）
         
         Args:
             stock_code: 股票代码（如：600519）
             stock_name: 股票名称（可选）
-            sources: 数据源列表，如 ['eastmoney', 'sina']，默认使用 eastmoney
             
         Returns:
             dict: 采集结果统计
         """
-        if sources is None:
-            sources = ['eastmoney']
+        logger.info(f"开始采集股票新闻：{stock_code} ({stock_name or '未知'})，数据源：eastmoney")
         
-        logger.info(f"开始采集股票新闻：{stock_code} ({stock_name or '未知'})，数据源：{sources}")
-        
-        total_stats = {'total': 0, 'inserted': 0, 'duplicate': 0}
-        errors = []
-        
-        for source in sources:
-            try:
-                result = self._collect_stock_news_from_source(stock_code, stock_name, source)
-                total_stats['total'] += result['total']
-                total_stats['inserted'] += result['inserted']
-                total_stats['duplicate'] += result['duplicate']
-                logger.info(f"数据源 {source} 采集完成：共 {result['total']} 条，新增 {result['inserted']} 条")
-            except Exception as e:
-                error_msg = f"数据源 {source} 采集失败：{e}"
-                logger.error(error_msg, exc_info=True)
-                errors.append(error_msg)
-        
-        if total_stats['total'] == 0 and errors:
-            raise Exception(f"所有数据源均失败: {'; '.join(errors)}")
-        
-        logger.info(f"采集完成：共 {total_stats['total']} 条，新增 {total_stats['inserted']} 条，重复 {total_stats['duplicate']} 条")
-        return total_stats
+        try:
+            result = self._collect_stock_news_from_source(stock_code, stock_name, 'eastmoney')
+            logger.info(f"采集完成：共 {result['total']} 条，新增 {result['inserted']} 条，重复 {result['duplicate']} 条")
+            return result
+        except Exception as e:
+            logger.error(f"采集失败：{e}", exc_info=True)
+            raise
     
     def _collect_stock_news_from_source(self, stock_code: str, stock_name: str, source: str) -> dict:
         """
@@ -85,20 +68,17 @@ class NewsCollector:
         Args:
             stock_code: 股票代码
             stock_name: 股票名称
-            source: 数据源（eastmoney/sina/ths）
+            source: 数据源（eastmoney）
             
         Returns:
             dict: 采集结果统计
         """
         try:
+            # 目前只支持东方财富
             if source == 'eastmoney':
                 df = ak.stock_news_em(symbol=stock_code)
-            elif source == 'sina':
-                df = ak.stock_news_sina(symbol=stock_code)
-            elif source == 'ths':
-                df = ak.stock_news_ths(symbol=stock_code)
             else:
-                raise ValueError(f"不支持的数据源：{source}")
+                raise ValueError(f"不支持的股票新闻数据源：{source}，目前只支持 eastmoney")
             
             if df.empty:
                 logger.warning(f"数据源 {source} 未获取到 {stock_code} 的新闻")
@@ -128,42 +108,25 @@ class NewsCollector:
             )
             raise
     
-    def collect_sector_news(self, sector_name: str, sources: List[str] = None) -> dict:
+    def collect_sector_news(self, sector_name: str) -> dict:
         """
-        采集板块新闻
+        采集板块新闻（只支持东方财富数据源）
         
         Args:
             sector_name: 板块名称（如：半导体）
-            sources: 数据源列表
             
         Returns:
             dict: 采集结果统计
         """
-        if sources is None:
-            sources = ['eastmoney']
+        logger.info(f"开始采集板块新闻：{sector_name}，数据源：eastmoney")
         
-        logger.info(f"开始采集板块新闻：{sector_name}，数据源：{sources}")
-        
-        total_stats = {'total': 0, 'inserted': 0, 'duplicate': 0}
-        errors = []
-        
-        for source in sources:
-            try:
-                result = self._collect_sector_news_from_source(sector_name, source)
-                total_stats['total'] += result['total']
-                total_stats['inserted'] += result['inserted']
-                total_stats['duplicate'] += result['duplicate']
-                logger.info(f"数据源 {source} 采集完成：共 {result['total']} 条，新增 {result['inserted']} 条")
-            except Exception as e:
-                error_msg = f"数据源 {source} 采集失败：{e}"
-                logger.error(error_msg, exc_info=True)
-                errors.append(error_msg)
-        
-        if total_stats['total'] == 0 and errors:
-            raise Exception(f"所有数据源均失败: {'; '.join(errors)}")
-        
-        logger.info(f"采集完成：共 {total_stats['total']} 条，新增 {total_stats['inserted']} 条，重复 {total_stats['duplicate']} 条")
-        return total_stats
+        try:
+            result = self._collect_sector_news_from_source(sector_name, 'eastmoney')
+            logger.info(f"采集完成：共 {result['total']} 条，新增 {result['inserted']} 条，重复 {result['duplicate']} 条")
+            return result
+        except Exception as e:
+            logger.error(f"采集失败：{e}", exc_info=True)
+            raise
     
     def _collect_sector_news_from_source(self, sector_name: str, source: str) -> dict:
         """
@@ -177,14 +140,11 @@ class NewsCollector:
             dict: 采集结果统计
         """
         try:
+            # 目前只支持东方财富
             if source == 'eastmoney':
                 df = ak.stock_news_em(symbol=sector_name)
-            elif source == 'sina':
-                df = ak.stock_news_sina(symbol=sector_name)
-            elif source == 'ths':
-                df = ak.stock_news_ths(symbol=sector_name)
             else:
-                raise ValueError(f"不支持的数据源：{source}")
+                raise ValueError(f"不支持的板块新闻数据源：{source}，目前只支持 eastmoney")
             
             if df.empty:
                 logger.warning(f"数据源 {source} 未获取到 {sector_name} 的新闻")
@@ -245,7 +205,7 @@ class NewsCollector:
                 errors.append(error_msg)
         
         if total_stats['total'] == 0 and errors:
-            raise Exception(f"所有数据源均失败：{'; '.join(errors)}")
+            raise Exception(f"所有数据源均失败：{'；'.join(errors)}")
         
         logger.info(f"采集完成：共 {total_stats['total']} 条，新增 {total_stats['inserted']} 条，重复 {total_stats['duplicate']} 条")
         
@@ -560,28 +520,4 @@ class NewsCollector:
         Returns:
             List[dict]: 新闻列表
         """
-        return self.storage.query_market_news(days, limit)
-    
-    def get_stats(self) -> dict:
-        """
-        获取统计信息
-        
-        Returns:
-            dict: 统计信息
-        """
-        return {
-            'total_count': self.storage.get_total_count(),
-            'today_count': self.storage.get_today_count()
-        }
-    
-    def close(self):
-        """关闭数据库连接"""
-        self.db.close()
-    
-    def __enter__(self):
-        """上下文管理器入口"""
-        return self
-    
-    def __exit__(self, exc_type, exc_val, exc_tb):
-        """上下文管理器出口"""
-        self.close()
+        return self.storage.query_by_market(days, limit)

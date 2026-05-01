@@ -46,9 +46,9 @@
             <el-form-item label="K 线天数">
               <el-input-number 
                 v-model="form.days" 
-                :min="10" 
+                :min="1" 
                 :max="365" 
-                :step="10" 
+                :step="1" 
                 style="width: 100%" 
                 controls-position="right" 
               />
@@ -167,8 +167,8 @@
                           :closable="false"
                           show-icon
                         >
-                          <p><strong>总迭代次数：</strong>{{ event.iterations }}</p>
-                          <p><strong>使用工具数：</strong>{{ event.tools_used }}</p>
+                          <p><strong>总迭代次数：</strong>{{ event.metadata?.iterations || 0 }}</p>
+                          <p><strong>使用工具数：</strong>{{ event.metadata?.tool_calls || 0 }}</p>
                         </el-alert>
                       </div>
 

@@ -34,15 +34,15 @@ class NewsAPITool(BaseTool):
             "stock_news",
             "获取个股最新新闻",
             "get_stock_news",
-            {"symbol": "股票代码", "source": "数据源（eastmoney/sina/ths）", "limit": "返回数量限制"},
-            {"symbol": "股票代码", "source": "数据源", "count": "新闻数量", "news": "新闻列表"}
+            {"symbol": "股票代码", "limit": "返回数量限制"},
+            {"symbol": "股票代码", "count": "新闻数量", "news": "新闻列表"}
         ),
         (
             "sector_news",
             "获取板块最新新闻",
             "get_sector_news",
-            {"symbol": "板块代码或名称", "source": "数据源", "limit": "返回数量限制"},
-            {"symbol": "板块代码", "source": "数据源", "count": "新闻数量", "news": "新闻列表"}
+            {"symbol": "板块代码或名称", "limit": "返回数量限制"},
+            {"symbol": "板块代码", "count": "新闻数量", "news": "新闻列表"}
         ),
         (
             "market_news",
@@ -81,7 +81,6 @@ class NewsAPITool(BaseTool):
     def get_stock_news(
         self,
         symbol: str,
-        source: str = "eastmoney",
         limit: int = 20
     ) -> Dict[str, Any]:
         """
@@ -89,20 +88,16 @@ class NewsAPITool(BaseTool):
         
         Args:
             symbol: 股票代码
-            source: 数据源
             limit: 返回数量限制
         
         Returns:
             新闻列表
         """
         try:
-            logger.info(f"获取股票 {symbol} 最新新闻，数据源：{source}")
+            logger.info(f"获取股票 {symbol} 最新新闻")
             
-            # 使用采集器采集新闻
-            result = self.collector.collect_stock_news(
-                stock_code=symbol,
-                sources=[source]
-            )
+            # 使用采集器采集新闻（只支持东方财富）
+            result = self.collector.collect_stock_news(stock_code=symbol)
             
             # 从数据库查询刚采集的新闻
             news_list = self.collector.get_stock_news(symbol, days=1, limit=limit)
@@ -110,7 +105,7 @@ class NewsAPITool(BaseTool):
             logger.info(f"获取到 {len(news_list)} 条股票 {symbol} 新闻")
             return {
                 "symbol": symbol,
-                "source": source,
+                "source": "eastmoney",
                 "count": len(news_list),
                 "news": news_list
             }
@@ -122,7 +117,6 @@ class NewsAPITool(BaseTool):
     def get_sector_news(
         self,
         symbol: str,
-        source: str = "eastmoney",
         limit: int = 20
     ) -> Dict[str, Any]:
         """
@@ -130,20 +124,16 @@ class NewsAPITool(BaseTool):
         
         Args:
             symbol: 板块名称
-            source: 数据源
             limit: 返回数量限制
         
         Returns:
             新闻列表
         """
         try:
-            logger.info(f"获取板块 {symbol} 最新新闻，数据源：{source}")
+            logger.info(f"获取板块 {symbol} 最新新闻")
             
-            # 使用采集器采集新闻
-            result = self.collector.collect_sector_news(
-                sector_name=symbol,
-                sources=[source]
-            )
+            # 使用采集器采集新闻（只支持东方财富）
+            result = self.collector.collect_sector_news(sector_name=symbol)
             
             # 从数据库查询刚采集的新闻
             news_list = self.collector.get_sector_news(symbol, days=1, limit=limit)
@@ -151,7 +141,6 @@ class NewsAPITool(BaseTool):
             logger.info(f"获取到 {len(news_list)} 条板块 {symbol} 新闻")
             return {
                 "sector": symbol,
-                "source": source,
                 "count": len(news_list),
                 "news": news_list
             }
@@ -197,7 +186,7 @@ class NewsAPITool(BaseTool):
     
     def get_latest_news(self, symbol: str, limit: int = 10) -> Dict[str, Any]:
         """
-        获取最新新闻（便捷方法，自动选择数据源）
+        获取最新新闻（便捷方法，使用东方财富数据源）
         
         Args:
             symbol: 股票代码或板块名称
@@ -209,13 +198,8 @@ class NewsAPITool(BaseTool):
         try:
             logger.info(f"获取 {symbol} 最新新闻...")
             
-            # 优先使用东方财富
-            result = self.get_stock_news(symbol, source="eastmoney", limit=limit)
-            
-            # 如果失败，尝试新浪
-            if "error" in result:
-                logger.warning(f"东方财富获取失败，尝试新浪...")
-                result = self.get_stock_news(symbol, source="sina", limit=limit)
+            # 使用东方财富采集
+            result = self.get_stock_news(symbol, limit=limit)
             
             return result
             
