@@ -196,6 +196,40 @@
           </el-form>
         </el-tab-pane>
 
+        <!-- 系统配置管理 -->
+        <el-tab-pane label="⚙️ 系统配置" name="system_config">
+          <el-alert
+            title="系统配置管理"
+            type="info"
+            :closable="false"
+            style="margin-bottom: 20px;"
+          >
+            <p>查看和编辑系统全局配置。这些配置存储在数据库中，影响整个系统的运行。</p>
+          </el-alert>
+          
+          <el-table :data="systemConfigs" v-loading="loadingConfigs" stripe style="width: 100%">
+            <el-table-column prop="key" label="配置键" width="250" />
+            <el-table-column prop="value" label="配置值" min-width="300">
+              <template #default="scope">
+                <el-input v-model="scope.row.value" size="small" />
+              </template>
+            </el-table-column>
+            <el-table-column prop="description" label="描述" min-width="300" show-overflow-tooltip />
+            <el-table-column label="操作" width="100" fixed="right">
+              <template #default="scope">
+                <el-button
+                  type="primary"
+                  size="small"
+                  @click="saveConfig(scope.row)"
+                  :loading="scope.row.saving"
+                >
+                  保存
+                </el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+
         <!-- 其他配置（预留） -->
         <el-tab-pane label="📊 数据采集" name="collector" disabled>
           <el-empty description="数据采集配置开发中..." />
@@ -229,6 +263,10 @@ const agentLlmFormRef = ref(null)
 // 保存状态
 const saving = ref(false)
 const savingAgent = ref(false)
+const loadingConfigs = ref(false)
+
+// 系统配置数据
+const systemConfigs = ref([])
 
 // 大模型配置（情绪分析和 AI Agent 共享）
 const llmConfig = reactive({
@@ -474,6 +512,8 @@ const reloadConfig = async () => {
       ElMessage.success('配置已重新加载')
       // 重新加载配置数据
       await loadConfig()
+      // 重新加载系统配置
+      await loadSystemConfigs()
     }
   } catch (error) {
     console.error('重新加载配置失败:', error)
@@ -481,9 +521,50 @@ const reloadConfig = async () => {
   }
 }
 
+// 加载系统配置
+const loadSystemConfigs = async () => {
+  loadingConfigs.value = true
+  try {
+    const response = await request.get('/data/config')
+    if (response.data && response.data.data) {
+      systemConfigs.value = response.data.data.map(item => ({
+        ...item,
+        saving: false
+      }))
+    }
+  } catch (error) {
+    console.error('加载系统配置失败:', error)
+    ElMessage.error('加载系统配置失败：' + (error.detail || error.message || '未知错误'))
+  } finally {
+    loadingConfigs.value = false
+  }
+}
+
+// 保存系统配置
+const saveConfig = async (row) => {
+  row.saving = true
+  try {
+    const response = await request.put(`/data/config/${row.key}`, {
+      value: row.value
+    })
+    
+    if (response.success || response.data) {
+      ElMessage.success('配置已保存')
+      // 重新加载配置
+      await reloadConfig()
+    }
+  } catch (error) {
+    console.error('保存配置失败:', error)
+    ElMessage.error('保存配置失败：' + (error.detail || error.message || '未知错误'))
+  } finally {
+    row.saving = false
+  }
+}
+
 // 组件挂载时加载配置
 onMounted(() => {
   loadConfig()
+  loadSystemConfigs()
 })
 </script>
 
