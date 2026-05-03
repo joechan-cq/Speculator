@@ -5,10 +5,6 @@
         <div class="card-header">
           <span class="title">数据查看</span>
           <div class="header-actions">
-            <el-button type="primary" size="small" @click="goToTaskManagement">
-              <el-icon><DataAnalysis /></el-icon>
-              任务管理
-            </el-button>
             <el-button @click="refreshData" :loading="loading" circle>
               <el-icon><Refresh /></el-icon>
             </el-button>
@@ -19,7 +15,7 @@
       <!-- 表切换标签 -->
       <el-tabs v-model="currentTable" @tab-change="loadData">
         <el-tab-pane
-          v-for="table in tables"
+          v-for="table in tables.filter(t => t.name === 'news' || t.name === 'config')"
           :key="table.name"
           :label="table.label"
           :name="table.name"
@@ -31,7 +27,7 @@
       </el-tabs>
 
       <!-- 筛选条件 -->
-      <div class="filter-bar" v-if="currentTable === 'news' || currentTable === 'collection-log' || currentTable === 'task-configs'">
+      <div class="filter-bar" v-if="currentTable === 'news' || currentTable === 'config'">
         <el-form :inline="true" :model="filters" size="small">
           <template v-if="currentTable === 'news'">
             <el-form-item label="新闻类型">
@@ -46,35 +42,6 @@
             </el-form-item>
             <el-form-item label="关键词">
               <el-input v-model="filters.keyword" placeholder="标题/内容关键词" clearable style="width: 200px;" />
-            </el-form-item>
-          </template>
-
-          <template v-if="currentTable === 'collection-log'">
-            <el-form-item label="状态">
-              <el-select v-model="filters.status" placeholder="全部" clearable style="width: 120px;">
-                <el-option label="成功" value="success" />
-                <el-option label="失败" value="failed" />
-                <el-option label="部分成功" value="partial" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="数据源">
-              <el-input v-model="filters.source" placeholder="数据源名称" clearable style="width: 150px;" />
-            </el-form-item>
-          </template>
-
-          <template v-if="currentTable === 'task-configs'">
-            <el-form-item label="状态">
-              <el-select v-model="filters.enabled" placeholder="全部" clearable style="width: 120px;">
-                <el-option label="启用" :value="true" />
-                <el-option label="禁用" :value="false" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="任务类型">
-              <el-select v-model="filters.task_type" placeholder="全部" clearable style="width: 120px;">
-                <el-option label="个股" value="stock" />
-                <el-option label="板块" value="sector" />
-                <el-option label="市场" value="market" />
-              </el-select>
             </el-form-item>
           </template>
 
@@ -209,101 +176,6 @@
           </el-table-column>
         </template>
 
-        <!-- 采集日志表格 -->
-        <template v-if="currentTable === 'collection-log'">
-          <el-table-column prop="id" label="ID" width="60" />
-          <el-table-column prop="source" label="数据源" width="100" />
-          <el-table-column prop="news_type" label="类型" width="80">
-            <template #default="scope">
-              <el-tag size="small" :type="getNewsTypeTag(scope.row.news_type)">
-                {{ getNewsTypeText(scope.row.news_type) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="target_code" label="目标代码" width="100" />
-          <el-table-column prop="total_count" label="总数" width="70" />
-          <el-table-column prop="new_count" label="新增" width="70">
-            <template #default="scope">
-              <el-tag size="small" type="success">{{ scope.row.new_count }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="duplicate_count" label="去重" width="70" />
-          <el-table-column prop="error_count" label="错误" width="70">
-            <template #default="scope">
-              <el-tag size="small" type="danger" v-if="scope.row.error_count > 0">
-                {{ scope.row.error_count }}
-              </el-tag>
-              <span v-else>0</span>
-            </template>
-          </el-table-column>
-          <el-table-column prop="status" label="状态" width="80">
-            <template #default="scope">
-              <el-tag size="small" :type="getStatusTag(scope.row.status)">
-                {{ getStatusText(scope.row.status) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="created_at" label="采集时间" width="160">
-            <template #default="scope">
-              {{ formatDateTime(scope.row.created_at) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="error_message" label="错误信息" min-width="200" show-overflow-tooltip />
-        </template>
-
-        <!-- 任务配置表格 -->
-        <template v-if="currentTable === 'task-configs'">
-          <el-table-column prop="id" label="ID" width="60" />
-          <el-table-column prop="name" label="任务名称" min-width="150" />
-          <el-table-column prop="task_type" label="类型" width="80">
-            <template #default="scope">
-              <el-tag size="small" :type="getNewsTypeTag(scope.row.task_type)">
-                {{ getNewsTypeText(scope.row.task_type) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="target_code" label="目标代码" width="100" />
-          <el-table-column prop="collection_interval" label="采集间隔" width="90">
-            <template #default="scope">
-              {{ formatInterval(scope.row.collection_interval) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="cron_expression" label="Cron 表达式" width="150">
-            <template #default="scope">
-              <span v-if="scope.row.cron_expression">{{ scope.row.cron_expression }}</span>
-              <span v-else>手动执行</span>
-            </template>
-          </el-table-column>
-          <el-table-column prop="enabled" label="状态" width="70">
-            <template #default="scope">
-              <el-tag size="small" :type="scope.row.enabled ? 'success' : 'info'">
-                {{ scope.row.enabled ? '启用' : '禁用' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="total_runs" label="运行次数" width="80" />
-          <el-table-column prop="success_runs" label="成功" width="70">
-            <template #default="scope">
-              <el-tag size="small" type="success">{{ scope.row.success_runs }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="failed_runs" label="失败" width="70">
-            <template #default="scope">
-              <el-tag size="small" type="danger">{{ scope.row.failed_runs }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="next_run" label="下次执行" width="160">
-            <template #default="scope">
-              {{ formatDateTime(scope.row.next_run) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="created_at" label="创建时间" width="160">
-            <template #default="scope">
-              {{ formatDateTime(scope.row.created_at) }}
-            </template>
-          </el-table-column>
-        </template>
-
         <!-- 系统配置表格 -->
         <template v-if="currentTable === 'config'">
           <el-table-column prop="key" label="配置键" width="200" />
@@ -337,7 +209,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { Refresh, InfoFilled, DataAnalysis } from '@element-plus/icons-vue'
+import { Refresh, InfoFilled } from '@element-plus/icons-vue'
 import axios from 'axios'
 
 const router = useRouter()
@@ -481,26 +353,6 @@ const getNewsTypeText = (type) => {
   return texts[type] || type
 }
 
-// 获取状态标签
-const getStatusTag = (status) => {
-  const tags = {
-    success: 'success',
-    failed: 'danger',
-    partial: 'warning'
-  }
-  return tags[status] || 'info'
-}
-
-// 获取状态文本
-const getStatusText = (status) => {
-  const texts = {
-    success: '成功',
-    failed: '失败',
-    partial: '部分成功'
-  }
-  return texts[status] || status
-}
-
 // 解析关键词
 const parseKeywords = (keywordsStr) => {
   if (!keywordsStr) return []
@@ -537,11 +389,6 @@ const getSentimentColor = (score) => {
   if (score > 0.3) return '#67C23A' // 绿色（正面）
   if (score < -0.3) return '#F56C6C' // 红色（负面）
   return '#909399' // 灰色（中性）
-}
-
-// 跳转到任务管理页面
-const goToTaskManagement = () => {
-  router.push('/collector-tasks')
 }
 
 onMounted(() => {
