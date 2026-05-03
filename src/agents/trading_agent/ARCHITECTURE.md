@@ -963,7 +963,368 @@ Risk Validator **不干预 LLM 的决策过程**，而是在 LLM 做出决策后
 
 ---
 
-## �📚 参考文档
+## ⏰ 定时调度方案
+
+### 核心需求
+
+- ✅ 每 30 分钟唤醒一次（默认）
+- ✅ 支持 LLM 动态建议下次唤醒时间
+- ✅ 系统重启后自动恢复
+- ✅ 任务持久化（防止丢失）
+- ✅ 轻量级、易维护
+
+---
+
+### 技术选型
+
+#### 推荐方案：APScheduler + SQLite + 系统服务
+
+**组件说明**：
+
+| 组件 | 作用 | 选择理由 |
+|------|------|----------|
+| **APScheduler** | 定时任务调度器 | 轻量级、支持异步、支持持久化 |
+| **SQLite** | 任务存储 | 无需额外服务、单文件、可靠 |
+| **systemd/launchd** | 进程管理 | 系统重启后自动启动程序 |
+
+**方案优势**：
+- ✅ 轻量级（无需 Redis/RabbitMQ）
+- ✅ 任务持久化（重启后恢复）
+- ✅ 支持动态调整间隔
+- ✅ 支持异步执行
+- ✅ 自动启动（系统重启后）
+- ✅ 错过执行时间有容错机制
+
+---
+
+### 架构设计
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                    定时调度架构                              │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  应用层                                                     │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │  TradingScheduler (APScheduler)                      │   │
+│  │  ├─ 任务调度                                         │   │
+│  │  ├─ 动态间隔调整（LLM 建议）                         │   │
+│  │  ├─ 任务持久化（SQLite）                             │   │
+│  │  └─ 错过任务处理（misfire_grace_time）               │   │
+│  └─────────────────────────────────────────────────────┘   │
+│         │                                                   │
+│         ▼                                                   │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │  SQLite Database (trading_jobs.sqlite)              │   │
+│  │  ├─ 任务 ID                                          │   │
+│  │  ├─ 下次执行时间                                     │   │
+│  │  ├─ 执行间隔                                         │   │
+│  │  └─ 任务状态                                         │   │
+│  └─────────────────────────────────────────────────────┘   │
+│                                                             │
+│  系统层                                                     │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │  systemd / launchd (进程管理)                        │   │
+│  │  ├─ 开机自启                                         │   │
+│  │  ├─ 崩溃重启                                         │   │
+│  │  └─ 日志管理                                         │   │
+│  └─────────────────────────────────────────────────────┘   │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### 核心功能
+
+#### 1. 任务持久化
+
+**配置 SQLite Job Store**：
+
+```python
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
+from pathlib import Path
+
+class TradingScheduler:
+    def __init__(self, data_dir: str = "data"):
+        # 确保数据目录存在
+        Path(data_dir).mkdir(parents=True, exist_ok=True)
+        
+        # 配置 SQLite 持久化
+        db_path = Path(data_dir) / "trading_jobs.sqlite"
+        jobstores = {
+            'default': SQLAlchemyJobStore(url=f'sqlite:///{db_path}')
+        }
+        
+        self.scheduler = AsyncIOScheduler(
+            jobstores=jobstores,
+            job_defaults={
+                'misfire_grace_time': 600,  # 10 分钟容错
+                'coalesce': True,  # 合并错过的任务
+                'max_instances': 1  # 同时只运行 1 个实例
+            }
+        )
+```
+
+**效果**：
+- ✅ 任务信息保存到 SQLite
+- ✅ 程序重启后自动加载任务
+- ✅ 不会丢失调度信息
+
+---
+
+#### 2. 动态间隔调整
+
+**支持 LLM 建议下次唤醒时间**：
+
+```python
+async def wake_and_execute(self):
+    """唤醒 Agent 并执行"""
+    try:
+        # 唤醒 Agent 做出决策
+        result = await trading_agent.make_decision()
+        
+        # 获取 LLM 建议的间隔
+        suggested_interval = result.get("next_check_minutes")
+        
+        # 应用限制（10-60 分钟）
+        if suggested_interval:
+            interval = self._apply_limits(suggested_interval)
+        else:
+            interval = 30  # 默认 30 分钟
+        
+        # 安排下次唤醒
+        self._schedule_next_wake(interval)
+        
+        # 记录决策到 Markdown 表格
+        await self._log_decision(result)
+        
+    except Exception as e:
+        logger.error(f"执行失败：{e}")
+        # 失败后使用默认间隔
+        self._schedule_next_wake(30)
+
+def _apply_limits(self, suggested: int) -> int:
+    """应用间隔限制"""
+    MIN_INTERVAL = 10  # 最少 10 分钟
+    MAX_INTERVAL = 60  # 最多 60 分钟
+    return max(MIN_INTERVAL, min(suggested, MAX_INTERVAL))
+```
+
+---
+
+#### 3. 错过任务处理
+
+**场景**：系统 14:00 重启，但任务应该在 13:30 执行
+
+**解决**：配置 `misfire_grace_time`
+
+```python
+self.scheduler = AsyncIOScheduler(
+    jobstores=jobstores,
+    job_defaults={
+        'misfire_grace_time': 600,  # 10 分钟容错
+        'coalesce': True,  # 合并错过的任务
+        'max_instances': 1
+    }
+)
+```
+
+**行为**：
+- ✅ 如果错过时间在 10 分钟内 → 立即执行
+- ✅ 如果错过多次 → 合并为一次执行
+- ✅ 如果超过 10 分钟 → 跳过，等待下次
+
+---
+
+#### 4. 系统自动启动
+
+##### Linux (systemd)
+
+```ini
+# /etc/systemd/system/trading-agent.service
+
+[Unit]
+Description=Trading Agent Service
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=joechan
+WorkingDirectory=/Users/joechan/Desktop/Github/Speculator
+ExecStart=/usr/bin/python3 -m trading_agent
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+Environment="PYTHONUNBUFFERED=1"
+
+[Install]
+WantedBy=multi-user.target
+```
+
+**启用服务**：
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable trading-agent
+sudo systemctl start trading-agent
+
+# 查看状态
+sudo systemctl status trading-agent
+
+# 查看日志
+sudo journalctl -u trading-agent -f
+```
+
+##### macOS (launchd)
+
+```xml
+<!-- ~/Library/LaunchAgents/com.trading.agent.plist -->
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.trading.agent</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>-m</string>
+        <string>trading_agent</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/joechan/Desktop/Github/Speculator</string>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/tmp/trading-agent.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/trading-agent.err</string>
+</dict>
+</plist>
+```
+
+**启用**：
+```bash
+launchctl load ~/Library/LaunchAgents/com.trading.agent.plist
+```
+
+---
+
+### 完整工作流程
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│              定时调度工作流程                                │
+├─────────────────────────────────────────────────────────────┤
+│                                                             │
+│  系统启动                                                   │
+│    │                                                         │
+│    ▼                                                         │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │ systemd/launchd 自动启动程序                          │   │
+│  └─────────────────────────────────────────────────────┘   │
+│    │                                                         │
+│    ▼                                                         │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │ TradingScheduler 初始化                               │   │
+│  │ ├─ 加载 SQLite 中的任务                              │   │
+│  │ ├─ 恢复调度器                                        │   │
+│  │ └─ 检查错过的任务                                    │   │
+│  └─────────────────────────────────────────────────────┘   │
+│    │                                                         │
+│    ▼                                                         │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │ 执行唤醒任务                                         │   │
+│  │ ├─ 唤醒 TradingDecisionAgent                        │   │
+│  │ ├─ 加载历史记录到上下文                              │   │
+│  │ ├─ 收集当前数据（API + 视觉）                        │   │
+│  │ └─ LLM 做出决策                                      │   │
+│  └─────────────────────────────────────────────────────┘   │
+│    │                                                         │
+│    ▼                                                         │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │ 处理决策结果                                         │   │
+│  │ ├─ 执行交易（如有）                                  │   │
+│  │ ├─ 记录到 Markdown 表格                              │   │
+│  │ └─ 获取下次唤醒间隔（LLM 建议）                      │   │
+│  └─────────────────────────────────────────────────────┘   │
+│    │                                                         │
+│    ▼                                                         │
+│  ┌─────────────────────────────────────────────────────┐   │
+│  │ 安排下次唤醒                                         │   │
+│  │ ├─ 应用限制（10-60 分钟）                            │   │
+│  │ ├─ 保存到 SQLite                                     │   │
+│  │ └─ 等待时间到达                                      │   │
+│  └─────────────────────────────────────────────────────┘   │
+│    │                                                         │
+│    └─────────────── 循环 ───────────────┘                   │
+│                                                             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+---
+
+### 方案对比
+
+| 方案 | 持久化 | 自动启动 | 动态间隔 | 复杂度 | 推荐度 |
+|------|--------|----------|----------|--------|--------|
+| **APScheduler + SQLite + systemd** | ✅ | ✅ | ✅ | ⭐⭐ | ⭐⭐⭐⭐⭐ |
+| APScheduler（内存） | ❌ | ✅ | ✅ | ⭐ | ⭐⭐ |
+| Celery Beat + Redis | ✅ | ✅ | ✅ | ⭐⭐⭐⭐ | ⭐⭐⭐ |
+| asyncio + sleep | ❌ | ✅ | ✅ | ⭐ | ⭐⭐ |
+| 系统 cron | ❌ | ✅ | ❌ | ⭐ | ⭐⭐ |
+
+---
+
+### 实施步骤
+
+#### Phase 1：基础调度（1 天）
+
+- [ ] 安装 APScheduler
+- [ ] 实现 TradingScheduler 类
+- [ ] 配置 SQLite 持久化
+- [ ] 测试基本功能
+
+#### Phase 2：动态间隔（1 天）
+
+- [ ] 在决策输出中增加 `next_check_minutes` 字段
+- [ ] 实现间隔限制逻辑
+- [ ] 测试 LLM 建议功能
+
+#### Phase 3：系统服务（1 天）
+
+- [ ] 配置 systemd/launchd
+- [ ] 测试开机自启
+- [ ] 测试崩溃重启
+
+#### Phase 4：监控优化（2 天）
+
+- [ ] 添加详细日志
+- [ ] 实现错过任务处理
+- [ ] 添加监控告警
+- [ ] 性能优化
+
+---
+
+### 依赖安装
+
+```bash
+# 核心依赖
+pip install apscheduler sqlalchemy
+
+# 可选：Redis 持久化（如果需要）
+pip install redis
+```
+
+---
+
+## 📚 参考文档
 
 - 项目基础架构文档（BaseTool、BaseAgent）
 - 工具模块文档（MarketDataTool、AndroidControlTool）
