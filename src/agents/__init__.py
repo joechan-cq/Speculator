@@ -30,6 +30,7 @@ from .tools import (
     IndustryTool, ValuationTool, AndroidControlTool
 )
 from .stock_analyst_agent import AIStockAnalystAgent
+from .trading_agent import TradingAgent, create_trading_agent
 
 __all__ = [
     # 基类
@@ -49,4 +50,6 @@ __all__ = [
     
     # Agents
     "AIStockAnalystAgent",
+    "TradingAgent",
+    "create_trading_agent",
 ]

@@ -1,0 +1,225 @@
+"""
+交易数据库 ORM 模型
+"""
+from sqlalchemy import Column, String, Integer, Float, DateTime, Text, ForeignKey
+from sqlalchemy.orm import relationship
+from datetime import datetime
+import json
+from src.storage.base import Base
+
+
+class Decision(Base):
+    """交易决策模型"""
+    
+    __tablename__ = 'decisions'
+    
+    # 基本信息
+    decision_id = Column(String, primary_key=True, comment='决策唯一 ID')
+    timestamp = Column(DateTime, nullable=False, comment='决策时间')
+    stock_code = Column(String, nullable=False, comment='股票代码')
+    stock_name = Column(String, nullable=False, comment='股票名称')
+    action = Column(String, nullable=False, comment='操作类型：BUY/SELL/HOLD')
+    
+    # 决策详情
+    reason = Column(Text, nullable=False, comment='决策理由')
+    confidence = Column(Float, nullable=False, comment='置信度 (0.5-0.9)')
+    target_price = Column(Float, comment='目标价格')
+    volume = Column(Integer, comment='交易数量')
+    stop_loss = Column(Float, comment='止损价')
+    take_profit = Column(Float, comment='止盈价')
+    
+    # 上下文数据（JSON 字符串）
+    market_snapshot = Column(Text, comment='决策时市场快照')
+    signals = Column(Text, comment='各策略信号')
+    
+    # 执行状态
+    execution_status = Column(String, nullable=False, comment='执行状态')
+    executed_price = Column(Float, comment='实际成交价')
+    executed_time = Column(DateTime, comment='实际执行时间')
+    profit_loss = Column(Float, comment='盈亏比例（平仓后）')
+    profit_loss_amount = Column(Float, comment='盈亏金额')
+    notes = Column(Text, comment='备注')
+    
+    # 审计字段
+    created_at = Column(DateTime, default=datetime.utcnow, comment='创建时间')
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment='更新时间')
+    
+    # 关联关系
+    validations = relationship("RiskValidation", back_populates="decision", cascade="all, delete-orphan")
+    snapshots = relationship("PositionSnapshot", back_populates="decision", cascade="all, delete-orphan")
+    events = relationship("KeyEvent", back_populates="decision", cascade="all, delete-orphan")
+    
+    def to_dict(self) -> dict:
+        """转换为字典"""
+        import json
+        return {
+            'decision_id': self.decision_id,
+            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'stock_code': self.stock_code,
+            'stock_name': self.stock_name,
+            'action': self.action,
+            'reason': self.reason,
+            'confidence': self.confidence,
+            'target_price': self.target_price,
+            'volume': self.volume,
+            'stop_loss': self.stop_loss,
+            'take_profit': self.take_profit,
+            'market_snapshot': json.loads(self.market_snapshot) if self.market_snapshot else None,
+            'signals': json.loads(self.signals) if self.signals else None,
+            'execution_status': self.execution_status,
+            'executed_price': self.executed_price,
+            'executed_time': self.executed_time.isoformat() if self.executed_time else None,
+            'profit_loss': self.profit_loss,
+            'profit_loss_amount': self.profit_loss_amount,
+            'notes': self.notes,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+    
+    def __repr__(self):
+        return f"<Decision(id={self.decision_id}, stock={self.stock_name}, action={self.action})>"
+
+
+class RiskValidation(Base):
+    """风控校验模型"""
+    
+    __tablename__ = 'risk_validations'
+    
+    # 基本信息
+    validation_id = Column(String, primary_key=True, comment='校验唯一 ID')
+    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False, comment='关联决策 ID')
+    timestamp = Column(DateTime, nullable=False, comment='校验时间')
+    stock_code = Column(String, nullable=False, comment='股票代码')
+    action = Column(String, nullable=False, comment='原决策操作')
+    
+    # 校验结果
+    passed = Column(Integer, nullable=False, comment='是否通过 (1/0)')
+    stop_loss_check = Column(Integer, nullable=False, comment='止损检查结果')
+    position_check = Column(Integer, nullable=False, comment='仓位检查结果')
+    cash_check = Column(Integer, nullable=False, comment='现金检查结果')
+    frequency_check = Column(Integer, nullable=False, comment='频率检查结果')
+    
+    # 详细信息
+    reject_reason = Column(Text, comment='拒绝原因')
+    forced_action = Column(Text, comment='强制动作')
+    input_data = Column(Text, comment='校验输入数据摘要')
+    
+    # 审计字段
+    created_at = Column(DateTime, default=datetime.utcnow, comment='创建时间')
+    
+    # 关联关系
+    decision = relationship("Decision", back_populates="validations")
+    
+    def to_dict(self) -> dict:
+        """转换为字典"""
+        return {
+            'validation_id': self.validation_id,
+            'decision_id': self.decision_id,
+            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'stock_code': self.stock_code,
+            'action': self.action,
+            'passed': bool(self.passed),
+            'stop_loss_check': bool(self.stop_loss_check),
+            'position_check': bool(self.position_check),
+            'cash_check': bool(self.cash_check),
+            'frequency_check': bool(self.frequency_check),
+            'reject_reason': self.reject_reason,
+            'forced_action': self.forced_action,
+            'input_data': self.input_data,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+    
+    def __repr__(self):
+        return f"<RiskValidation(id={self.validation_id}, passed={self.passed})>"
+
+
+class PositionSnapshot(Base):
+    """持仓快照模型"""
+    
+    __tablename__ = 'positions_snapshots'
+    
+    # 基本信息
+    snapshot_id = Column(String, primary_key=True, comment='快照唯一 ID')
+    timestamp = Column(DateTime, nullable=False, comment='快照时间')
+    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False, comment='关联决策 ID')
+    stock_code = Column(String, nullable=False, comment='股票代码')
+    stock_name = Column(String, nullable=False, comment='股票名称')
+    
+    # 持仓数据
+    volume = Column(Integer, nullable=False, comment='持仓数量')
+    cost_price = Column(Float, nullable=False, comment='成本价')
+    current_price = Column(Float, nullable=False, comment='当前价')
+    market_value = Column(Float, nullable=False, comment='市值')
+    profit_loss = Column(Float, nullable=False, comment='盈亏比例')
+    profit_loss_amount = Column(Float, nullable=False, comment='盈亏金额')
+    
+    # 资金数据
+    cash_available = Column(Float, nullable=False, comment='可用资金')
+    total_assets = Column(Float, nullable=False, comment='总资产')
+    position_ratio = Column(Float, nullable=False, comment='仓位占比')
+    
+    # 关联关系
+    decision = relationship("Decision", back_populates="snapshots")
+    
+    def to_dict(self) -> dict:
+        """转换为字典"""
+        return {
+            'snapshot_id': self.snapshot_id,
+            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'decision_id': self.decision_id,
+            'stock_code': self.stock_code,
+            'stock_name': self.stock_name,
+            'volume': self.volume,
+            'cost_price': self.cost_price,
+            'current_price': self.current_price,
+            'market_value': self.market_value,
+            'profit_loss': self.profit_loss,
+            'profit_loss_amount': self.profit_loss_amount,
+            'cash_available': self.cash_available,
+            'total_assets': self.total_assets,
+            'position_ratio': self.position_ratio,
+        }
+    
+    def __repr__(self):
+        return f"<PositionSnapshot(id={self.snapshot_id}, stock={self.stock_name})>"
+
+
+class KeyEvent(Base):
+    """关键事件模型"""
+    
+    __tablename__ = 'key_events'
+    
+    # 基本信息
+    event_id = Column(String, primary_key=True, comment='事件唯一 ID')
+    timestamp = Column(DateTime, nullable=False, comment='事件时间')
+    event_type = Column(String, nullable=False, comment='事件类型')
+    severity = Column(String, nullable=False, comment='严重程度')
+    stock_code = Column(String, nullable=False, comment='股票代码')
+    description = Column(Text, nullable=False, comment='事件描述')
+    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False, comment='关联决策 ID')
+    
+    # 详细信息
+    details = Column(Text, comment='事件详情')
+    action_taken = Column(Text, nullable=False, comment='采取的行动')
+    follow_up = Column(Text, comment='后续跟踪')
+    
+    # 关联关系
+    decision = relationship("Decision", back_populates="events")
+    
+    def to_dict(self) -> dict:
+        """转换为字典"""
+        return {
+            'event_id': self.event_id,
+            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'event_type': self.event_type,
+            'severity': self.severity,
+            'stock_code': self.stock_code,
+            'description': self.description,
+            'decision_id': self.decision_id,
+            'details': self.details,
+            'action_taken': self.action_taken,
+            'follow_up': self.follow_up,
+        }
+    
+    def __repr__(self):
+        return f"<KeyEvent(id={self.event_id}, type={self.event_type})>"

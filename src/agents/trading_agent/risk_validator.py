@@ -1,0 +1,250 @@
+"""
+风控校验器
+用于在交易前进行风险检查
+"""
+from typing import Dict, Any, Optional, List
+from datetime import datetime
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+class RiskValidator:
+    """
+    风控校验器
+    
+    提供以下检查：
+    - 止损检查：亏损>5% 必须卖出
+    - 仓位检查：单股>30% 禁止买入
+    - 现金检查：现金<10% 禁止买入
+    - 频率检查：单日>2 次 拒绝交易
+    """
+    
+    # 风控阈值
+    STOP_LOSS_THRESHOLD = -0.05  # 亏损 5% 必须卖出
+    MAX_POSITION_RATIO = 0.30  # 单股最大仓位 30%
+    MIN_CASH_RATIO = 0.10  # 最小现金比例 10%
+    MAX_DAILY_TRADES = 2  # 单日最大交易次数
+    
+    def __init__(self, db_manager=None):
+        """
+        初始化风控校验器
+        
+        Args:
+            db_manager: 数据库管理器实例
+        """
+        self.db_manager = db_manager
+    
+    def validate(
+        self,
+        action: str,
+        stock_code: str,
+        current_position: Optional[Dict[str, Any]] = None,
+        today_trades: int = 0,
+        decision_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        综合风控校验
+        
+        Args:
+            action: 操作类型（BUY/SELL/HOLD）
+            stock_code: 股票代码
+            current_position: 当前持仓信息
+            today_trades: 今日交易次数
+            decision_id: 决策 ID
+            
+        Returns:
+            Dict: 校验结果
+        """
+        result = {
+            'passed': True,
+            'stop_loss_check': True,
+            'position_check': True,
+            'cash_check': True,
+            'frequency_check': True,
+            'reject_reason': None,
+            'forced_action': None,
+        }
+        
+        # 止损检查
+        if current_position:
+            stop_loss_result = self.check_stop_loss(action, current_position)
+            result['stop_loss_check'] = stop_loss_result['passed']
+            if not stop_loss_result['passed']:
+                result['passed'] = False
+                result['reject_reason'] = stop_loss_result['reason']
+                result['forced_action'] = 'SELL'  # 强制卖出
+        
+        # 仓位检查（仅买入时需要）
+        if action == 'BUY' and current_position:
+            position_result = self.check_position(current_position)
+            result['position_check'] = position_result['passed']
+            if not position_result['passed']:
+                result['passed'] = False
+                result['reject_reason'] = position_result['reason']
+        
+        # 现金检查（仅买入时需要）
+        if action == 'BUY' and current_position:
+            cash_result = self.check_cash(current_position)
+            result['cash_check'] = cash_result['passed']
+            if not cash_result['passed']:
+                result['passed'] = False
+                result['reject_reason'] = cash_result['reason']
+        
+        # 频率检查（仅交易时需要）
+        if action in ['BUY', 'SELL']:
+            frequency_result = self.check_frequency(today_trades)
+            result['frequency_check'] = frequency_result['passed']
+            if not frequency_result['passed']:
+                result['passed'] = False
+                result['reject_reason'] = frequency_result['reason']
+        
+        # 记录校验结果
+        if self.db_manager and decision_id:
+            self._save_validation(decision_id, action, stock_code, result)
+        
+        logger.info(f"风控校验完成 - 股票：{stock_code}, 操作：{action}, 结果：{'通过' if result['passed'] else '拒绝'}")
+        
+        return result
+    
+    def check_stop_loss(self, action: str, position: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        止损检查
+        
+        Args:
+            action: 操作类型
+            position: 持仓信息
+            
+        Returns:
+            Dict: 检查结果
+        """
+        # 只有持有仓位时才需要检查止损
+        if not position:
+            return {'passed': True}
+        
+        profit_loss = position.get('profit_loss', 0)
+        
+        # 如果亏损超过阈值，强制卖出
+        if profit_loss < self.STOP_LOSS_THRESHOLD:
+            return {
+                'passed': False,
+                'reason': f'亏损 {profit_loss:.2%} 超过止损线 {self.STOP_LOSS_THRESHOLD:.2%}，必须卖出',
+            }
+        
+        return {'passed': True}
+    
+    def check_position(self, position: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        仓位检查
+        
+        Args:
+            position: 持仓信息
+            
+        Returns:
+            Dict: 检查结果
+        """
+        position_ratio = position.get('position_ratio', 0)
+        
+        # 如果仓位已超过阈值，禁止买入
+        if position_ratio >= self.MAX_POSITION_RATIO:
+            return {
+                'passed': False,
+                'reason': f'仓位 {position_ratio:.2%} 已达到上限 {self.MAX_POSITION_RATIO:.2%}，禁止买入',
+            }
+        
+        return {'passed': True}
+    
+    def check_cash(self, position: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        现金检查
+        
+        Args:
+            position: 持仓信息
+            
+        Returns:
+            Dict: 检查结果
+        """
+        # 计算现金比例
+        cash_available = position.get('cash_available', 0)
+        total_assets = position.get('total_assets', 0)
+        
+        if total_assets == 0:
+            return {'passed': True}
+        
+        cash_ratio = cash_available / total_assets
+        
+        # 如果现金低于阈值，禁止买入
+        if cash_ratio < self.MIN_CASH_RATIO:
+            return {
+                'passed': False,
+                'reason': f'现金比例 {cash_ratio:.2%} 低于下限 {self.MIN_CASH_RATIO:.2%}，禁止买入',
+            }
+        
+        return {'passed': True}
+    
+    def check_frequency(self, today_trades: int) -> Dict[str, Any]:
+        """
+        频率检查
+        
+        Args:
+            today_trades: 今日交易次数
+            
+        Returns:
+            Dict: 检查结果
+        """
+        if today_trades >= self.MAX_DAILY_TRADES:
+            return {
+                'passed': False,
+                'reason': f'今日已交易 {today_trades} 次，达到上限 {self.MAX_DAILY_TRADES} 次',
+            }
+        
+        return {'passed': True}
+    
+    def _save_validation(
+        self,
+        decision_id: str,
+        action: str,
+        stock_code: str,
+        result: Dict[str, Any]
+    ):
+        """
+        保存校验结果到数据库
+        
+        Args:
+            decision_id: 决策 ID
+            action: 操作类型
+            stock_code: 股票代码
+            result: 校验结果
+        """
+        try:
+            validation_data = {
+                'validation_id': f'VAL_{decision_id}_{datetime.now().strftime("%Y%m%d%H%M%S")}',
+                'decision_id': decision_id,
+                'timestamp': datetime.now(),
+                'stock_code': stock_code,
+                'action': action,
+                'passed': result['passed'],
+                'stop_loss_check': result['stop_loss_check'],
+                'position_check': result['position_check'],
+                'cash_check': result['cash_check'],
+                'frequency_check': result['frequency_check'],
+                'reject_reason': result['reject_reason'],
+                'forced_action': result['forced_action'],
+            }
+            
+            self.db_manager.insert_validation(validation_data)
+        except Exception as e:
+            logger.error(f"保存风控校验结果失败：{e}")
+
+
+def create_risk_validator(db_manager=None) -> RiskValidator:
+    """
+    创建风控校验器
+    
+    Args:
+        db_manager: 数据库管理器实例
+        
+    Returns:
+        RiskValidator 实例
+    """
+    return RiskValidator(db_manager)
