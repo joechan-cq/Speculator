@@ -34,302 +34,319 @@
 - 支持事务
 - 支持 JSON 字段
 
+**实现方式**：
+- 使用 SQLAlchemy ORM（而非原生 SQL）
+- 继承 `src/storage/base.py` 的 `Base` 类
+- 使用 `SQLAlchemyDatabase` 管理会话
+
 ---
 
-### 数据表结构
+### ORM 模型设计
 
-#### 1. 交易决策表 (decisions)
+#### 1. 交易决策模型 (Decision)
 
 **用途**: 记录每次交易决策的完整信息
 
-```sql
-CREATE TABLE decisions (
-    -- 基本信息
-    decision_id TEXT PRIMARY KEY,          -- 决策唯一 ID（时间戳 + 序号）
-    timestamp DATETIME NOT NULL,           -- 决策时间
-    stock_code TEXT NOT NULL,              -- 股票代码
-    stock_name TEXT NOT NULL,              -- 股票名称
-    action TEXT NOT NULL,                  -- 操作类型：BUY/SELL/HOLD
-    
-    -- 决策详情
-    reason TEXT NOT NULL,                  -- 决策理由
-    confidence REAL NOT NULL,              -- 置信度 (0.5-0.9)
-    target_price REAL,                     -- 目标价格
-    volume INTEGER,                        -- 交易数量
-    stop_loss REAL,                        -- 止损价
-    take_profit REAL,                      -- 止盈价
-    
-    -- 上下文数据
-    market_snapshot TEXT,                  -- JSON: 决策时市场快照
-    signals TEXT,                          -- JSON: 各策略信号
-    
-    -- 执行状态
-    execution_status TEXT NOT NULL,        -- pending/executed/rejected/forced
-    executed_price REAL,                   -- 实际成交价
-    executed_time DATETIME,                -- 实际执行时间
-    profit_loss REAL,                      -- 盈亏比例（平仓后）
-    profit_loss_amount REAL,               -- 盈亏金额
-    notes TEXT,                            -- 备注
-    
-    -- 审计字段
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+```python
+from sqlalchemy import Column, String, Integer, Real, DateTime, Text, ForeignKey
+from sqlalchemy.orm import relationship
+from datetime import datetime
+import json
+from src.storage.base import Base
 
--- 索引
-CREATE INDEX idx_timestamp ON decisions(timestamp);
-CREATE INDEX idx_stock_code ON decisions(stock_code);
-CREATE INDEX idx_execution_status ON decisions(execution_status);
+
+class Decision(Base):
+    __tablename__ = 'decisions'
+    
+    # 基本信息
+    decision_id = Column(String, primary_key=True)  # 决策唯一 ID
+    timestamp = Column(DateTime, nullable=False)  # 决策时间
+    stock_code = Column(String, nullable=False)  # 股票代码
+    stock_name = Column(String, nullable=False)  # 股票名称
+    action = Column(String, nullable=False)  # 操作类型：BUY/SELL/HOLD
+    
+    # 决策详情
+    reason = Column(Text, nullable=False)  # 决策理由
+    confidence = Column(Real, nullable=False)  # 置信度 (0.5-0.9)
+    target_price = Column(Real)  # 目标价格
+    volume = Column(Integer)  # 交易数量
+    stop_loss = Column(Real)  # 止损价
+    take_profit = Column(Real)  # 止盈价
+    
+    # 上下文数据（JSON 字符串）
+    market_snapshot = Column(Text)  # JSON: 决策时市场快照
+    signals = Column(Text)  # JSON: 各策略信号
+    
+    # 执行状态
+    execution_status = Column(String, nullable=False)  # pending/executed/rejected/forced
+    executed_price = Column(Real)  # 实际成交价
+    executed_time = Column(DateTime)  # 实际执行时间
+    profit_loss = Column(Real)  # 盈亏比例（平仓后）
+    profit_loss_amount = Column(Real)  # 盈亏金额
+    notes = Column(Text)  # 备注
+    
+    # 审计字段
+    created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # 关联关系
+    validations = relationship("RiskValidation", back_populates="decision")
+    snapshots = relationship("PositionSnapshot", back_populates="decision")
+    events = relationship("KeyEvent", back_populates="decision")
+    
+    def to_dict(self) -> dict:
+        """转换为字典"""
+        return {
+            'decision_id': self.decision_id,
+            'timestamp': self.timestamp.isoformat(),
+            'stock_code': self.stock_code,
+            'stock_name': self.stock_name,
+            'action': self.action,
+            'reason': self.reason,
+            'confidence': self.confidence,
+            'execution_status': self.execution_status,
+            'executed_price': self.executed_price,
+            'profit_loss': self.profit_loss,
+        }
 ```
 
 **字段说明**：
 
 | 字段名 | 类型 | 必填 | 说明 | 示例 |
 |--------|------|------|------|------|
-| `decision_id` | TEXT | ✅ | 决策唯一 ID | `20260503_143000_001` |
-| `timestamp` | DATETIME | ✅ | 决策时间 | `2026-05-03 14:30:00` |
-| `stock_code` | TEXT | ✅ | 股票代码 | `600519` |
-| `stock_name` | TEXT | ✅ | 股票名称 | `贵州茅台` |
-| `action` | TEXT | ✅ | 操作类型 | `BUY` / `SELL` / `HOLD` |
-| `reason` | TEXT | ✅ | 决策理由 | `多头趋势 + 资金流入` |
-| `confidence` | REAL | ✅ | 置信度 | `0.75` |
-| `execution_status` | TEXT | ✅ | 执行状态 | `pending` / `executed` |
-| `executed_price` | REAL | ❌ | 实际成交价 | `1800.5` |
-| `profit_loss` | REAL | ❌ | 盈亏比例 | `+2.3%` |
+| `decision_id` | String | ✅ | 决策唯一 ID | `20260503_143000_001` |
+| `timestamp` | DateTime | ✅ | 决策时间 | `2026-05-03 14:30:00` |
+| `stock_code` | String | ✅ | 股票代码 | `600519` |
+| `stock_name` | String | ✅ | 股票名称 | `贵州茅台` |
+| `action` | String | ✅ | 操作类型 | `BUY` / `SELL` / `HOLD` |
+| `reason` | Text | ✅ | 决策理由 | `多头趋势 + 资金流入` |
+| `confidence` | Real | ✅ | 置信度 | `0.75` |
+| `execution_status` | String | ✅ | 执行状态 | `pending` / `executed` |
+| `executed_price` | Real | ❌ | 实际成交价 | `1800.5` |
+| `profit_loss` | Real | ❌ | 盈亏比例 | `+2.3%` |
 
 ---
 
-#### 2. 风控校验表 (risk_validations)
+#### 2. 风控校验模型 (RiskValidation)
 
 **用途**: 记录每次风控校验的详细结果
 
-```sql
-CREATE TABLE risk_validations (
-    -- 基本信息
-    validation_id TEXT PRIMARY KEY,        -- 校验唯一 ID
-    decision_id TEXT NOT NULL,             -- 关联决策 ID（外键）
-    timestamp DATETIME NOT NULL,           -- 校验时间
-    stock_code TEXT NOT NULL,              -- 股票代码
-    action TEXT NOT NULL,                  -- 原决策操作
+```python
+class RiskValidation(Base):
+    __tablename__ = 'risk_validations'
     
-    -- 校验结果
-    passed BOOLEAN NOT NULL,               -- 是否通过
-    stop_loss_check BOOLEAN NOT NULL,      -- 止损检查结果
-    position_check BOOLEAN NOT NULL,       -- 仓位检查结果
-    cash_check BOOLEAN NOT NULL,           -- 现金检查结果
-    frequency_check BOOLEAN NOT NULL,      -- 频率检查结果
+    # 基本信息
+    validation_id = Column(String, primary_key=True)  # 校验唯一 ID
+    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False)
+    timestamp = Column(DateTime, nullable=False)  # 校验时间
+    stock_code = Column(String, nullable=False)  # 股票代码
+    action = Column(String, nullable=False)  # 原决策操作
     
-    -- 详细信息
-    reject_reason TEXT,                    -- 拒绝原因
-    forced_action TEXT,                    -- JSON: 强制动作
-    input_data TEXT,                       -- JSON: 校验输入数据摘要
+    # 校验结果
+    passed = Column(Integer, nullable=False)  # 是否通过 (1/0)
+    stop_loss_check = Column(Integer, nullable=False)  # 止损检查结果
+    position_check = Column(Integer, nullable=False)  # 仓位检查结果
+    cash_check = Column(Integer, nullable=False)  # 现金检查结果
+    frequency_check = Column(Integer, nullable=False)  # 频率检查结果
     
-    -- 审计字段
-    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    # 详细信息
+    reject_reason = Column(Text)  # 拒绝原因
+    forced_action = Column(Text)  # JSON: 强制动作
+    input_data = Column(Text)  # JSON: 校验输入数据摘要
     
-    FOREIGN KEY (decision_id) REFERENCES decisions(decision_id)
-);
-
--- 索引
-CREATE INDEX idx_decision_id ON risk_validations(decision_id);
-CREATE INDEX idx_timestamp ON risk_validations(timestamp);
+    # 审计字段
+    created_at = Column(DateTime, default=datetime.utcnow)
+    
+    # 关联关系
+    decision = relationship("Decision", back_populates="validations")
 ```
 
 **字段说明**：
 
 | 字段名 | 类型 | 必填 | 说明 | 示例 |
 |--------|------|------|------|------|
-| `validation_id` | TEXT | ✅ | 校验唯一 ID | `VAL_20260503_143000_001` |
-| `decision_id` | TEXT | ✅ | 关联决策 ID | `20260503_143000_001` |
-| `passed` | BOOLEAN | ✅ | 是否通过 | `true` / `false` |
-| `stop_loss_check` | BOOLEAN | ✅ | 止损检查 | `true`（未触发） |
-| `reject_reason` | TEXT | ❌ | 拒绝原因 | `仓位过重：55.5% > 30%` |
-| `forced_action` | TEXT | ❌ | JSON: 强制动作 | `{"action": "SELL"}` |
+| `validation_id` | String | ✅ | 校验唯一 ID | `VAL_20260503_143000_001` |
+| `decision_id` | String | ✅ | 关联决策 ID | `20260503_143000_001` |
+| `passed` | Integer | ✅ | 是否通过 | `1` / `0` |
+| `stop_loss_check` | Integer | ✅ | 止损检查 | `1`（未触发） |
+| `reject_reason` | Text | ❌ | 拒绝原因 | `仓位过重：55.5% > 30%` |
+| `forced_action` | Text | ❌ | JSON: 强制动作 | `{"action": "SELL"}` |
 
 ---
 
-#### 3. 持仓快照表 (positions_snapshots)
+#### 3. 持仓快照模型 (PositionSnapshot)
 
 **用途**: 记录每次决策时的持仓状态
 
-```sql
-CREATE TABLE positions_snapshots (
-    -- 基本信息
-    snapshot_id TEXT PRIMARY KEY,          -- 快照唯一 ID
-    timestamp DATETIME NOT NULL,           -- 快照时间
-    decision_id TEXT NOT NULL,             -- 关联决策 ID（外键）
-    stock_code TEXT NOT NULL,              -- 股票代码
-    stock_name TEXT NOT NULL,              -- 股票名称
+```python
+class PositionSnapshot(Base):
+    __tablename__ = 'positions_snapshots'
     
-    -- 持仓数据
-    volume INTEGER NOT NULL,               -- 持仓数量
-    cost_price REAL NOT NULL,              -- 成本价
-    current_price REAL NOT NULL,           -- 当前价
-    market_value REAL NOT NULL,            -- 市值
-    profit_loss REAL NOT NULL,             -- 盈亏比例
-    profit_loss_amount REAL NOT NULL,      -- 盈亏金额
+    # 基本信息
+    snapshot_id = Column(String, primary_key=True)  # 快照唯一 ID
+    timestamp = Column(DateTime, nullable=False)  # 快照时间
+    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False)
+    stock_code = Column(String, nullable=False)  # 股票代码
+    stock_name = Column(String, nullable=False)  # 股票名称
     
-    -- 资金数据
-    cash_available REAL NOT NULL,          -- 可用资金
-    total_assets REAL NOT NULL,            -- 总资产
-    position_ratio REAL NOT NULL,          -- 仓位占比
+    # 持仓数据
+    volume = Column(Integer, nullable=False)  # 持仓数量
+    cost_price = Column(Real, nullable=False)  # 成本价
+    current_price = Column(Real, nullable=False)  # 当前价
+    market_value = Column(Real, nullable=False)  # 市值
+    profit_loss = Column(Real, nullable=False)  # 盈亏比例
+    profit_loss_amount = Column(Real, nullable=False)  # 盈亏金额
     
-    FOREIGN KEY (decision_id) REFERENCES decisions(decision_id)
-);
-
--- 索引
-CREATE INDEX idx_timestamp ON positions_snapshots(timestamp);
-CREATE INDEX idx_stock_code ON positions_snapshots(stock_code);
+    # 资金数据
+    cash_available = Column(Real, nullable=False)  # 可用资金
+    total_assets = Column(Real, nullable=False)  # 总资产
+    position_ratio = Column(Real, nullable=False)  # 仓位占比
+    
+    # 关联关系
+    decision = relationship("Decision", back_populates="snapshots")
 ```
 
 **字段说明**：
 
 | 字段名 | 类型 | 必填 | 说明 | 示例 |
 |--------|------|------|------|------|
-| `snapshot_id` | TEXT | ✅ | 快照唯一 ID | `POS_20260503_093000` |
-| `timestamp` | DATETIME | ✅ | 快照时间 | `2026-05-03 09:30:00` |
-| `volume` | INTEGER | ✅ | 持仓数量 | `100` |
-| `cost_price` | REAL | ✅ | 成本价 | `1750.0` |
-| `current_price` | REAL | ✅ | 当前价 | `1800.5` |
-| `profit_loss` | REAL | ✅ | 盈亏比例 | `+2.89%` |
-| `position_ratio` | REAL | ✅ | 仓位占比 | `47.3%` |
+| `snapshot_id` | String | ✅ | 快照唯一 ID | `POS_20260503_093000` |
+| `timestamp` | DateTime | ✅ | 快照时间 | `2026-05-03 09:30:00` |
+| `volume` | Integer | ✅ | 持仓数量 | `100` |
+| `cost_price` | Real | ✅ | 成本价 | `1750.0` |
+| `current_price` | Real | ✅ | 当前价 | `1800.5` |
+| `profit_loss` | Real | ✅ | 盈亏比例 | `+2.89%` |
+| `position_ratio` | Real | ✅ | 仓位占比 | `47.3%` |
 
 ---
 
-#### 4. 关键事件表 (key_events)
+#### 4. 关键事件模型 (KeyEvent)
 
 **用途**: 记录重要事件（永久保留）
 
-```sql
-CREATE TABLE key_events (
-    -- 基本信息
-    event_id TEXT PRIMARY KEY,             -- 事件唯一 ID
-    timestamp DATETIME NOT NULL,           -- 事件时间
-    event_type TEXT NOT NULL,              -- 事件类型
-    severity TEXT NOT NULL,                -- 严重程度
-    stock_code TEXT NOT NULL,              -- 股票代码
-    description TEXT NOT NULL,             -- 事件描述
-    decision_id TEXT NOT NULL,             -- 关联决策 ID（外键）
+```python
+class KeyEvent(Base):
+    __tablename__ = 'key_events'
     
-    -- 详细信息
-    details TEXT,                          -- JSON: 事件详情
-    action_taken TEXT NOT NULL,            -- 采取的行动
-    follow_up TEXT,                        -- 后续跟踪
+    # 基本信息
+    event_id = Column(String, primary_key=True)  # 事件唯一 ID
+    timestamp = Column(DateTime, nullable=False)  # 事件时间
+    event_type = Column(String, nullable=False)  # 事件类型
+    severity = Column(String, nullable=False)  # 严重程度
+    stock_code = Column(String, nullable=False)  # 股票代码
+    description = Column(Text, nullable=False)  # 事件描述
+    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False)
     
-    FOREIGN KEY (decision_id) REFERENCES decisions(decision_id)
-);
-
--- 索引
-CREATE INDEX idx_event_type ON key_events(event_type);
-CREATE INDEX idx_timestamp ON key_events(timestamp);
+    # 详细信息
+    details = Column(Text)  # JSON: 事件详情
+    action_taken = Column(Text, nullable=False)  # 采取的行动
+    follow_up = Column(Text)  # 后续跟踪
+    
+    # 关联关系
+    decision = relationship("Decision", back_populates="events")
 ```
 
 **字段说明**：
 
 | 字段名 | 类型 | 必填 | 说明 | 示例 |
 |--------|------|------|------|------|
-| `event_id` | TEXT | ✅ | 事件唯一 ID | `EVT_20260503_143000` |
-| `event_type` | TEXT | ✅ | 事件类型 | `STOP_LOSS` / `RISK_REJECT` |
-| `severity` | TEXT | ✅ | 严重程度 | `LOW` / `MEDIUM` / `HIGH` |
-| `description` | TEXT | ✅ | 事件描述 | `触发止损规则，强制卖出` |
-| `action_taken` | TEXT | ✅ | 采取的行动 | `强制卖出 100 股` |
+| `event_id` | String | ✅ | 事件唯一 ID | `EVT_20260503_143000` |
+| `event_type` | String | ✅ | 事件类型 | `STOP_LOSS` / `RISK_REJECT` |
+| `severity` | String | ✅ | 严重程度 | `LOW` / `MEDIUM` / `HIGH` |
+| `description` | Text | ✅ | 事件描述 | `触发止损规则，强制卖出` |
+| `action_taken` | Text | ✅ | 采取的行动 | `强制卖出 100 股` |
 
 ---
 
 ## 🔍 数据库操作示例
 
-### 插入决策记录
+### 使用方式
 
 ```python
-import sqlite3
+from src.storage.sqlalchemy_db import SQLAlchemyDatabase
+from src.agents.trading_agent.database.models import Decision, RiskValidation
 from datetime import datetime
 import json
 
-conn = sqlite3.connect('data/trading_logs.sqlite')
-cursor = conn.cursor()
+# 获取数据库实例
+db = SQLAlchemyDatabase('data/trading_logs.sqlite')
+```
 
-# 插入决策
-cursor.execute('''
-    INSERT INTO decisions (
-        decision_id, timestamp, stock_code, stock_name, action,
-        reason, confidence, target_price, volume, stop_loss,
-        take_profit, market_snapshot, signals, execution_status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-''', (
-    '20260503_143000_001',
-    datetime.now(),
-    '600519',
-    '贵州茅台',
-    'BUY',
-    '多头趋势 + 资金流入 + 估值合理',
-    0.75,
-    1850.0,
-    100,
-    1800.0,
-    1900.0,
-    json.dumps({'MA5': 1820, 'MA20': 1780}),
-    json.dumps({'trend': 'BUY', 'mean_reversion': 'HOLD'}),
-    'pending'
-))
+### 插入决策记录
 
-conn.commit()
+```python
+with db.session_scope() as session:
+    # 创建决策对象
+    decision = Decision(
+        decision_id='20260503_143000_001',
+        timestamp=datetime.now(),
+        stock_code='600519',
+        stock_name='贵州茅台',
+        action='BUY',
+        reason='多头趋势 + 资金流入 + 估值合理',
+        confidence=0.75,
+        target_price=1850.0,
+        volume=100,
+        stop_loss=1800.0,
+        take_profit=1900.0,
+        market_snapshot=json.dumps({'MA5': 1820, 'MA20': 1780}),
+        signals=json.dumps({'trend': 'BUY', 'mean_reversion': 'HOLD'}),
+        execution_status='pending'
+    )
+    
+    # 添加到会话
+    session.add(decision)
+    # 提交由上下文管理器自动处理
 ```
 
 ### 更新执行状态
 
 ```python
-# 执行完成后更新
-cursor.execute('''
-    UPDATE decisions
-    SET execution_status = ?,
-        executed_price = ?,
-        executed_time = ?,
-        updated_at = ?
-    WHERE decision_id = ?
-''', (
-    'executed',
-    1800.5,
-    datetime.now(),
-    datetime.now(),
-    '20260503_143000_001'
-))
-
-conn.commit()
+with db.session_scope() as session:
+    # 查询决策
+    decision = session.query(Decision).filter(
+        Decision.decision_id == '20260503_143000_001'
+    ).first()
+    
+    if decision:
+        # 更新状态
+        decision.execution_status = 'executed'
+        decision.executed_price = 1800.5
+        decision.executed_time = datetime.now()
+        # 提交由上下文管理器自动处理
 ```
 
 ### 查询历史记录（供 LLM 加载）
 
 ```python
-# 查询最近 3 次决策（完整）
-cursor.execute('''
-    SELECT decision_id, timestamp, stock_code, action, reason,
-           confidence, execution_status, executed_price, profit_loss
-    FROM decisions
-    ORDER BY timestamp DESC
-    LIMIT 3
-''')
-recent_decisions = cursor.fetchall()
+from sqlalchemy import func, distinct
 
-# 查询今日统计
-cursor.execute('''
-    SELECT 
-        COUNT(*) as total,
-        SUM(CASE WHEN action = 'BUY' THEN 1 ELSE 0 END) as buy_count,
-        SUM(CASE WHEN action = 'SELL' THEN 1 ELSE 0 END) as sell_count,
-        AVG(profit_loss) as avg_profit_loss
-    FROM decisions
-    WHERE DATE(timestamp) = DATE('now')
-''')
-today_stats = cursor.fetchone()
-
-# 查询历史表现
-cursor.execute('''
-    SELECT 
-        COUNT(DISTINCT DATE(timestamp)) as trading_days,
-        AVG(profit_loss) as avg_profit_loss,
-        MAX(profit_loss) as max_profit,
-        MIN(profit_loss) as min_loss
-    FROM decisions
+with db.session_scope() as session:
+    # 查询最近 3 次决策（完整）
+    recent_decisions = session.query(Decision).order_by(
+        Decision.timestamp.desc()
+    ).limit(3).all()
+    
+    # 查询今日统计
+    today_stats = session.query(
+        func.count(Decision.decision_id).label('total'),
+        func.sum(func.case((Decision.action == 'BUY', 1), else_=0)).label('buy_count'),
+        func.sum(func.case((Decision.action == 'SELL', 1), else_=0)).label('sell_count'),
+        func.avg(Decision.profit_loss).label('avg_profit_loss')
+    ).filter(
+        func.date(Decision.timestamp) == datetime.now().date()
+    ).first()
+    
+    # 查询历史表现
+    history_stats = session.query(
+        func.count(func.distinct(func.date(Decision.timestamp))).label('trading_days'),
+        func.avg(Decision.profit_loss).label('avg_profit_loss'),
+        func.max(Decision.profit_loss).label('max_profit'),
+        func.min(Decision.profit_loss).label('min_loss')
+    ).filter(
+        Decision.profit_loss != None
+    ).first()
+```
     WHERE profit_loss IS NOT NULL
 ''')
 history_stats = cursor.fetchone()

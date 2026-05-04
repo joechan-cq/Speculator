@@ -31,6 +31,12 @@ const routes = [
         component: () => import('@/views/ai-stock-analysis/index.vue'),
         meta: { title: 'AI 股票分析', icon: 'ChatDotRound' }
       },
+      {
+        path: '/trading-agent-test',
+        name: 'TradingAgentTest',
+        component: () => import('@/views/trading-agent-test/index.vue'),
+        meta: { title: 'Trading Agent 测试', icon: 'MessageBox' }
+      },
        {
         path: '/daily-reports',
         name: 'DailyReports',

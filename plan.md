@@ -83,11 +83,28 @@
 
 ---
 
-## 自动化交易 Agent 系统（新增）
+## 自动化交易 Agent 系统
 
 > 目标：构建每 30 分钟自动检查持仓并做出交易决策的智能 Agent 系统
+>
+> 核心设计：LLM 视觉识别 + 数据库持久化 + 动态调度
 
-### Phase 1：架构设计与文档
+### Phase 0: 环境准备
+
+- [ ] **0.1 依赖安装**
+  - [ ] 安装 APScheduler（`pip install apscheduler`）
+  - [ ] 安装相关依赖（pytz 等）
+
+- [ ] **0.2 数据目录创建**
+  - [ ] 创建 `data/` 目录
+  - [ ] 配置目录权限
+
+- [ ] **0.3 现有代码调研**
+  - [ ] 调研现有 BaseTool、BaseAgent 实现
+  - [ ] 调研现有 MarketData 模块
+  - [ ] 调研现有 Android 控制能力
+
+### Phase 1: 架构设计与文档
 
 - [x] **1.1 创建架构设计文档**
   - ✅ 创建 `src/agents/trading_agent/ARCHITECTURE.md`
@@ -111,6 +128,9 @@
   - [ ] `src/agents/trading_agent/execution_agent/`
   - [ ] `src/agents/trading_agent/skills/`
   - [ ] `src/agents/trading_agent/validator/`
+  - [ ] `src/agents/trading_agent/scheduler/`
+  - [ ] `src/agents/trading_agent/database/`
+  - [ ] `data/trading_logs.sqlite`
 
 - [ ] **2.2 实现 BaseSkill 基类**
   - [ ] 继承 BaseTool
@@ -122,6 +142,45 @@
   - [ ] 仓位校验（单股>30% 禁止买入）
   - [ ] 现金校验（现金<10% 禁止买入）
   - [ ] 频率校验（单日>2 次 拒绝交易）
+
+### Phase 2.5: 数据库实现
+
+- [x] **2.5.1 数据库模型定义**
+  - [x] 创建 `src/agents/trading_agent/database/models.py`
+  - [x] 定义 SQLAlchemy ORM 模型：
+    - [x] `Decision` - 交易决策模型
+    - [x] `RiskValidation` - 风控校验模型
+    - [x] `PositionSnapshot` - 持仓快照模型
+    - [x] `KeyEvent` - 关键事件模型
+  - [x] 模型继承 `src/storage/base.py` 的 Base 类
+
+- [x] **2.5.2 数据库操作封装**
+  - [x] 创建 `src/agents/trading_agent/database/db_manager.py`
+  - [x] 使用 `SQLAlchemyDatabase` 管理会话
+  - [x] 实现决策相关操作：
+    - [x] `insert_decision()` - 插入决策记录
+    - [x] `update_decision_status()` - 更新执行状态
+    - [x] `get_decision_by_id()` - 根据 ID 查询
+  - [x] 实现风控校验操作：
+    - [x] `insert_validation()` - 插入校验记录
+    - [x] `get_validation_by_decision_id()` - 关联查询
+  - [x] 实现持仓快照操作：
+    - [x] `insert_snapshot()` - 插入快照记录
+    - [x] `get_snapshots_by_date()` - 按日期查询
+
+- [x] **2.5.3 历史记录查询**
+  - [x] 实现 `get_recent_decisions(limit)` - 查询最近决策
+  - [x] 实现 `get_today_summary()` - 查询今日统计
+  - [x] 实现 `get_historical_stats()` - 查询历史表现
+  - [x] 实现 `get_key_events(limit)` - 查询关键事件
+  - [x] 实现 `load_history_for_llm()` - LLM 上下文加载
+
+- [x] **2.5.4 数据库初始化与测试**
+  - [x] 创建 `src/agents/trading_agent/database/init_db.py`
+  - [x] 调用 `SQLAlchemyDatabase.init_tables()` 初始化表结构
+  - [x] 测试 ORM 模型 CRUD 操作
+  - [x] 测试查询性能
+  - [x] 测试数据完整性（外键约束）
 
 ### Phase 3: 策略 Skills 实现
 
@@ -170,17 +229,103 @@
 
 ### Phase 6: 调度器与集成
 
-- [ ] **6.1 实现 30 分钟定时触发**
-  - [ ] 创建定时任务调度器
-  - [ ] 交易日判断
-  - [ ] 交易时间判断
+- [ ] **6.1 实现 APScheduler 调度器**
+  - [ ] 创建 `scheduler/trading_scheduler.py`
+  - [ ] 配置 SQLite JobStore 持久化
+  - [ ] 实现动态间隔调整
+  - [ ] 实现任务错过处理（misfire_grace_time）
 
-- [ ] **6.2 日志与监控**
+- [ ] **6.2 实现系统服务配置**
+  - [ ] macOS: 创建 launchd plist 配置
+  - [ ] 实现开机自启
+  - [ ] 实现崩溃重启
+  - [ ] 配置日志管理
+
+- [ ] **6.3 交易日和时间判断**
+  - [ ] 判断是否为交易日
+  - [ ] 判断是否在交易时间内（9:30-15:00）
+  - [ ] 午间休市处理（11:30-13:00）
+  - [ ] 节假日自动跳过
+
+- [ ] **6.4 动态唤醒间隔**
+  - [ ] LLM 建议下次唤醒间隔
+  - [ ] 实现间隔调整逻辑
+  - [ ] 限制最小/最大间隔（5分钟 - 2小时）
+  - [ ] 记录间隔调整历史
+
+- [ ] **6.5 日志与监控**
   - [ ] 记录所有决策
   - [ ] 记录所有交易
-  - [ ] 异常告警
+  - [ ] 记录调度器状态
+  - [ ] 异常告警机制
 
-- [ ] **6.3 系统集成**
+- [ ] **6.6 系统集成**
   - [ ] 与现有 MarketData 集成
   - [ ] 与现有 Collector 集成
   - [ ] 与前端集成
+
+---
+
+### Phase 7: 测试与部署
+
+- [ ] **7.1 单元测试**
+  - [ ] 测试数据库 CRUD 操作
+  - [ ] 测试 RiskValidator 校验逻辑
+  - [ ] 测试各策略 Skills
+  - [ ] 测试调度器功能
+
+- [ ] **7.2 集成测试**
+  - [ ] 测试 Decision Agent 完整流程
+  - [ ] 测试 Execution Agent 执行流程
+  - [ ] 测试端到端交易流程
+  - [ ] 测试异常场景处理
+
+- [ ] **7.3 模拟盘测试**
+  - [ ] 使用历史数据回测
+  - [ ] 使用实时数据模拟交易
+  - [ ] 验证策略有效性
+  - [ ] 验证风控规则
+
+- [ ] **7.4 实盘测试（小额）**
+  - [ ] 小额资金实盘测试
+  - [ ] 验证 Android 控制准确性
+  - [ ] 监控交易执行结果
+  - [ ] 收集问题并优化
+
+- [ ] **7.5 部署文档**
+  - [ ] 编写部署指南
+  - [ ] 编写配置说明
+  - [ ] 编写故障排查手册
+  - [ ] 编写运维监控文档
+
+---
+
+## 实施优先级建议
+
+### 第一阶段（基础框架）
+1. Phase 0: 环境准备（1 天）
+2. Phase 1: 架构设计与文档（已完成）
+3. Phase 2: 基础框架实现（2-3 天）
+4. Phase 2.5: 数据库实现（2-3 天）
+
+### 第二阶段（核心能力）
+5. Phase 3: 策略 Skills 实现（3-4 天）
+6. Phase 4: Decision Agent 实现（2-3 天）
+7. Phase 5: Execution Agent 实现（3-4 天）
+
+### 第三阶段（调度集成）
+8. Phase 6: 调度器与集成（2-3 天）
+9. Phase 7: 测试与部署（3-5 天）
+
+**总预计时间**: 20-28 个工作日（约 1 个月）
+
+---
+
+## 关键里程碑
+
+- ✅ **M1**: 架构设计完成（2026-05-03）
+- ⏳ **M2**: 数据库实现完成（预计 2026-05-08）
+- ⏳ **M3**: Decision Agent 完成（预计 2026-05-15）
+- ⏳ **M4**: Execution Agent 完成（预计 2026-05-22）
+- ⏳ **M5**: 系统联调完成（预计 2026-05-29）
+- ⏳ **M6**: 模拟盘测试完成（预计 2026-06-05）
