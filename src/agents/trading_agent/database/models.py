@@ -48,6 +48,7 @@ class Decision(Base):
     validations = relationship("RiskValidation", back_populates="decision", cascade="all, delete-orphan")
     snapshots = relationship("PositionSnapshot", back_populates="decision", cascade="all, delete-orphan")
     events = relationship("KeyEvent", back_populates="decision", cascade="all, delete-orphan")
+    order_statuses = relationship("OrderStatus", back_populates="decision", cascade="all, delete-orphan")
     
     def to_dict(self) -> dict:
         """转换为字典"""
@@ -223,3 +224,72 @@ class KeyEvent(Base):
     
     def __repr__(self):
         return f"<KeyEvent(id={self.event_id}, type={self.event_type})>"
+
+
+class OrderStatus(Base):
+    """订单状态模型（记录决策产生的实际订单状态）"""
+    
+    __tablename__ = 'order_statuses'
+    
+    # 基本信息
+    order_id = Column(String, primary_key=True, comment='订单唯一 ID（系统生成）')
+    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False, comment='关联决策 ID')
+    timestamp = Column(DateTime, nullable=False, comment='创建时间')
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment='更新时间')
+    
+    # 订单信息
+    stock_code = Column(String, nullable=False, comment='股票代码')
+    stock_name = Column(String, nullable=False, comment='股票名称')
+    action = Column(String, nullable=False, comment='操作类型：BUY/SELL')
+    order_type = Column(String, nullable=False, default='limit', comment='订单类型：limit/market')
+    
+    # 委托数据
+    order_volume = Column(Integer, nullable=False, comment='委托数量')
+    order_price = Column(Float, comment='委托价格（市价单为 None）')
+    
+    # 成交数据
+    executed_volume = Column(Integer, default=0, comment='成交数量')
+    executed_price = Column(Float, comment='成交均价')
+    executed_amount = Column(Float, comment='成交金额')
+    
+    # 订单状态
+    order_status = Column(String, nullable=False, default='submitted', comment='订单状态')
+    # submitted: 已提交（已报）
+    # filled: 完全成交
+    # partial_filled: 部分成交
+    # cancelled: 已撤销
+    # rejected: 订单被拒（废单）
+    # pending_cancel: 待撤单（已报未成，正在撤单）
+    
+    # 交易所返回
+    exchange_order_id = Column(String, comment='交易所订单编号')
+    reject_reason = Column(Text, comment='拒单原因')
+    cancel_reason = Column(Text, comment='撤单原因')
+    
+    # 关联关系
+    decision = relationship("Decision", back_populates="order_statuses")
+    
+    def to_dict(self) -> dict:
+        """转换为字典"""
+        return {
+            'order_id': self.order_id,
+            'decision_id': self.decision_id,
+            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'stock_code': self.stock_code,
+            'stock_name': self.stock_name,
+            'action': self.action,
+            'order_type': self.order_type,
+            'order_volume': self.order_volume,
+            'order_price': self.order_price,
+            'executed_volume': self.executed_volume,
+            'executed_price': self.executed_price,
+            'executed_amount': self.executed_amount,
+            'order_status': self.order_status,
+            'exchange_order_id': self.exchange_order_id,
+            'reject_reason': self.reject_reason,
+            'cancel_reason': self.cancel_reason,
+        }
+    
+    def __repr__(self):
+        return f"<OrderStatus(id={self.order_id}, stock={self.stock_name}, status={self.order_status})>"
