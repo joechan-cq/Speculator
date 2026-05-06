@@ -6,7 +6,7 @@ from datetime import datetime
 import json
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
-from .models import Decision, RiskValidation, PositionSnapshot, KeyEvent
+from .models import Decision, RiskValidation, PositionSnapshot, KeyEvent, OrderStatus
 
 
 class TradingDBManager:
@@ -295,6 +295,181 @@ class TradingDBManager:
                 ).order_by(KeyEvent.timestamp.desc()).limit(limit).all()
         except Exception as e:
             print(f"查询关键事件失败：{e}")
+            return []
+    
+    # ========== 历史记录查询与更新 ==========
+    
+    def get_recent_decisions(
+        self,
+        stock_code: Optional[str] = None,
+        status: Optional[str] = None,
+        limit: int = 20
+    ) -> List[Decision]:
+        """
+        查询最近的决策记录（供 LLM 参考）
+        
+        Args:
+            stock_code: 股票代码（可选，过滤特定股票）
+            status: 执行状态（可选）
+            limit: 返回数量限制
+            
+        Returns:
+            List[Decision]: 决策记录列表
+        """
+        try:
+            with self.db.session_scope() as session:
+                query = session.query(Decision)
+                
+                if stock_code:
+                    query = query.filter(Decision.stock_code == stock_code)
+                
+                if status:
+                    query = query.filter(Decision.execution_status == status)
+                
+                return query.order_by(Decision.timestamp.desc()).limit(limit).all()
+        except Exception as e:
+            print(f"查询历史决策失败：{e}")
+            return []
+    
+    # ========== 订单状态相关操作 ==========
+    
+    def insert_order_status(self, order_data: Dict[str, Any]) -> bool:
+        """
+        插入订单状态记录
+        
+        Args:
+            order_data: 订单数据字典
+                {
+                    'order_id': 'ORD_xxx',
+                    'decision_id': 'DEC_xxx',
+                    'stock_code': '600519',
+                    'stock_name': '贵州茅台',
+                    'action': 'BUY',
+                    'order_volume': 100,
+                    'order_price': 1680.50,
+                    'order_status': 'submitted',
+                    ...
+                }
+            
+        Returns:
+            bool: 是否成功插入
+        """
+        try:
+            with self.db.session_scope() as session:
+                order = OrderStatus(
+                    order_id=order_data['order_id'],
+                    decision_id=order_data['decision_id'],
+                    timestamp=datetime.fromisoformat(order_data['timestamp']) if isinstance(order_data['timestamp'], str) else order_data['timestamp'],
+                    stock_code=order_data['stock_code'],
+                    stock_name=order_data['stock_name'],
+                    action=order_data['action'],
+                    order_type=order_data.get('order_type', 'limit'),
+                    order_volume=order_data['order_volume'],
+                    order_price=order_data.get('order_price'),
+                    executed_volume=order_data.get('executed_volume', 0),
+                    executed_price=order_data.get('executed_price'),
+                    executed_amount=order_data.get('executed_amount'),
+                    order_status=order_data['order_status'],
+                    exchange_order_id=order_data.get('exchange_order_id'),
+                    reject_reason=order_data.get('reject_reason'),
+                    cancel_reason=order_data.get('cancel_reason')
+                )
+                session.add(order)
+            return True
+        except Exception as e:
+            print(f"插入订单状态失败：{e}")
+            return False
+    
+    def update_order_status(
+        self,
+        order_id: str,
+        order_status: str,
+        executed_volume: Optional[int] = None,
+        executed_price: Optional[float] = None,
+        executed_amount: Optional[float] = None,
+        reject_reason: Optional[str] = None,
+        cancel_reason: Optional[str] = None
+    ) -> bool:
+        """
+        更新订单状态
+        
+        Args:
+            order_id: 订单 ID
+            order_status: 新状态
+            executed_volume: 成交数量
+            executed_price: 成交均价
+            executed_amount: 成交金额
+            reject_reason: 拒单原因
+            cancel_reason: 撤单原因
+            
+        Returns:
+            bool: 是否成功更新
+        """
+        try:
+            with self.db.session_scope() as session:
+                order = session.query(OrderStatus).filter(
+                    OrderStatus.order_id == order_id
+                ).first()
+                
+                if order:
+                    order.order_status = order_status
+                    if executed_volume is not None:
+                        order.executed_volume = executed_volume
+                    if executed_price is not None:
+                        order.executed_price = executed_price
+                    if executed_amount is not None:
+                        order.executed_amount = executed_amount
+                    if reject_reason is not None:
+                        order.reject_reason = reject_reason
+                    if cancel_reason is not None:
+                        order.cancel_reason = cancel_reason
+                    return True
+                return False
+        except Exception as e:
+            print(f"更新订单状态失败：{e}")
+            return False
+    
+    def get_order_by_decision_id(self, decision_id: str) -> Optional[OrderStatus]:
+        """
+        根据决策 ID 查询订单状态
+        
+        Args:
+            decision_id: 决策 ID
+            
+        Returns:
+            OrderStatus: 订单状态对象，不存在则返回 None
+        """
+        try:
+            with self.db.session_scope() as session:
+                return session.query(OrderStatus).filter(
+                    OrderStatus.decision_id == decision_id
+                ).first()
+        except Exception as e:
+            print(f"查询订单状态失败：{e}")
+            return None
+    
+    def get_pending_orders(self, stock_code: Optional[str] = None) -> List[OrderStatus]:
+        """
+        查询未成交的订单（订单状态为 submitted 或 partial_filled）
+        
+        Args:
+            stock_code: 股票代码（可选）
+            
+        Returns:
+            List[OrderStatus]: 未成交订单列表
+        """
+        try:
+            with self.db.session_scope() as session:
+                query = session.query(OrderStatus).filter(
+                    OrderStatus.order_status.in_(['submitted', 'partial_filled', 'pending_cancel'])
+                )
+                
+                if stock_code:
+                    query = query.filter(OrderStatus.stock_code == stock_code)
+                
+                return query.order_by(OrderStatus.timestamp.desc()).all()
+        except Exception as e:
+            print(f"查询未成交订单失败：{e}")
             return []
     
     # ========== 删除操作 ==========
