@@ -33,7 +33,6 @@ class FinancialDataService:
             report_type: 报表类型
                 - "report": 按报告期（季报/年报）
                 - "yearly": 按年度
-                - "quarterly": 按单季度
         
         Returns:
             资产负债表数据 DataFrame
@@ -44,18 +43,21 @@ class FinancialDataService:
             - 股东权益合计、资产负债率
         """
         try:
+            # 根据股票代码前缀判断市场
+            if symbol.startswith("6") or symbol.startswith("9"):
+                market_symbol = f"sh{symbol}"
+            else:
+                market_symbol = f"sz{symbol}"
+            
             if report_type == "report":
                 # 按报告期
-                df = ak.stock_balance_sheet_by_report_em(symbol=symbol)
+                df = ak.stock_balance_sheet_by_report_em(symbol=market_symbol)
             elif report_type == "yearly":
                 # 按年度
-                df = ak.stock_balance_sheet_by_yearly_em(symbol=symbol)
-            elif report_type == "quarterly":
-                # 按单季度
-                df = ak.stock_balance_sheet_by_quarterly_em(symbol=symbol)
+                df = ak.stock_balance_sheet_by_yearly_em(symbol=market_symbol)
             else:
                 logger.warning(f"未知的报表类型：{report_type}，使用默认类型 report")
-                df = ak.stock_balance_sheet_by_report_em(symbol=symbol)
+                df = ak.stock_balance_sheet_by_report_em(symbol=market_symbol)
             
             if df is None or df.empty:
                 logger.warning(f"股票 {symbol} 资产负债表数据为空")

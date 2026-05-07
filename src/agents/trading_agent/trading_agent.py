@@ -231,6 +231,9 @@ class TradingAgent(BaseAnalystAgent):
             except Exception as e:
                 logger.warning(f"初始化风控校验器失败：{e}")
         
+        # 加载 skills 知识库
+        self.skills_knowledge = self._load_skills()
+        
         logger.info(f"{self.name} 初始化完成")
     
     def _register_custom_tools(self):
@@ -534,6 +537,36 @@ class TradingAgent(BaseAnalystAgent):
             if db_manager and hasattr(db_manager, 'close'):
                 db_manager.close()
     
+    def _load_skills(self) -> Dict[str, Any]:
+         """
+         动态加载 skills 知识库
+         
+         加载 skills/ 目录下的所有 .md 文件
+         
+         Returns:
+             skills 知识库字典 {filename: content}
+         """
+         skills_path = Path(__file__).parent / "skills"
+         skills_knowledge = {}
+         
+         try:
+             if skills_path.exists():
+                 for skill_file in skills_path.glob("*.md"):
+                     try:
+                         with open(skill_file, 'r', encoding='utf-8') as f:
+                             content = f.read()
+                             skill_name = skill_file.stem
+                             skills_knowledge[skill_name] = content
+                             logger.info(f"✅ 已加载 skill: {skill_name}")
+                     except Exception as e:
+                         logger.warning(f"加载 skill 文件失败 {skill_file}: {e}")
+             else:
+                 logger.info(f"skills 目录不存在：{skills_path}")
+         except Exception as e:
+             logger.warning(f"加载 skills 知识库失败：{e}")
+         
+         return skills_knowledge
+    
     def _build_decision_task(self, symbol: str, initial_action: Optional[str], context: dict) -> str:
         """
         构建 LLM 决策任务
@@ -547,6 +580,14 @@ class TradingAgent(BaseAnalystAgent):
             构建的任务文本
         """
         task = f"分析股票 {symbol}"
+        
+        # 添加 skills 知识库
+        if self.skills_knowledge:
+            skills_content = "\n\n".join([
+                f"## {skill_name.upper()} 知识库\n{content}"
+                for skill_name, content in self.skills_knowledge.items()
+            ])
+            task += f"\n\n{skills_content}"
         
         # 添加上下文信息
         context_parts = []
