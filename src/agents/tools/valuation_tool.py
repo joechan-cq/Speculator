@@ -75,13 +75,6 @@ class ValuationTool(BaseTool):
             {"symbol": "股票代码", "eps": "每股收益（可选）", "bvps": "每股净资产（可选）"},
             {"symbol": "股票代码", "graham_number": "格雷厄姆数"}
         ),
-        (
-            "industry_comparison",
-            "对比股票与行业估值",
-            "get_industry_comparison",
-            {"symbol": "股票代码", "industry_name": "行业名称"},
-            {"symbol": "股票代码", "industry_name": "行业名称", "stock_pe": "股票 PE", "industry_pe": "行业 PE", "pe_ratio": "PE 比值", "undervalued": "是否低估"}
-        ),
     ]
     
     def __init__(self):
@@ -102,7 +95,6 @@ class ValuationTool(BaseTool):
             "get_valuation_range": self.get_valuation_range,
             "calculate_dcf": self.calculate_dcf,
             "calculate_graham_number": self.calculate_graham_number,
-            "get_industry_comparison": self.get_industry_comparison,
         }
     
     def get_metrics(self, symbol: str) -> Dict[str, Any]:
@@ -346,44 +338,7 @@ class ValuationTool(BaseTool):
         except Exception as e:
             logger.error(f"计算股票 {symbol} 格雷厄姆数失败：{e}")
             return {"error": str(e), "symbol": symbol}
-    
-    def get_industry_comparison(self, symbol: str, industry_name: str) -> Dict[str, Any]:
-        """
-        对比股票与行业估值
-        
-        Args:
-            symbol: 股票代码
-            industry_name: 行业名称
-        
-        Returns:
-            估值对比数据
-        """
-        try:
-            logger.info(f"对比股票 {symbol} 与行业 {industry_name} 估值")
-            
-            comparison = self.valuation_service.compare_with_industry(
-                symbol=symbol,
-                industry_name=industry_name
-            )
-            
-            if not comparison:
-                logger.warning(f"股票 {symbol} 与行业 {industry_name} 估值对比结果为空")
-                return {"symbol": symbol, "industry_name": industry_name, "data": {}}
-            
-            result = {
-                "symbol": symbol,
-                "industry_name": industry_name,
-                "data": comparison,
-                "analysis": self._analyze_valuation_comparison(comparison)
-            }
-            
-            logger.info(f"股票 {symbol} 与行业 {industry_name} 估值对比成功")
-            return result
-            
-        except Exception as e:
-            logger.error(f"对比股票 {symbol} 与行业 {industry_name} 估值失败：{e}")
-            return {"error": str(e), "symbol": symbol, "industry_name": industry_name}
-    
+
     def _df_to_dict_list(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
         """
         将 DataFrame 转换为字典列表
