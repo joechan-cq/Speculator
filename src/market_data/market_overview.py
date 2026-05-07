@@ -9,6 +9,70 @@ import pandas as pd
 from typing import Dict, Any, Optional, List
 from datetime import datetime
 
+# 大宗商品商品代码映射字典（郑州商品交易所、大连商品交易所、上海期货交易所）
+COMMODITY_NAME_MAP = {
+    # 大连商品交易所
+    'A': '豆一',
+    'B': '豆二',
+    'C': '玉米',
+    'CS': '玉米淀粉',
+    'EB': '苯乙烯',
+    'EG': '乙二醇',
+    'I': '铁矿石',
+    'J': '焦炭',
+    'JD': '鸡蛋',
+    'JM': '焦煤',
+    'L': '塑料',
+    'LH': '生猪',
+    'M': '豆粕',
+    'P': '棕榈油',
+    'PP': '聚丙烯',
+    'V': 'PVC',
+    'Y': '豆油',
+    
+    # 郑州商品交易所
+    'CF': '棉花',
+    'CY': '棉纱',
+    'FG': '玻璃',
+    'MA': '甲醇',
+    'OI': '菜籽油',
+    'PF': '短纤',
+    'PM': '普麦',
+    'PX': '对二甲苯',
+    'RM': '菜籽粕',
+    'SA': '纯碱',
+    'SF': '硅铁',
+    'SH': '烧碱',
+    'SM': '锰硅',
+    'SR': '白糖',
+    'TA': 'PTA',
+    'UR': '尿素',
+    'WH': '强麦',
+    
+    # 上海期货交易所
+    'AG': '白银',
+    'AL': '沪铝',
+    'AU': '黄金',
+    'BR': '溴苯',
+    'BU': '沥青',
+    'CU': '沪铜',
+    'FU': '燃油',
+    'HC': '热卷',
+    'NI': '沪镍',
+    'PB': '沪铅',
+    'RB': '螺纹钢',
+    'RU': '橡胶',
+    'SN': '沪锡',
+    'SP': '纸浆',
+    'SS': '不锈钢',
+    'WR': '线材',
+    'ZN': '沪锌',
+    
+    # 广州期货交易所
+    'LC': '碳酸锂',
+    'SI': '工业硅',
+}
+
 from ..monitor.logger import get_market_data_logger
 
 logger = get_market_data_logger()
@@ -33,39 +97,34 @@ class MarketOverviewService:
             - fall_count: 下跌家数
             - limit_up: 涨停家数
             - limit_down: 跌停家数
-            - northbound_flow: 北向资金净流入（亿）
+            - sentiment: 市场情绪评价（偏暖/中性/偏冷）
+            - date: 统计日期
         """
         try:
             result = {}
             
-            # 1. 获取涨跌家数
+            # 获取涨跌家数
             try:
                 sentiment_df = ak.stock_market_activity_legu()
                 if not sentiment_df.empty:
                     for _, row in sentiment_df.iterrows():
-                        if '上涨' in str(row.get('item', '')):
-                            result['rise_count'] = int(row.get('value', 0))
-                        elif '下跌' in str(row.get('item', '')):
-                            result['fall_count'] = int(row.get('value', 0))
-                        elif '涨停' in str(row.get('item', '')):
-                            result['limit_up'] = int(row.get('value', 0))
-                        elif '跌停' in str(row.get('item', '')):
-                            result['limit_down'] = int(row.get('value', 0))
+                        item_name = str(row.get('item', ''))
+                        item_value = row.get('value', 0)
+                        
+                        if '上涨' in item_name and '涨停' not in item_name:
+                            result['rise_count'] = int(item_value) if item_value else 0
+                        elif '下跌' in item_name and '跌停' not in item_name:
+                            result['fall_count'] = int(item_value) if item_value else 0
+                        elif '涨停' in item_name and '真实' not in item_name and 'st' not in item_name.lower():
+                            result['limit_up'] = int(item_value) if item_value else 0
+                        elif '跌停' in item_name and '真实' not in item_name and 'st' not in item_name.lower():
+                            result['limit_down'] = int(item_value) if item_value else 0
+                        elif item_name == '统计日期':
+                            result['date'] = str(item_value)
             except Exception as e:
                 logger.warning(f"获取涨跌家数失败：{e}")
             
-            # 2. 获取北向资金（使用 stock_hsgt_hist_em）
-            try:
-                northbound_df = ak.stock_hsgt_hist_em()
-                if not northbound_df.empty:
-                    latest = northbound_df.iloc[0]
-                    flow = latest.get('当日资金流入', 0)
-                    result['northbound_flow'] = float(flow) if flow else 0
-            except Exception as e:
-                logger.warning(f"获取北向资金失败：{e}")
-                result['northbound_flow'] = 0
-            
-            # 3. 计算市场情绪评价
+            # 计算市场情绪评价
             rise_count = result.get('rise_count', 0)
             fall_count = result.get('fall_count', 0)
             total = rise_count + fall_count
@@ -88,76 +147,175 @@ class MarketOverviewService:
             logger.error(f"获取市场情绪失败：{e}")
             return {}
     
-    def get_global_indices(self) -> pd.DataFrame:
+    def get_global_indices(self) -> List[Dict[str, Any]]:
         """
         获取全球主要股指行情
         
         Returns:
-            全球股指 DataFrame
+            全球股指列表，每个元素是一个字典
+            
+        数据字段:
+            - 代码：指数代码
+            - 名称：指数名称
+            - 最新价：当前价格
+            - 涨跌额：涨跌金额
+            - 涨跌幅：涨跌百分比
+            - 开盘价、最高价、最低价、昨收价
+            - 振幅：日内振幅
+            - 最新行情时间：数据更新时间
         """
         try:
-            result = pd.DataFrame()
+            # 获取全球股指数据
+            df = ak.index_global_spot_em()
             
-            # 尝试获取外盘数据
-            try:
-                df = ak.futures_global_commodity_ranking()
-                if df is not None and not df.empty:
-                    result = df
-            except Exception as e:
-                logger.warning(f"获取全球股指失败：{e}")
+            if df is None or df.empty:
+                logger.warning("获取全球股指数据为空")
+                return []
             
-            return result
+            # 将日期列转换为字符串
+            date_columns = [col for col in df.columns if '日期' in col or 'date' in col.lower() or '时间' in col]
+            for col in date_columns:
+                df[col] = df[col].astype(str)
+            
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            # 过滤掉值为 nan 的属性
+            import math
+            filtered_result = []
+            for record in result:
+                filtered_record = {
+                    key: value for key, value in record.items() 
+                    if not (isinstance(value, float) and math.isnan(value))
+                }
+                filtered_result.append(filtered_record)
+            
+            logger.info(f"获取全球股指成功，共 {len(filtered_result)} 个指数")
+            return filtered_result
             
         except Exception as e:
             logger.error(f"获取全球股指失败：{e}")
-            return pd.DataFrame()
+            return []
     
-    def get_commodity_prices(self) -> Dict[str, Any]:
+    def get_commodity_prices(self) -> List[Dict[str, Any]]:
         """
-        获取大宗商品价格
+        获取大宗商品现货价格
         
         Returns:
-            大宗商品价格字典
+            大宗商品价格列表，每个元素是一个字典
+            
+        数据字段:
+            - date: 日期
+            - symbol: 商品代码
+            - symbol_name: 商品名称（中文）
+            - spot_price: 现货价格
+            - near_contract: 近月合约
+            - near_contract_price: 近月合约价格
+            - dominant_contract: 主力合约
+            - dominant_contract_price: 主力合约价格
+            - near_basis: 近月基差
+            - dom_basis: 主力基差
         """
         try:
-            result = {}
+            # 获取大宗商品现货价格
+            df = ak.futures_spot_price()
             
-            try:
-                df = ak.futures_global_commodity_ranking()
-                if df is not None and not df.empty:
-                    result['commodity_data'] = df.to_dict('records')
-            except Exception as e:
-                logger.warning(f"获取大宗商品价格失败：{e}")
+            if df is None or df.empty:
+                logger.warning("大宗商品价格数据为空")
+                return []
             
-            return result
+            # 添加商品名称列
+            df['symbol_name'] = df['symbol'].map(lambda x: COMMODITY_NAME_MAP.get(x, x))
+            
+            # 将日期列转换为字符串
+            if 'date' in df.columns:
+                df['date'] = df['date'].astype(str)
+            
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            # 过滤掉值为 nan 的属性
+            import math
+            filtered_result = []
+            for record in result:
+                filtered_record = {
+                    key: value for key, value in record.items() 
+                    if not (isinstance(value, float) and math.isnan(value))
+                }
+                filtered_result.append(filtered_record)
+            
+            logger.info(f"获取大宗商品价格成功，共 {len(filtered_result)} 个商品")
+            return filtered_result
             
         except Exception as e:
             logger.error(f"获取大宗商品价格失败：{e}")
-            return {}
+            return []
     
-    def get_exchange_rate(self) -> Dict[str, float]:
+    def get_exchange_rate(self) -> Dict[str, Any]:
         """
-        获取人民币汇率
+        获取人民币汇率（最近 7 天）
         
         Returns:
             汇率字典
             
         数据字段:
-            - usd_cny: 美元/人民币
+            - usd_cny: 美元/人民币最新中间价
+            - data: 最近 7 天的汇率数据列表
         """
         try:
-            df = ak.currency_boc_sina(symbol="美元")
+            from datetime import datetime, timedelta
+            
+            # 计算最近 7 天的日期
+            end_date = datetime.now()
+            start_date = end_date - timedelta(days=7)
+            
+            start_str = start_date.strftime('%Y%m%d')
+            end_str = end_date.strftime('%Y%m%d')
+            
+            # 获取最近 7 天的汇率数据
+            df = ak.currency_boc_sina(symbol='美元', start_date=start_str, end_date=end_str)
             
             if df is None or df.empty:
-                return {"usd_cny": 0}
+                logger.warning("汇率数据为空")
+                return {"usd_cny": 0, "data": []}
             
-            latest_rate = float(df.iloc[-1].get('中间价', 0))
+            # 转换为字典列表
+            df['日期'] = df['日期'].astype(str)
+            data_list = df.to_dict(orient='records')
             
-            return {"usd_cny": latest_rate}
+            # 过滤 NaN 值
+            import math
+            filtered_data = []
+            for record in data_list:
+                filtered_record = {
+                    key: value for key, value in record.items() 
+                    if not (isinstance(value, float) and math.isnan(value))
+                }
+                filtered_data.append(filtered_record)
+            
+            # 获取最新汇率（最后一行的央行中间价）
+            latest_rate = 0
+            for idx in range(len(df) - 1, -1, -1):
+                middle_rate = df.iloc[idx].get('央行中间价')
+                if middle_rate is not None and not (isinstance(middle_rate, float) and math.isnan(middle_rate)):
+                    latest_rate = float(middle_rate)
+                    break
+            
+            # 如果没有央行中间价，使用汇买价
+            if latest_rate == 0:
+                latest_rate = float(df.iloc[-1].get('中行汇买价', 0))
+            
+            result = {
+                "usd_cny": latest_rate,
+                "data": filtered_data
+            }
+            
+            logger.info(f"获取汇率成功：{latest_rate}")
+            return result
             
         except Exception as e:
             logger.error(f"获取汇率失败：{e}")
-            return {"usd_cny": 0}
+            return {"usd_cny": 0, "data": []}
     
     def get_market_overview(self) -> Dict[str, Any]:
         """
@@ -179,8 +337,8 @@ class MarketOverviewService:
             
             # 全球市场
             global_indices = self.get_global_indices()
-            if not global_indices.empty:
-                result['global_indices'] = global_indices.to_dict('records')
+            if global_indices:
+                result['global_indices'] = global_indices
             
             # 大宗商品
             commodities = self.get_commodity_prices()
