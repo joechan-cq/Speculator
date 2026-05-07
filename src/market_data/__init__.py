@@ -801,26 +801,6 @@ def get_valuation(symbol: str) -> Dict[str, Any]:
     service = ValuationDataService()
     return service.get_stock_valuation(symbol)
 
-
-# 便捷函数：计算 DCF
-def calculate_dcf(
-    symbol: str,
-    free_cash_flow: float,
-    growth_rate: float = 0.15,
-    discount_rate: float = 0.10,
-    terminal_growth: float = 0.03
-) -> Dict[str, Any]:
-    """计算 DCF 估值"""
-    service = ValuationDataService()
-    return service.calculate_dcf(
-        symbol,
-        free_cash_flow,
-        growth_rate,
-        discount_rate,
-        terminal_growth
-    )
-
-
 # 便捷函数：获取资金流向
 def get_capital_flow(symbol: str) -> Dict[str, Any]:
     """获取股票资金流向"""

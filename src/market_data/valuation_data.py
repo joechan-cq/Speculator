@@ -7,7 +7,7 @@ Valuation Data Service
 import akshare as ak
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 from ..monitor.logger import get_market_data_logger
 
@@ -21,58 +21,67 @@ class ValuationDataService:
         """初始化估值数据服务"""
         pass
     
-    def get_stock_pe_pb(self, symbol: str) -> pd.DataFrame:
+    def get_stock_pe_pb(self, symbol: str) -> List[Dict[str, Any]]:
         """
-        获取股票 PE/PB 数据（使用同花顺 iFinD 数据源）
+        获取股票 PE/PB 数据（使用东方财富数据源）
         
         Args:
-            symbol: 股票代码（如 "000001"）
+            symbol: 股票代码（如 "600000"）
         
         Returns:
             PE/PB 数据 DataFrame
             
         数据字段示例:
-            - 市盈率（PE）
-            - 市净率（PB）
-            - 市盈率（TTM）
-            - 市净率（MRQ）
+            - 数据日期
+            - 当日收盘价
+            - 当日涨跌幅
+            - PE(TTM): 滚动市盈率
+            - PE(静): 静态市盈率
+            - 市净率: PB
+            - PEG 值
+            - 市现率
+            - 市销率
         """
         try:
-            # 尝试使用同花顺数据源
-            df = ak.stock_profile_cninfo(symbol=symbol)
+            # 使用东方财富估值数据 API
+            df = ak.stock_value_em(symbol=symbol)
             
             if df is None or df.empty:
-                logger.warning(f"股票 {symbol} 基础数据为空")
-                return pd.DataFrame()
+                logger.warning(f"股票 {symbol} 估值数据为空")
+                return []
             
-            # 从基础数据中提取估值信息
-            result = pd.DataFrame([{
-                '市盈率': df.iloc[0].get('市盈率', 0),
-                '市净率': df.iloc[0].get('市净率', 0),
-                '市盈率 TTM': df.iloc[0].get('市盈率 TTM', 0),
-                '市净率 MRQ': df.iloc[0].get('市净率 MRQ', 0),
-            }])
+            # 重命名列以匹配原有字段
+            df = df.rename(columns={
+                'PE(TTM)': '市盈率 TTM',
+                'PE(静)': '市盈率',
+                '市净率': '市净率',
+                'PEG 值': 'PEG',
+                '市销率': '市销率',
+                '市现率': '市现率'
+            })
+            # 将日期列转换为字符串
+            if '数据日期' in df.columns:
+                df['数据日期'] = df['数据日期'].astype(str)
             
-            logger.info(f"获取股票 {symbol} PE/PB 成功")
-            return result
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            # 过滤掉值为 nan 的属性
+            import math
+            filtered_result = []
+            for record in result:
+                filtered_record = {
+                    key: value for key, value in record.items() 
+                    if not (isinstance(value, float) and math.isnan(value))
+                }
+                filtered_result.append(filtered_record)
+            
+            logger.info(f"获取股票 {symbol} PE/PB 成功，共 {len(filtered_result)} 条记录")
+            return filtered_result
             
         except Exception as e:
             logger.error(f"获取股票 {symbol} PE/PB 失败：{e}")
-            # 如果同花顺失败，尝试使用乐咕乐股数据
-            try:
-                # 乐咕乐股提供市场平均 PE/PB
-                df = ak.stock_market_pe_lg(symbol='上证')
-                if df is not None and not df.empty:
-                    result = pd.DataFrame([{
-                        '市盈率': df.iloc[-1].get('市盈率', 0),
-                        '市净率': df.iloc[-1].get('市净率', 0),
-                    }])
-                    logger.info(f"使用乐咕乐股获取 {symbol} PE/PB 成功（市场平均）")
-                    return result
-            except Exception as e2:
-                logger.error(f"乐咕乐股获取 PE/PB 也失败：{e2}")
-            
-            return pd.DataFrame()
+            return []
     
     def get_stock_valuation(self, symbol: str) -> Dict[str, Any]:
         """
@@ -86,19 +95,20 @@ class ValuationDataService:
         """
         try:
             # 获取 PE/PB 数据
-            pe_pb_df = self.get_stock_pe_pb(symbol)
-            
-            if pe_pb_df.empty:
+            pe_pb_list = self.get_stock_pe_pb(symbol)
+            if not pe_pb_list:
                 return {}
             
-            latest = pe_pb_df.iloc[0]
+            # 获取最新一期的估值数据
+            latest = pe_pb_list[-1]
             
             valuation = {
                 "pe": float(latest.get("市盈率", 0)),
                 "pe_ttm": float(latest.get("市盈率 TTM", 0)),
                 "pb": float(latest.get("市净率", 0)),
-                "ps": float(latest.get("市销率", 0)) if "市销率" in latest.index else 0,
-                "peg": float(latest.get("PEG", 0)) if "PEG" in latest.index else 0,
+                "ps": float(latest.get("市销率", 0)) if latest.get("市销率") is not None else 0,
+                "peg": float(latest.get("PEG", 0)) if latest.get("PEG") is not None else 0,
+                "pcf": float(latest.get("市现率", 0)) if latest.get("市现率") is not None else 0,
             }
             
             logger.info(f"获取股票 {symbol} 估值指标成功")
@@ -111,87 +121,108 @@ class ValuationDataService:
     def get_pe_history(
         self,
         symbol: str,
-        years: int = 5
-    ) -> pd.DataFrame:
+        months: int = 1
+    ) -> List[Dict[str, Any]]:
         """
         获取历史 PE 数据
         
         Args:
             symbol: 股票代码
-            years: 年数
+            months: 月数
         
         Returns:
-            历史 PE DataFrame
+            历史 PE 数据列表
         """
         try:
-            # 使用同花顺数据源获取历史估值
-            df = ak.stock_financial_analysis_indicator(symbol=symbol)
+            # 获取完整的 PE/PB 历史数据
+            data_list = self.get_stock_pe_pb(symbol)
             
-            if df is None or df.empty:
-                logger.warning(f"股票 {symbol} 财务指标数据为空")
-                return pd.DataFrame()
+            if not data_list:
+                logger.warning(f"股票 {symbol} 估值数据为空")
+                return []
             
             # 提取市盈率相关列
-            pe_columns = [col for col in df.columns if '市盈率' in col or 'PE' in col.upper()]
-            if not pe_columns:
-                logger.warning(f"股票 {symbol} 没有市盈率历史数据")
-                return pd.DataFrame()
+            pe_columns = ['数据日期', '市盈率 TTM', '市盈率']
             
-            # 取最近 years 年数据
-            df = df.head(years * 4)  # 季度数据
+            # 检查是否有 PE 数据
+            if len(data_list) > 0:
+                has_pe = any(col in data_list[0] for col in pe_columns[1:])
+                if not has_pe:
+                    logger.warning(f"股票 {symbol} 没有市盈率历史数据")
+                    return []
             
-            logger.info(f"获取股票 {symbol} 历史 PE 成功，共 {len(df)} 条记录")
-            return df[pe_columns]
+            # 按日期排序（倒序）
+            from datetime import datetime, timedelta
+            cutoff_date = datetime.now() - timedelta(days=months*30)
+            
+            filtered_data = []
+            for record in data_list:
+                if '数据日期' in record:
+                    try:
+                        record_date = pd.to_datetime(record['数据日期'])
+                        if record_date >= cutoff_date:
+                            # 只保留 PE 相关列
+                            filtered_record = {
+                                col: record[col] for col in pe_columns 
+                                if col in record and record[col] is not None
+                            }
+                            if filtered_record:
+                                filtered_data.append(filtered_record)
+                    except Exception:
+                        continue
+            
+            # 按日期倒序排序
+            filtered_data.sort(key=lambda x: x.get('数据日期', ''), reverse=True)
+            
+            logger.info(f"获取股票 {symbol} 历史 PE 成功，共 {len(filtered_data)} 条记录（{months}个月）")
+            return filtered_data
             
         except Exception as e:
             logger.error(f"获取股票 {symbol} 历史 PE 失败：{e}")
-            return pd.DataFrame()
-            
-        except Exception as e:
-            logger.error(f"获取股票 {symbol} 历史 PE 失败：{e}")
-            return pd.DataFrame()
+            return []
     
     def calculate_pe_percentile(
         self,
         symbol: str,
-        years: int = 5
+        months: int = 1
     ) -> Dict[str, float]:
         """
         计算当前 PE 在历史中的分位点
         
         Args:
             symbol: 股票代码
-            years: 历史年数
+            months: 历史月数
         
         Returns:
             分位点字典
         """
         try:
-            pe_history = self.get_pe_history(symbol, years)
+            pe_history = self.get_pe_history(symbol, months)
             
-            if pe_history.empty:
+            if not pe_history:
                 return {}
             
-            current_pe = float(pe_history.iloc[0].get("市盈率", 0))
+            current_pe = float(pe_history[0].get("市盈率", 0))
             
             if current_pe <= 0:
                 return {}
             
             # 计算分位点
-            historical_pe = pe_history["市盈率"].dropna()
+            historical_pe = [record.get("市盈率", 0) for record in pe_history if record.get("市盈率") is not None]
             
-            if len(historical_pe) == 0:
+            if not historical_pe:
                 return {}
             
-            percentile = (historical_pe < current_pe).mean() * 100
+            # 计算当前 PE 在历史中的百分位
+            percentile = sum(1 for pe in historical_pe if pe < current_pe) / len(historical_pe) * 100
             
             result = {
                 "current_pe": current_pe,
                 "percentile": percentile,
-                "pe_min": float(historical_pe.min()),
-                "pe_max": float(historical_pe.max()),
-                "pe_median": float(historical_pe.median()),
-                "pe_mean": float(historical_pe.mean()),
+                "pe_min": float(min(historical_pe)),
+                "pe_max": float(max(historical_pe)),
+                "pe_median": float(sorted(historical_pe)[len(historical_pe)//2]),
+                "pe_mean": float(sum(historical_pe) / len(historical_pe)),
             }
             
             logger.info(f"股票 {symbol} 当前 PE 分位点：{percentile:.2f}%")
@@ -200,186 +231,24 @@ class ValuationDataService:
         except Exception as e:
             logger.error(f"计算 PE 分位点失败：{e}")
             return {}
-    
-    def get_industry_valuation(
-        self,
-        industry_name: str
-    ) -> pd.DataFrame:
-        """
-        获取行业估值数据
-        
-        Args:
-            industry_name: 行业名称
-        
-        Returns:
-            行业估值 DataFrame
-        """
-        try:
-            df = ak.stock_board_industry_pe_em(symbol=industry_name)
-            
-            if df is None or df.empty:
-                logger.warning(f"行业 {industry_name} 估值数据为空")
-                return pd.DataFrame()
-            
-            logger.info(f"获取行业 {industry_name} 估值成功")
-            return df
-            
-        except Exception as e:
-            logger.error(f"获取行业 {industry_name} 估值失败：{e}")
-            return pd.DataFrame()
-    
-    def compare_with_industry(
+
+    def get_pe_valuation_range(
         self,
         symbol: str,
-        industry_name: str
-    ) -> Dict[str, Any]:
-        """
-        对比股票与行业估值
-        
-        Args:
-            symbol: 股票代码
-            industry_name: 行业名称
-        
-        Returns:
-            估值对比字典
-        """
-        try:
-            # 获取股票估值
-            stock_valuation = self.get_stock_valuation(symbol)
-            
-            # 获取行业估值
-            industry_valuation = self.get_industry_valuation(industry_name)
-            
-            if not stock_valuation or industry_valuation.empty:
-                return {}
-            
-            industry_pe = float(industry_valuation.iloc[0].get("市盈率", 0))
-            industry_pb = float(industry_valuation.iloc[0].get("市净率", 0))
-            
-            comparison = {
-                "stock_pe": stock_valuation.get("pe", 0),
-                "industry_pe": industry_pe,
-                "pe_ratio": stock_valuation.get("pe", 0) / industry_pe if industry_pe > 0 else 0,
-                
-                "stock_pb": stock_valuation.get("pb", 0),
-                "industry_pb": industry_pb,
-                "pb_ratio": stock_valuation.get("pb", 0) / industry_pb if industry_pb > 0 else 0,
-                
-                "undervalued": stock_valuation.get("pe", 0) < industry_pe,
-            }
-            
-            logger.info(f"股票 {symbol} PE 相对行业比值：{comparison['pe_ratio']:.2f}")
-            return comparison
-            
-        except Exception as e:
-            logger.error(f"估值对比失败：{e}")
-            return {}
-    
-    def calculate_dcf(
-        self,
-        symbol: str,
-        free_cash_flow: float,
-        growth_rate: float = 0.15,
-        discount_rate: float = 0.10,
-        terminal_growth: float = 0.03,
-        shares_outstanding: float = None,
-        projection_years: int = 5
-    ) -> Dict[str, Any]:
-        """
-        计算 DCF（现金流折现）估值
-        
-        Args:
-            symbol: 股票代码
-            free_cash_flow: 自由现金流（亿元）
-            growth_rate: 预期增长率（默认 15%）
-            discount_rate: 折现率（默认 10%）
-            terminal_growth: 永续增长率（默认 3%）
-            shares_outstanding: 总股本（亿股）
-            projection_years: 预测年数（默认 5 年）
-        
-        Returns:
-            DCF 估值结果
-        """
-        try:
-            # 预测未来现金流
-            projected_cf = []
-            for year in range(1, projection_years + 1):
-                cf = free_cash_flow * (1 + growth_rate) ** year
-                projected_cf.append(cf)
-            
-            # 计算现值
-            pv_list = []
-            for year, cf in enumerate(projected_cf, 1):
-                pv = cf / (1 + discount_rate) ** year
-                pv_list.append(pv)
-            
-            sum_pv = sum(pv_list)
-            
-            # 计算终值
-            terminal_cf = projected_cf[-1] * (1 + terminal_growth)
-            terminal_value = terminal_cf / (discount_rate - terminal_growth)
-            pv_terminal = terminal_value / (1 + discount_rate) ** projection_years
-            
-            # 企业价值
-            enterprise_value = sum_pv + pv_terminal
-            
-            # 每股价值
-            if shares_outstanding and shares_outstanding > 0:
-                value_per_share = enterprise_value / shares_outstanding
-            else:
-                # 尝试从数据源获取股本
-                try:
-                    df = ak.stock_individual_info_em(symbol=symbol)
-                    if not df.empty:
-                        if '总股本' in df['项目'].values:
-                            shares_str = df[df['项目'] == '总股本']['值'].iloc[0]
-                            shares_outstanding = float(shares_str.replace('亿股', ''))
-                            value_per_share = enterprise_value / shares_outstanding
-                        else:
-                            value_per_share = None
-                    else:
-                        value_per_share = None
-                except Exception:
-                    value_per_share = None
-            
-            result = {
-                "enterprise_value": enterprise_value,
-                "sum_pv_projected_cf": sum_pv,
-                "pv_terminal_value": pv_terminal,
-                "terminal_value": terminal_value,
-                "value_per_share": value_per_share,
-                "assumptions": {
-                    "growth_rate": growth_rate,
-                    "discount_rate": discount_rate,
-                    "terminal_growth": terminal_growth,
-                    "projection_years": projection_years
-                }
-            }
-            
-            logger.info(f"DCF 估值完成，企业价值：{enterprise_value:.2f} 亿元")
-            return result
-            
-        except Exception as e:
-            logger.error(f"DCF 估值计算失败：{e}")
-            return {}
-    
-    def get_valuation_range(
-        self,
-        symbol: str,
-        method: str = "pe"
+        months: int = 1
     ) -> Dict[str, float]:
         """
-        获取估值区间（基于历史分位点）
+        获取pe估值区间（基于历史分位点）
         
         Args:
             symbol: 股票代码
-            method: 估值方法（pe/pb/ps）
+            months: 历史月数
         
         Returns:
             估值区间字典
         """
         try:
-            pe_percentile = self.calculate_pe_percentile(symbol, years=5)
+            pe_percentile = self.calculate_pe_percentile(symbol, months)
             
             if not pe_percentile:
                 return {}
@@ -415,52 +284,9 @@ class ValuationDataService:
                 }
             }
             
-            logger.info(f"股票 {symbol} 估值水平：{level}（{percentile:.1f}%分位）")
+            logger.info(f"股票 {symbol} pe估值水平：{level}（{percentile:.1f}%分位）")
             return result
             
         except Exception as e:
             logger.error(f"获取估值区间失败：{e}")
             return {}
-    
-    def calculate_graham_number(
-        self,
-        symbol: str,
-        eps: float = None,
-        bvps: float = None
-    ) -> Optional[float]:
-        """
-        计算格雷厄姆数（合理估值）
-        
-        Args:
-            symbol: 股票代码
-            eps: 每股收益（可选）
-            bvps: 每股净资产（可选）
-        
-        Returns:
-            格雷厄姆数
-        """
-        try:
-            # 如果没有提供 EPS 和 BVPS，尝试从数据源获取
-            if eps is None or bvps is None:
-                try:
-                    df = ak.stock_financial_analysis_indicator_em(symbol=symbol)
-                    if not df.empty:
-                        if eps is None and '基本每股收益' in df.columns:
-                            eps = float(df.iloc[0]['基本每股收益'])
-                        if bvps is None and '每股净资产' in df.columns:
-                            bvps = float(df.iloc[0]['每股净资产'])
-                except Exception:
-                    return None
-            
-            if eps is None or bvps is None or eps <= 0 or bvps <= 0:
-                return None
-            
-            # 格雷厄姆数 = sqrt(22.5 * EPS * BVPS)
-            graham_number = np.sqrt(22.5 * eps * bvps)
-            
-            logger.info(f"股票 {symbol} 格雷厄姆数：{graham_number:.2f}")
-            return graham_number
-            
-        except Exception as e:
-            logger.error(f"计算格雷厄姆数失败：{e}")
-            return None
