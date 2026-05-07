@@ -769,23 +769,6 @@ def get_capital_flow_service() -> CapitalFlowService:
     """获取资金流向服务实例"""
     return CapitalFlowService()
 
-
-# 便捷函数：获取三大财务报表
-def get_financial_statements(symbol: str, report_type: str = "report") -> Dict[str, pd.DataFrame]:
-    """
-    获取三大财务报表
-    
-    Args:
-        symbol: 股票代码
-        report_type: 报表类型
-    
-    Returns:
-        三大报表字典
-    """
-    service = FinancialDataService()
-    return service.get_all_financial_statements(symbol, report_type)
-
-
 # 便捷函数：获取财务指标
 def get_financial_indicators(symbol: str) -> pd.DataFrame:
     """获取财务指标"""
