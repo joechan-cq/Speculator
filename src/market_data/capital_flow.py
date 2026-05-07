@@ -5,8 +5,7 @@ Capital Flow Service
 """
 
 import akshare as ak
-import pandas as pd
-from typing import Dict, Any
+from typing import Dict, Any, List
 
 from ..monitor.logger import get_market_data_logger
 
@@ -20,7 +19,7 @@ class CapitalFlowService:
         """初始化资金流向服务"""
         pass
     
-    def get_stock_fund_flow(self, symbol: str) -> pd.DataFrame:
+    def get_stock_fund_flow(self, symbol: str) -> List[Dict[str, Any]]:
         """
         获取个股资金流向
         
@@ -28,14 +27,15 @@ class CapitalFlowService:
             symbol: 股票代码（如 "600519"）
         
         Returns:
-            资金流 DataFrame（按日期降序排序，最新数据在第一行）
+            资金流列表，每个元素是一个字典
             
         数据字段示例:
-            - 主力净流入 - 净额
-            - 超大单净流入 - 净额
-            - 大单净流入 - 净额
-            - 中单净流入 - 净额
-            - 小单净流入 - 净额
+            - 日期、收盘价、涨跌幅
+            - 主力净流入 - 净额、主力净流入 - 净占比
+            - 超大单净流入 - 净额、超大单净流入 - 净占比
+            - 大单净流入 - 净额、大单净流入 - 净占比
+            - 中单净流入 - 净额、中单净流入 - 净占比
+            - 小单净流入 - 净额、小单净流入 - 净占比
         """
         try:
             # 根据股票代码前缀判断市场
@@ -44,13 +44,20 @@ class CapitalFlowService:
             
             if df is None or df.empty:
                 logger.warning(f"股票 {symbol} 资金流数据为空")
-                return pd.DataFrame()
+                return []
             
             # 按日期降序排序，最新数据在第一行
             df = df.sort_values('日期', ascending=False).reset_index(drop=True)
             
-            logger.info(f"获取股票 {symbol} 资金流成功")
-            return df
+            # 将日期列转换为字符串
+            if '日期' in df.columns:
+                df['日期'] = df['日期'].astype(str)
+            
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            logger.info(f"获取股票 {symbol} 资金流成功，共 {len(result)} 条记录")
+            return result
             
         except Exception as e:
             error_msg = str(e)
@@ -62,7 +69,7 @@ class CapitalFlowService:
             elif "代码" in error_msg or "stock" in error_msg:
                 logger.warning(f"股票代码 {symbol} 可能无效或市场代码错误（应为 sh/sz）")
             
-            return pd.DataFrame()
+            return []
     
     def get_main_force_flow(self, symbol: str) -> Dict[str, Any]:
         """
@@ -75,13 +82,13 @@ class CapitalFlowService:
             主力资金流字典
         """
         try:
-            df = self.get_stock_fund_flow(symbol)
+            fund_flow_list = self.get_stock_fund_flow(symbol)
             
-            if df.empty:
+            if not fund_flow_list:
                 return {}
             
-            # 获取最新数据（已按日期降序排序，iloc[0] 是最新）
-            latest = df.iloc[0]
+            # 获取最新数据（已按日期降序排序，第 1 条是最新）
+            latest = fund_flow_list[0]
             
             # 获取实际的字段名（避免字符编码问题）
             field_names = {
@@ -92,18 +99,18 @@ class CapitalFlowService:
                 'small': None
             }
             
-            for col in df.columns:
-                if '净额' in col and '占比' not in col:
-                    if '主力' in col:
-                        field_names['main_force'] = col
-                    elif '超大单' in col:
-                        field_names['super_large'] = col
-                    elif '大单' in col:
-                        field_names['large'] = col
-                    elif '中单' in col:
-                        field_names['medium'] = col
-                    elif '小单' in col:
-                        field_names['small'] = col
+            for key in latest.keys():
+                if '净额' in key and '占比' not in key:
+                    if '主力' in key:
+                        field_names['main_force'] = key
+                    elif '超大单' in key:
+                        field_names['super_large'] = key
+                    elif '大单' in key:
+                        field_names['large'] = key
+                    elif '中单' in key:
+                        field_names['medium'] = key
+                    elif '小单' in key:
+                        field_names['small'] = key
             
             result = {
                 "main_force_net_inflow": float(latest[field_names['main_force']]),
@@ -122,12 +129,12 @@ class CapitalFlowService:
             logger.error(f"获取主力资金流失败：{e}")
             return {}
 
-    def get_northbound_flow_daily(self) -> pd.DataFrame:
+    def get_northbound_flow_daily(self) -> List[Dict[str, Any]]:
         """
         获取北向资金每日流入数据
         
         Returns:
-            北向资金日度数据 DataFrame（按日期降序排序，最新数据在第一行）
+            北向资金日度数据列表，每个元素是一个字典
             
         数据字段示例:
             - 日期
@@ -146,19 +153,26 @@ class CapitalFlowService:
             
             if df is None or df.empty:
                 logger.warning("北向资金日度数据为空")
-                return pd.DataFrame()
+                return []
             
             # 按日期降序排序，最新数据在第一行
             df = df.sort_values('日期', ascending=False).reset_index(drop=True)
             
-            logger.info(f"获取北向资金日度数据成功，共 {len(df)} 条记录")
-            return df
+            # 将日期列转换为字符串
+            if '日期' in df.columns:
+                df['日期'] = df['日期'].astype(str)
+            
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            logger.info(f"获取北向资金日度数据成功，共 {len(result)} 条记录")
+            return result
             
         except Exception as e:
             logger.error(f"获取北向资金日度数据失败：{e}")
-            return pd.DataFrame()
+            return []
     
-    def get_dragon_tiger_list(self, date: str = None) -> pd.DataFrame:
+    def get_dragon_tiger_list(self, date: str = None) -> List[Dict[str, Any]]:
         """
         获取指定日期的龙虎榜数据
         
@@ -166,7 +180,7 @@ class CapitalFlowService:
             date: 日期（YYYYMMDD 格式，默认为今日）
         
         Returns:
-            龙虎榜 DataFrame
+            龙虎榜列表，每个元素是一个字典
             
         数据字段示例:
             - 代码、名称
@@ -188,16 +202,23 @@ class CapitalFlowService:
             
             if df is None or df.empty:
                 logger.warning(f"{date}龙虎榜数据为空（可能当日无股票上榜）")
-                return pd.DataFrame()
+                return []
             
-            logger.info(f"获取{date}龙虎榜数据成功，共 {len(df)} 条记录")
-            return df
+            # 将日期列转换为字符串
+            if '日期' in df.columns:
+                df['日期'] = df['日期'].astype(str)
+            
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            logger.info(f"获取{date}龙虎榜数据成功，共 {len(result)} 条记录")
+            return result
             
         except Exception as e:
             logger.error(f"获取龙虎榜数据失败：{e}")
-            return pd.DataFrame()
+            return []
     
-    def get_industry_fund_flow_rank(self, symbol: str = "即时") -> pd.DataFrame:
+    def get_industry_fund_flow_rank(self, symbol: str = "即时") -> List[Dict[str, Any]]:
         """
         获取行业资金净流入排行
         
@@ -205,7 +226,7 @@ class CapitalFlowService:
             symbol: 时间周期（"即时"、"3 日"、"5 日"、"10 日"、"20 日"，默认为"即时"）
         
         Returns:
-            行业资金流排行 DataFrame
+            行业资金流排行列表，每个元素是一个字典
             
         数据字段示例:
             - 序号、行业
@@ -219,20 +240,23 @@ class CapitalFlowService:
             
             if df is None or df.empty:
                 logger.warning("行业资金流排行数据为空")
-                return pd.DataFrame()
+                return []
             
             # 按净额排序（净额=净流入）
             if "净额" in df.columns:
                 df = df.sort_values(by="净额", ascending=False)
             
-            logger.info(f"获取行业资金流排行成功（{symbol}），共 {len(df)} 个行业")
-            return df
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            logger.info(f"获取行业资金流排行成功（{symbol}），共 {len(result)} 个行业")
+            return result
             
         except Exception as e:
             logger.error(f"获取行业资金流排行失败：{e}")
-            return pd.DataFrame()
+            return []
     
-    def get_concept_fund_flow(self, symbol: str = "即时") -> pd.DataFrame:
+    def get_concept_fund_flow(self, symbol: str = "即时") -> List[Dict[str, Any]]:
         """
         获取概念板块资金流向排行
         
@@ -240,7 +264,7 @@ class CapitalFlowService:
             symbol: 时间周期（"即时"、"3 日"、"5 日"、"10 日"、"20 日"，默认为"即时"）
         
         Returns:
-            概念资金流排行 DataFrame
+            概念资金流排行列表，每个元素是一个字典
             
         数据字段示例:
             - 序号、行业（概念名称）
@@ -254,11 +278,14 @@ class CapitalFlowService:
             
             if df is None or df.empty:
                 logger.warning("概念板块资金流数据为空")
-                return pd.DataFrame()
+                return []
             
-            logger.info(f"获取概念板块资金流排行成功（{symbol}），共 {len(df)} 个概念")
-            return df
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            logger.info(f"获取概念板块资金流排行成功（{symbol}），共 {len(result)} 个概念")
+            return result
             
         except Exception as e:
             logger.error(f"获取概念板块资金流失败：{e}")
-            return pd.DataFrame()
+            return []

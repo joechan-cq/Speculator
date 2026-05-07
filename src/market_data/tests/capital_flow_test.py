@@ -20,7 +20,6 @@ sys.path.insert(0, str(project_root))
 
 # 现在可以导入模块
 from src.market_data.capital_flow import CapitalFlowService
-import pandas as pd
 
 def test_get_stock_fund_flow():
     """测试获取个股资金流向"""
@@ -33,17 +32,17 @@ def test_get_stock_fund_flow():
     # 测试获取贵州茅台资金流
     symbol = "600519"
     print(f"\n测试股票：{symbol} (贵州茅台)")
-    df = capital_flow.get_stock_fund_flow(symbol)
+    data_list = capital_flow.get_stock_fund_flow(symbol)
     
-    if df is not None and not df.empty:
-        print(f"✓ 获取成功，共 {len(df)} 条记录")
-        print(f"\n数据字段：{df.columns.tolist()}")
+    if data_list and len(data_list) > 0:
+        print(f"✓ 获取成功，共 {len(data_list)} 条记录")
+        print(f"\n数据字段：{list(data_list[0].keys())}")
         print(f"\n最新数据:")
-        print(df.head(1).to_string())
+        print(data_list[0])
     else:
         print("✗ 获取失败或数据为空")
     
-    return df
+    return data_list
 
 
 def test_get_main_force_flow():
@@ -78,17 +77,17 @@ def test_get_northbound_flow_daily():
     capital_flow = CapitalFlowService()
     
     print("\n获取北向资金每日流入数据...")
-    df = capital_flow.get_northbound_flow_daily()
+    data_list = capital_flow.get_northbound_flow_daily()
     
-    if df is not None and not df.empty:
-        print(f"✓ 获取成功，共 {len(df)} 条记录")
-        print(f"\n数据字段：{df.columns.tolist()}")
+    if data_list and len(data_list) > 0:
+        print(f"✓ 获取成功，共 {len(data_list)} 条记录")
+        print(f"\n数据字段：{list(data_list[0].keys())}")
         print(f"\n最新数据:")
-        print(df.head(1).to_string())
+        print(data_list[0])
     else:
         print("✗ 获取失败或数据为空")
     
-    return df
+    return data_list
 
 def test_get_dragon_tiger_list():
     """测试获取龙虎榜数据"""
@@ -100,17 +99,18 @@ def test_get_dragon_tiger_list():
     
     # 测试获取今日龙虎榜
     print("\n获取今日龙虎榜数据...")
-    df = capital_flow.get_dragon_tiger_list()
+    data_list = capital_flow.get_dragon_tiger_list()
     
-    if df is not None and not df.empty:
-        print(f"✓ 获取成功，共 {len(df)} 条记录")
-        print(f"\n数据字段：{df.columns.tolist()}")
+    if data_list and len(data_list) > 0:
+        print(f"✓ 获取成功，共 {len(data_list)} 条记录")
+        print(f"\n数据字段：{list(data_list[0].keys())}")
         print(f"\n前 5 条数据:")
-        print(df.head(5).to_string())
+        for i, item in enumerate(data_list[:5], 1):
+            print(f"\n  {i}. {item}")
     else:
         print("✗ 获取失败或数据为空（可能今日无股票上榜）")
     
-    return df
+    return data_list
 
 def test_get_industry_fund_flow_rank():
     """测试获取行业资金净流入排行"""
@@ -122,17 +122,18 @@ def test_get_industry_fund_flow_rank():
     
     # 测试获取即时行业资金流排行
     print("\n获取即时行业资金流排行...")
-    df = capital_flow.get_industry_fund_flow_rank()
+    data_list = capital_flow.get_industry_fund_flow_rank()
     
-    if df is not None and not df.empty:
-        print(f"✓ 获取成功，共 {len(df)} 个行业")
-        print(f"\n数据字段：{df.columns.tolist()}")
+    if data_list and len(data_list) > 0:
+        print(f"✓ 获取成功，共 {len(data_list)} 个行业")
+        print(f"\n数据字段：{list(data_list[0].keys())}")
         print(f"\n净流入前 10 的行业:")
-        print(df.head(10).to_string())
+        for i, item in enumerate(data_list[:10], 1):
+            print(f"  {i}. {item.get('行业', item)}")
     else:
         print("✗ 获取失败或数据为空")
     
-    return df
+    return data_list
 
 
 def test_get_concept_fund_flow():
@@ -145,17 +146,18 @@ def test_get_concept_fund_flow():
     
     # 测试获取即时概念资金流排行
     print("\n获取即时概念资金流排行...")
-    df = capital_flow.get_concept_fund_flow()
+    data_list = capital_flow.get_concept_fund_flow()
     
-    if df is not None and not df.empty:
-        print(f"✓ 获取成功，共 {len(df)} 个概念")
-        print(f"\n数据字段：{df.columns.tolist()}")
+    if data_list and len(data_list) > 0:
+        print(f"✓ 获取成功，共 {len(data_list)} 个概念")
+        print(f"\n数据字段：{list(data_list[0].keys())}")
         print(f"\n净流入前 10 的概念:")
-        print(df.head(10).to_string())
+        for i, item in enumerate(data_list[:10], 1):
+            print(f"  {i}. {item.get('行业', item)}")
     else:
         print("✗ 获取失败或数据为空")
     
-    return df
+    return data_list
 
 def run_all_tests():
     """运行所有测试"""
@@ -176,9 +178,9 @@ def run_all_tests():
     for test_name, test_func in tests:
         try:
             result = test_func()
-            # DataFrame 的特殊判断
-            if isinstance(result, pd.DataFrame):
-                results.append((test_name, "✓ 通过" if not result.empty else "✗ 失败"))
+            # 列表的特殊判断
+            if isinstance(result, list):
+                results.append((test_name, "✓ 通过" if len(result) > 0 else "✗ 失败"))
             else:
                 results.append((test_name, "✓ 通过" if result else "✗ 失败"))
         except Exception as e:
