@@ -10,7 +10,6 @@ import os
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 sys.path.insert(0, project_root)
 
-import pandas as pd
 from src.market_data.financial_data import FinancialDataService
 
 
@@ -26,17 +25,17 @@ def test_get_balance_sheet():
     symbol = "600519"
     print(f"\n测试股票：{symbol} (贵州茅台)")
     print("报表类型：report (按报告期)")
-    df = financial.get_balance_sheet(symbol)
+    data_list = financial.get_balance_sheet(symbol)
     
-    if df is not None and not df.empty:
-        print(f"✓ 获取成功，共 {len(df)} 条记录")
-        print(f"\n数据字段：{df.columns.tolist()}")
-        # print(f"\n最新数据:")
-        # print(df.head(50).to_string())
+    if data_list and len(data_list) > 0:
+        print(f"✓ 获取成功，共 {len(data_list)} 条记录")
+        print(f"\n数据字段：{list(data_list[0].keys())}")
+        print(f"\n最新数据:")
+        print(data_list[0])
     else:
         print("✗ 获取失败或数据为空")
     
-    return df
+    return data_list
 
 
 def run_all_tests():
@@ -53,9 +52,9 @@ def run_all_tests():
     for test_name, test_func in tests:
         try:
             result = test_func()
-            # DataFrame 的特殊判断
-            if isinstance(result, pd.DataFrame):
-                results.append((test_name, "✓ 通过" if not result.empty else "✗ 失败"))
+            # 列表的特殊判断
+            if isinstance(result, list):
+                results.append((test_name, "✓ 通过" if len(result) > 0 else "✗ 失败"))
             else:
                 results.append((test_name, "✓ 通过" if result else "✗ 失败"))
         except Exception as e:

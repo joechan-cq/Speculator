@@ -6,7 +6,7 @@ Financial Data Service
 
 import akshare as ak
 import pandas as pd
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 
 from ..monitor.logger import get_market_data_logger
 
@@ -24,7 +24,7 @@ class FinancialDataService:
         self, 
         symbol: str, 
         report_type: str = "report"
-    ) -> pd.DataFrame:
+    ) -> List[Dict[str, Any]]:
         """
         获取资产负债表
         
@@ -35,7 +35,7 @@ class FinancialDataService:
                 - "yearly": 按年度
         
         Returns:
-            资产负债表数据 DataFrame
+            资产负债表数据列表，每个元素是一个字典
             
         数据字段示例:
             - 货币资金、应收账款、存货、总资产
@@ -61,14 +61,32 @@ class FinancialDataService:
             
             if df is None or df.empty:
                 logger.warning(f"股票 {symbol} 资产负债表数据为空")
-                return pd.DataFrame()
+                return []
             
-            logger.info(f"获取 {symbol} 资产负债表成功，共 {len(df)} 条记录")
-            return df
+            # 将日期列转换为字符串
+            date_columns = [col for col in df.columns if '日期' in col or 'date' in col.lower()]
+            for col in date_columns:
+                df[col] = df[col].astype(str)
+            
+            # 转换为字典列表
+            result = df.to_dict(orient='records')
+            
+            # 过滤掉值为 nan 的属性
+            import math
+            filtered_result = []
+            for record in result:
+                filtered_record = {
+                    key: value for key, value in record.items() 
+                    if not (isinstance(value, float) and math.isnan(value))
+                }
+                filtered_result.append(filtered_record)
+            
+            logger.info(f"获取 {symbol} 资产负债表成功，共 {len(filtered_result)} 条记录")
+            return filtered_result
             
         except Exception as e:
             logger.error(f"获取 {symbol} 资产负债表失败：{e}")
-            return pd.DataFrame()
+            return []
     
     def get_income_statement(
         self,
