@@ -107,12 +107,9 @@ class IndustryTool(BaseTool):
         return {
             "get_list": self.get_list,
             "get_quote": self.get_quote,
-            "get_constituents": self.get_constituents,
-            "get_pe": self.get_pe,
             "get_fund_flow": self.get_fund_flow,
             "get_rank": self.get_rank,
             "get_stock_industry": self.get_stock_industry,
-            "get_comparison": self.get_comparison,
         }
     
     def get_list(self, industry_type: str = "sw") -> Dict[str, Any]:
@@ -182,75 +179,6 @@ class IndustryTool(BaseTool):
             
         except Exception as e:
             logger.error(f"获取行业 {industry_name} 行情失败：{e}")
-            return {"error": str(e), "industry_name": industry_name}
-    
-    def get_constituents(self, industry_name: str) -> Dict[str, Any]:
-        """
-        获取行业成分股列表
-        
-        Args:
-            industry_name: 行业名称
-        
-        Returns:
-            成分股列表数据
-        """
-        try:
-            logger.info(f"获取行业 {industry_name} 成分股")
-            
-            df = self.industry_service.get_industry_constituents(industry_name)
-            
-            if df.empty:
-                logger.warning(f"行业 {industry_name} 成分股数据为空")
-                return {"industry_name": industry_name, "count": 0, "data": []}
-            
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
-            
-            result = {
-                "industry_name": industry_name,
-                "count": len(data),
-                "data": data
-            }
-            
-            logger.info(f"行业 {industry_name} 成分股获取成功，共 {len(data)} 只股票")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取行业 {industry_name} 成分股失败：{e}")
-            return {"error": str(e), "industry_name": industry_name}
-    
-    def get_pe(self, industry_name: str) -> Dict[str, Any]:
-        """
-        获取行业市盈率
-        
-        Args:
-            industry_name: 行业名称
-        
-        Returns:
-            行业 PE/PB 数据
-        """
-        try:
-            logger.info(f"获取行业 {industry_name} 市盈率")
-            
-            df = self.industry_service.get_industry_pe(industry_name)
-            
-            if df.empty:
-                logger.warning(f"行业 {industry_name} PE 数据为空")
-                return {"industry_name": industry_name, "data": []}
-            
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
-            
-            result = {
-                "industry_name": industry_name,
-                "data": data
-            }
-            
-            logger.info(f"行业 {industry_name} PE 获取成功")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取行业 {industry_name} PE 失败：{e}")
             return {"error": str(e), "industry_name": industry_name}
     
     def get_fund_flow(self, industry_name: str) -> Dict[str, Any]:
@@ -377,41 +305,7 @@ class IndustryTool(BaseTool):
         except Exception as e:
             logger.error(f"查询股票 {symbol} 所属行业失败：{e}")
             return {"error": str(e), "symbol": symbol}
-    
-    def get_comparison(self, industry_names: List[str]) -> Dict[str, Any]:
-        """
-        获取多个行业对比数据
-        
-        Args:
-            industry_names: 行业名称列表（JSON 数组）
-        
-        Returns:
-            行业对比数据
-        """
-        try:
-            logger.info(f"获取 {len(industry_names)} 个行业对比数据")
-            
-            df = self.industry_service.get_industry_comparison(industry_names)
-            
-            if df.empty:
-                logger.warning("行业对比数据为空")
-                return {"count": 0, "data": []}
-            
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
-            
-            result = {
-                "count": len(data),
-                "data": data
-            }
-            
-            logger.info(f"行业对比数据获取成功，共 {len(data)} 个行业")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取行业对比数据失败：{e}")
-            return {"error": str(e)}
-    
+
     def _df_to_dict_list(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
         """
         将 DataFrame 转换为字典列表

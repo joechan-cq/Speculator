@@ -789,13 +789,9 @@ def get_industry_info(industry_name: str) -> Dict[str, Any]:
     """
     service = IndustryDataService()
     quote = service.get_industry_quote(industry_name)
-    constituents = service.get_industry_constituents(industry_name)
-    pe_data = service.get_industry_pe(industry_name)
     
     return {
         "quote": quote,
-        "constituents": constituents,
-        "pe": pe_data
     }
 
 
