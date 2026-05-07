@@ -104,11 +104,8 @@ class FinancialDataTool(BaseTool):
             "get_balance_sheet": self.get_balance_sheet,
             "get_income_statement": self.get_income_statement,
             "get_cash_flow": self.get_cash_flow,
-            "get_all_statements": self.get_all_statements,
             "get_indicators": self.get_indicators,
             "get_abstract": self.get_abstract,
-            "get_ratios": self.get_ratios,
-            "get_multi_year": self.get_multi_year,
         }
     
     def get_balance_sheet(
@@ -233,42 +230,7 @@ class FinancialDataTool(BaseTool):
         except Exception as e:
             logger.error(f"获取股票 {symbol} 现金流量表失败：{e}")
             return {"error": str(e), "symbol": symbol}
-    
-    def get_all_statements(
-        self,
-        symbol: str,
-        report_type: str = "report"
-    ) -> Dict[str, Any]:
-        """
-        一次性获取三大财务报表
-        
-        Args:
-            symbol: 股票代码
-            report_type: 报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）
-        
-        Returns:
-            三大财务报表数据
-        """
-        try:
-            logger.info(f"获取股票 {symbol} 三大财务报表，类型：{report_type}")
-            
-            statements = self.financial_service.get_all_financial_statements(symbol, report_type)
-            
-            result = {
-                "symbol": symbol,
-                "report_type": report_type,
-                "balance_sheet": self._df_to_dict_list(statements["balance_sheet"]) if not statements["balance_sheet"].empty else [],
-                "income_statement": self._df_to_dict_list(statements["income_statement"]) if not statements["income_statement"].empty else [],
-                "cash_flow": self._df_to_dict_list(statements["cash_flow"]) if not statements["cash_flow"].empty else []
-            }
-            
-            logger.info(f"股票 {symbol} 三大财务报表获取成功")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取股票 {symbol} 三大财务报表失败：{e}")
-            return {"error": str(e), "symbol": symbol}
-    
+
     def get_indicators(self, symbol: str) -> Dict[str, Any]:
         """
         获取主要财务指标
@@ -338,89 +300,7 @@ class FinancialDataTool(BaseTool):
         except Exception as e:
             logger.error(f"获取股票 {symbol} 财务摘要失败：{e}")
             return {"error": str(e), "symbol": symbol}
-    
-    def get_ratios(
-        self,
-        symbol: str,
-        report_type: str = "report"
-    ) -> Dict[str, Any]:
-        """
-        计算关键财务比率
-        
-        Args:
-            symbol: 股票代码
-            report_type: 报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）
-        
-        Returns:
-            财务比率数据
-        """
-        try:
-            logger.info(f"计算股票 {symbol} 财务比率，类型：{report_type}")
-            
-            # 获取三大报表
-            statements = self.financial_service.get_all_financial_statements(symbol, report_type)
-            
-            # 计算财务比率
-            ratios = self.financial_service.calculate_financial_ratios(
-                statements["balance_sheet"],
-                statements["income_statement"],
-                statements["cash_flow"]
-            )
-            
-            if not ratios:
-                logger.warning(f"股票 {symbol} 财务比率计算结果为空")
-                return {"symbol": symbol, "report_type": report_type, "ratios": {}}
-            
-            result = {
-                "symbol": symbol,
-                "report_type": report_type,
-                "ratios": ratios,
-                "analysis": self._analyze_ratios(ratios)
-            }
-            
-            logger.info(f"股票 {symbol} 财务比率计算成功")
-            return result
-            
-        except Exception as e:
-            logger.error(f"计算股票 {symbol} 财务比率失败：{e}")
-            return {"error": str(e), "symbol": symbol}
-    
-    def get_multi_year(
-        self,
-        symbol: str,
-        years: int = 5
-    ) -> Dict[str, Any]:
-        """
-        获取多年财务数据（用于趋势分析）
-        
-        Args:
-            symbol: 股票代码
-            years: 年数（默认 5 年）
-        
-        Returns:
-            多年财务数据
-        """
-        try:
-            logger.info(f"获取股票 {symbol} 近 {years} 年财务数据")
-            
-            multi_year = self.financial_service.get_multi_year_financials(symbol, years)
-            
-            result = {
-                "symbol": symbol,
-                "years_covered": multi_year["years_covered"],
-                "growth_rates": multi_year["growth_rates"],
-                "balance_sheet": self._df_to_dict_list(multi_year["balance_sheet"]) if not multi_year["balance_sheet"].empty else [],
-                "income_statement": self._df_to_dict_list(multi_year["income_statement"]) if not multi_year["income_statement"].empty else [],
-                "cash_flow": self._df_to_dict_list(multi_year["cash_flow"]) if not multi_year["cash_flow"].empty else []
-            }
-            
-            logger.info(f"股票 {symbol} 多年财务数据获取成功，覆盖 {multi_year['years_covered']} 年")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取股票 {symbol} 多年财务数据失败：{e}")
-            return {"error": str(e), "symbol": symbol}
-    
+
     def _df_to_dict_list(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
         """
         将 DataFrame 转换为字典列表
