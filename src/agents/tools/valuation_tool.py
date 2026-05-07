@@ -44,36 +44,22 @@ class ValuationTool(BaseTool):
             "pe_percentile",
             "计算当前 PE 在历史中的分位点",
             "get_pe_percentile",
-            {"symbol": "股票代码", "years": "历史年数（默认 5 年）"},
+            {"symbol": "股票代码", "months": "历史月数（默认 1 个月）"},
             {"symbol": "股票代码", "current_pe": "当前 PE", "percentile": "历史分位点", "pe_min": "历史最低 PE", "pe_max": "历史最高 PE", "pe_median": "历史中位数 PE"}
         ),
         (
             "pe_history",
             "获取历史 PE 数据",
             "get_pe_history",
-            {"symbol": "股票代码", "years": "历史年数（默认 5 年）"},
+            {"symbol": "股票代码", "months": "历史月数（默认 1 个月）"},
             {"symbol": "股票代码", "count": "数据条数", "data": "历史 PE 数据列表"}
         ),
         (
             "valuation_range",
             "获取估值区间与评级",
-            "get_valuation_range",
-            {"symbol": "股票代码", "method": "估值方法（pe/pb/ps）"},
+            "get_pe_valuation_range",
+            {"symbol": "股票代码", "method": "估值方法（pe/pb/ps）", "months": "历史月数（默认 60 个月）"},
             {"symbol": "股票代码", "current_pe": "当前 PE", "percentile": "历史分位点", "valuation_level": "估值水平", "suggestion": "操作建议"}
-        ),
-        (
-            "dcf",
-            "计算 DCF 估值",
-            "calculate_dcf",
-            {"symbol": "股票代码", "free_cash_flow": "自由现金流（亿元）", "growth_rate": "预期增长率（默认 0.15）", "discount_rate": "折现率（默认 0.10）", "terminal_growth": "永续增长率（默认 0.03）", "shares_outstanding": "总股本（亿股，可选）", "projection_years": "预测年数（默认 5 年）"},
-            {"symbol": "股票代码", "enterprise_value": "企业价值（亿元）", "value_per_share": "每股价值（元）", "assumptions": "假设参数"}
-        ),
-        (
-            "graham_number",
-            "计算格雷厄姆数（合理估值）",
-            "calculate_graham_number",
-            {"symbol": "股票代码", "eps": "每股收益（可选）", "bvps": "每股净资产（可选）"},
-            {"symbol": "股票代码", "graham_number": "格雷厄姆数"}
         ),
     ]
     
@@ -92,9 +78,7 @@ class ValuationTool(BaseTool):
             "get_metrics": self.get_metrics,
             "get_pe_percentile": self.get_pe_percentile,
             "get_pe_history": self.get_pe_history,
-            "get_valuation_range": self.get_valuation_range,
-            "calculate_dcf": self.calculate_dcf,
-            "calculate_graham_number": self.calculate_graham_number,
+            "get_pe_valuation_range": self.get_pe_valuation_range,
         }
     
     def get_metrics(self, symbol: str) -> Dict[str, Any]:
@@ -128,29 +112,29 @@ class ValuationTool(BaseTool):
             logger.error(f"获取股票 {symbol} 估值指标失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_pe_percentile(self, symbol: str, years: int = 5) -> Dict[str, Any]:
+    def get_pe_percentile(self, symbol: str, months: int = 60) -> Dict[str, Any]:
         """
         计算当前 PE 在历史中的分位点
         
         Args:
             symbol: 股票代码
-            years: 历史年数（默认 5 年）
+            months: 历史月数（默认 60 个月=5 年）
         
         Returns:
             PE 分位点数据
         """
         try:
-            logger.info(f"计算股票 {symbol} PE 分位点，年数：{years}")
+            logger.info(f"计算股票 {symbol} PE 分位点，月数：{months}")
             
-            percentile = self.valuation_service.calculate_pe_percentile(symbol, years)
+            percentile = self.valuation_service.calculate_pe_percentile(symbol, months)
             
             if not percentile:
                 logger.warning(f"股票 {symbol} PE 分位点计算结果为空")
-                return {"symbol": symbol, "years": years, "data": {}}
+                return {"symbol": symbol, "months": months, "data": {}}
             
             result = {
                 "symbol": symbol,
-                "years": years,
+                "months": months,
                 "data": percentile,
                 "analysis": self._analyze_pe_percentile(percentile)
             }
@@ -162,66 +146,65 @@ class ValuationTool(BaseTool):
             logger.error(f"计算股票 {symbol} PE 分位点失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_pe_history(self, symbol: str, years: int = 5) -> Dict[str, Any]:
+    def get_pe_history(self, symbol: str, months: int = 60) -> Dict[str, Any]:
         """
         获取历史 PE 数据
         
         Args:
             symbol: 股票代码
-            years: 历史年数（默认 5 年）
+            months: 历史月数（默认 60 个月=5 年）
         
         Returns:
             历史 PE 数据
         """
         try:
-            logger.info(f"获取股票 {symbol} 历史 PE，年数：{years}")
+            logger.info(f"获取股票 {symbol} 历史 PE，月数：{months}")
             
-            df = self.valuation_service.get_pe_history(symbol, years)
+            data_list = self.valuation_service.get_pe_history(symbol, months)
             
-            if df.empty:
+            if not data_list:
                 logger.warning(f"股票 {symbol} 历史 PE 数据为空")
-                return {"symbol": symbol, "years": years, "count": 0, "data": []}
-            
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
+                return {"symbol": symbol, "months": months, "count": 0, "data": []}
             
             result = {
                 "symbol": symbol,
-                "years": years,
-                "count": len(data),
-                "data": data
+                "months": months,
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 历史 PE 获取成功，共 {len(data)} 条记录")
+            logger.info(f"股票 {symbol} 历史 PE 获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
             logger.error(f"获取股票 {symbol} 历史 PE 失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_valuation_range(self, symbol: str, method: str = "pe") -> Dict[str, Any]:
+    def get_pe_valuation_range(self, symbol: str, method: str = "pe", months: int = 60) -> Dict[str, Any]:
         """
         获取估值区间与评级
         
         Args:
             symbol: 股票代码
             method: 估值方法（pe/pb/ps）
+            months: 历史月数（默认 60 个月=5 年）
         
         Returns:
             估值区间与评级
         """
         try:
-            logger.info(f"获取股票 {symbol} 估值区间，方法：{method}")
+            logger.info(f"获取股票 {symbol} 估值区间，方法：{method}, 月数：{months}")
             
-            valuation_range = self.valuation_service.get_valuation_range(symbol, method)
+            valuation_range = self.valuation_service.get_pe_valuation_range(symbol, method, months)
             
             if not valuation_range:
                 logger.warning(f"股票 {symbol} 估值区间计算结果为空")
-                return {"symbol": symbol, "method": method, "data": {}}
+                return {"symbol": symbol, "method": method, "months": months, "data": {}}
             
             result = {
                 "symbol": symbol,
                 "method": method,
+                "months": months,
                 "data": valuation_range
             }
             
@@ -232,113 +215,6 @@ class ValuationTool(BaseTool):
             logger.error(f"获取股票 {symbol} 估值区间失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def calculate_dcf(
-        self,
-        symbol: str,
-        free_cash_flow: float,
-        growth_rate: float = 0.15,
-        discount_rate: float = 0.10,
-        terminal_growth: float = 0.03,
-        shares_outstanding: Optional[float] = None,
-        projection_years: int = 5
-    ) -> Dict[str, Any]:
-        """
-        计算 DCF 估值
-        
-        Args:
-            symbol: 股票代码
-            free_cash_flow: 自由现金流（亿元）
-            growth_rate: 预期增长率（默认 0.15）
-            discount_rate: 折现率（默认 0.10）
-            terminal_growth: 永续增长率（默认 0.03）
-            shares_outstanding: 总股本（亿股，可选）
-            projection_years: 预测年数（默认 5 年）
-        
-        Returns:
-            DCF 估值结果
-        """
-        try:
-            logger.info(f"计算股票 {symbol} DCF 估值")
-            
-            dcf_result = self.valuation_service.calculate_dcf(
-                symbol=symbol,
-                free_cash_flow=free_cash_flow,
-                growth_rate=growth_rate,
-                discount_rate=discount_rate,
-                terminal_growth=terminal_growth,
-                shares_outstanding=shares_outstanding,
-                projection_years=projection_years
-            )
-            
-            if not dcf_result:
-                logger.warning(f"股票 {symbol} DCF 估值计算结果为空")
-                return {"symbol": symbol, "data": {}}
-            
-            result = {
-                "symbol": symbol,
-                "data": dcf_result,
-                "assumptions": {
-                    "free_cash_flow": free_cash_flow,
-                    "growth_rate": growth_rate,
-                    "discount_rate": discount_rate,
-                    "terminal_growth": terminal_growth,
-                    "projection_years": projection_years
-                }
-            }
-            
-            logger.info(f"股票 {symbol} DCF 估值计算成功，企业价值：{dcf_result.get('enterprise_value', 0):.2f} 亿元")
-            return result
-            
-        except Exception as e:
-            logger.error(f"计算股票 {symbol} DCF 估值失败：{e}")
-            return {"error": str(e), "symbol": symbol}
-    
-    def calculate_graham_number(
-        self,
-        symbol: str,
-        eps: Optional[float] = None,
-        bvps: Optional[float] = None
-    ) -> Dict[str, Any]:
-        """
-        计算格雷厄姆数（合理估值）
-        
-        Args:
-            symbol: 股票代码
-            eps: 每股收益（可选）
-            bvps: 每股净资产（可选）
-        
-        Returns:
-            格雷厄姆数
-        """
-        try:
-            logger.info(f"计算股票 {symbol} 格雷厄姆数")
-            
-            graham_number = self.valuation_service.calculate_graham_number(
-                symbol=symbol,
-                eps=eps,
-                bvps=bvps
-            )
-            
-            if graham_number is None:
-                logger.warning(f"股票 {symbol} 格雷厄姆数计算结果为空")
-                return {"symbol": symbol, "graham_number": None}
-            
-            result = {
-                "symbol": symbol,
-                "graham_number": graham_number,
-                "inputs": {
-                    "eps": eps,
-                    "bvps": bvps
-                }
-            }
-            
-            logger.info(f"股票 {symbol} 格雷厄姆数：{graham_number:.2f}")
-            return result
-            
-        except Exception as e:
-            logger.error(f"计算股票 {symbol} 格雷厄姆数失败：{e}")
-            return {"error": str(e), "symbol": symbol}
-
     def _df_to_dict_list(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
         """
         将 DataFrame 转换为字典列表
