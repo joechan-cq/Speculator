@@ -12,19 +12,10 @@ from pathlib import Path
 from contextlib import asynccontextmanager
 
 from ...monitor.logger import get_agent_logger
-
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.client.sse import sse_client
 logger = get_agent_logger()
-
-try:
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-    from mcp.client.sse import sse_client
-    MCP_AVAILABLE = True
-except ImportError:
-    MCP_AVAILABLE = False
-    logger.warning("MCP 库未安装，MCP 功能将不可用")
-    logger.warning("请安装：pip install mcp")
-
 
 class SSEConnectionManager:
     """SSE 连接管理器 - 解决 anyio 任务组跨任务问题"""
@@ -125,10 +116,6 @@ class MCPClient:
             # 连接 npx 安装的 MCP Server
             await client.connect_stdio("weather", "npx", ["-y", "@modelcontextprotocol/server-weather"])
         """
-        if not MCP_AVAILABLE:
-            logger.error("MCP 库未安装")
-            return False
-        
         try:
             logger.info(f"🔌 正在连接 MCP Server (stdio): {name}")
             logger.info(f"   命令：{command} {' '.join(args)}")
@@ -194,10 +181,6 @@ class MCPClient:
             # 连接远程 MCP Server
             await client.connect_sse("remote", "http://example.com:8000/sse")
         """
-        if not MCP_AVAILABLE:
-            logger.error("MCP 库未安装")
-            return False
-        
         try:
             logger.info(f"🔌 正在连接 MCP Server (SSE): {name}")
             logger.info(f"   URL: {url}")

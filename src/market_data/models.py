@@ -215,14 +215,21 @@ class KlineData:
             elif not isinstance(timestamp, datetime):
                 timestamp = datetime.now()
             
+            open_val = row.get('open', 0)
+            high_val = row.get('high', 0)
+            low_val = row.get('low', 0)
+            close_val = row.get('close', 0)
+            volume_val = row.get('volume', 0)
+            turnover_val = row.get('turnover', row.get('amount', 0))
+            
             bar = KlineBar(
                 timestamp=timestamp,
-                open=float(row.get('open', 0)),
-                high=float(row.get('high', 0)),
-                low=float(row.get('low', 0)),
-                close=float(row.get('close', 0)),
-                volume=float(row.get('volume', 0)),
-                turnover=float(row.get('turnover', row.get('amount', 0)))
+                open=float(open_val) if open_val is not None else 0.0,
+                high=float(high_val) if high_val is not None else 0.0,
+                low=float(low_val) if low_val is not None else 0.0,
+                close=float(close_val) if close_val is not None else 0.0,
+                volume=float(volume_val) if volume_val is not None else 0.0,
+                turnover=float(turnover_val) if turnover_val is not None else 0.0
             )
             bars.append(bar)
         

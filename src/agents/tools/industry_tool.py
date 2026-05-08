@@ -39,7 +39,7 @@ class IndustryTool(BaseTool):
             "list",
             "获取行业板块列表",
             "get_list",
-            {"industry_type": "行业分类标准（sw=申万，zjw=证监会）"},
+            {},
             {"count": "行业数量", "data": "行业列表数据"}
         ),
         (
@@ -50,25 +50,11 @@ class IndustryTool(BaseTool):
             {"industry_name": "行业名称", "data": "行业行情数据"}
         ),
         (
-            "constituents",
-            "获取行业成分股列表",
-            "get_constituents",
-            {"industry_name": "行业名称"},
-            {"industry_name": "行业名称", "count": "成分股数量", "data": "成分股列表"}
-        ),
-        (
-            "pe",
-            "获取行业市盈率",
-            "get_pe",
-            {"industry_name": "行业名称"},
-            {"industry_name": "行业名称", "data": "行业 PE/PB 数据"}
-        ),
-        (
             "fund_flow",
             "获取行业资金流向",
             "get_fund_flow",
-            {"industry_name": "行业名称"},
-            {"industry_name": "行业名称", "data": "行业资金流向数据"}
+            {"rank_type": "排行类型（即时/3 日排行/5 日排行/10 日排行/20 日排行）"},
+            {"rank_type": "排行类型", "count": "行业数量", "data": "行业资金流向数据列表"}
         ),
         (
             "rank",
@@ -83,13 +69,6 @@ class IndustryTool(BaseTool):
             "get_stock_industry",
             {"symbol": "股票代码"},
             {"symbol": "股票代码", "industry": "所属行业名称"}
-        ),
-        (
-            "comparison",
-            "获取多个行业对比数据",
-            "get_comparison",
-            {"industry_names": "行业名称列表（JSON 数组）"},
-            {"count": "对比行业数量", "data": "行业对比数据"}
         ),
     ]
     
@@ -112,35 +91,28 @@ class IndustryTool(BaseTool):
             "get_stock_industry": self.get_stock_industry,
         }
     
-    def get_list(self, industry_type: str = "sw") -> Dict[str, Any]:
+    def get_list(self) -> Dict[str, Any]:
         """
         获取行业板块列表
-        
-        Args:
-            industry_type: 行业分类标准（sw=申万，zjw=证监会）
         
         Returns:
             行业列表数据
         """
         try:
-            logger.info(f"获取行业列表，分类：{industry_type}")
+            logger.info(f"获取行业列表")
             
-            df = self.industry_service.get_industry_list(industry_type)
+            data_list = self.industry_service.get_industry_list()
             
-            if df.empty:
+            if not data_list:
                 logger.warning("行业列表数据为空")
                 return {"count": 0, "data": []}
             
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
-            
             result = {
-                "industry_type": industry_type,
-                "count": len(data),
-                "data": data
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"行业列表获取成功，共 {len(data)} 个行业")
+            logger.info(f"行业列表获取成功，共 {len(data_list)} 个行业")
             return result
             
         except Exception as e:
@@ -160,18 +132,15 @@ class IndustryTool(BaseTool):
         try:
             logger.info(f"获取行业 {industry_name} 行情")
             
-            df = self.industry_service.get_industry_quote(industry_name)
+            data_list = self.industry_service.get_industry_quote(industry_name)
             
-            if df.empty:
+            if not data_list:
                 logger.warning(f"行业 {industry_name} 行情数据为空")
                 return {"industry_name": industry_name, "data": []}
             
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
-            
             result = {
                 "industry_name": industry_name,
-                "data": data
+                "data": data_list
             }
             
             logger.info(f"行业 {industry_name} 行情获取成功")
@@ -181,39 +150,42 @@ class IndustryTool(BaseTool):
             logger.error(f"获取行业 {industry_name} 行情失败：{e}")
             return {"error": str(e), "industry_name": industry_name}
     
-    def get_fund_flow(self, industry_name: str) -> Dict[str, Any]:
+    def get_fund_flow(self, rank_type: str = "即时") -> Dict[str, Any]:
         """
         获取行业资金流向
         
         Args:
-            industry_name: 行业名称
+            rank_type: 排行类型
+                - "即时": 即时资金流
+                - "3 日排行": 3 日资金流排行
+                - "5 日排行": 5 日资金流排行
+                - "10 日排行": 10 日资金流排行
+                - "20 日排行": 20 日资金流排行
         
         Returns:
             行业资金流向数据
         """
         try:
-            logger.info(f"获取行业 {industry_name} 资金流向")
+            logger.info(f"获取行业资金流向，类型：{rank_type}")
             
-            df = self.industry_service.get_industry_fund_flow(industry_name)
+            data_list = self.industry_service.get_industry_fund_flow(rank_type)
             
-            if df.empty:
-                logger.warning(f"行业 {industry_name} 资金流数据为空")
-                return {"industry_name": industry_name, "data": []}
-            
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
+            if not data_list:
+                logger.warning(f"行业资金流数据为空")
+                return {"rank_type": rank_type, "count": 0, "data": []}
             
             result = {
-                "industry_name": industry_name,
-                "data": data
+                "rank_type": rank_type,
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"行业 {industry_name} 资金流向获取成功")
+            logger.info(f"行业资金流向获取成功，共 {len(data_list)} 个行业")
             return result
             
         except Exception as e:
-            logger.error(f"获取行业 {industry_name} 资金流向失败：{e}")
-            return {"error": str(e), "industry_name": industry_name}
+            logger.error(f"获取行业资金流向失败：{e}")
+            return {"error": str(e), "rank_type": rank_type}
     
     def get_rank(self, rank_type: str = "rise") -> Dict[str, Any]:
         """
@@ -229,12 +201,11 @@ class IndustryTool(BaseTool):
             logger.info(f"获取行业排行榜，类型：{rank_type}")
             
             # 重试机制：最多重试 3 次
-            df = pd.DataFrame()
             max_retries = 3
             for attempt in range(max_retries):
                 try:
-                    df = self.industry_service.get_industry_rank(rank_type)
-                    if df is not None and not df.empty:
+                    data_list = self.industry_service.get_industry_rank(rank_type)
+                    if data_list:
                         break
                     else:
                         logger.warning(f"第 {attempt + 1} 次尝试获取行业排行榜（{rank_type}）数据为空")
@@ -242,11 +213,11 @@ class IndustryTool(BaseTool):
                     if attempt < max_retries - 1:
                         logger.warning(f"第 {attempt + 1} 次尝试获取行业排行榜失败：{retry_error}，{max_retries - attempt - 1} 秒后重试...")
                         import time
-                        time.sleep(max_retries - attempt)  # 递减等待时间
+                        time.sleep(max_retries - attempt)
                     else:
                         raise retry_error
             
-            if df.empty:
+            if not data_list:
                 logger.warning(f"行业排行榜（{rank_type}）数据为空")
                 return {
                     "rank_type": rank_type,
@@ -255,16 +226,13 @@ class IndustryTool(BaseTool):
                     "message": "行业排行榜数据暂时不可用，请稍后重试"
                 }
             
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
-            
             result = {
                 "rank_type": rank_type,
-                "count": len(data),
-                "data": data
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"行业排行榜（{rank_type}）获取成功，共 {len(data)} 个行业")
+            logger.info(f"行业排行榜（{rank_type}）获取成功，共 {len(data_list)} 个行业")
             return result
             
         except Exception as e:
@@ -305,27 +273,3 @@ class IndustryTool(BaseTool):
         except Exception as e:
             logger.error(f"查询股票 {symbol} 所属行业失败：{e}")
             return {"error": str(e), "symbol": symbol}
-
-    def _df_to_dict_list(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
-        """
-        将 DataFrame 转换为字典列表
-        
-        Args:
-            df: DataFrame
-        
-        Returns:
-            字典列表
-        """
-        try:
-            if df.empty:
-                return []
-            
-            # 将 NaN 转换为 None
-            df = df.where(pd.notnull(df), None)
-            
-            # 转换为字典列表
-            return df.to_dict(orient="records")
-            
-        except Exception as e:
-            logger.error(f"DataFrame 转换失败：{e}")
-            return []

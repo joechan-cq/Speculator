@@ -289,8 +289,9 @@ class IndustryDataService:
                 return None
             
             # 查找行业信息
-            if '行业' in df['item'].values:
-                industry = df[df['item'] == '行业']['value'].iloc[0]
+            industry_row = df[df['item'] == '行业']
+            if not industry_row.empty:
+                industry = str(industry_row['value'].values[0])  # type: ignore
                 logger.info(f"股票 {symbol} 所属行业：{industry}")
                 return industry
             

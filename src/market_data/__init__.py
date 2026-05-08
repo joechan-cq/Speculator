@@ -79,7 +79,7 @@ class KlineSourceManager:
             ),
         ]
     
-    def _fetch_em_kline(self, symbol: str, period: str = "daily", start_date: str = None, end_date: str = None, **kwargs) -> pd.DataFrame:
+    def _fetch_em_kline(self, symbol: str, period: str = "daily", start_date: Optional[str] = None, end_date: Optional[str] = None, **kwargs) -> pd.DataFrame:
         """东方财富 K 线数据
         
         Args:
@@ -140,7 +140,7 @@ class KlineSourceManager:
         
         return df
     
-    def _fetch_ths_kline(self, symbol: str, period: str = "daily", start_date: str = None, end_date: str = None, **kwargs) -> pd.DataFrame:
+    def _fetch_ths_kline(self, symbol: str, period: str = "daily", start_date: Optional[str] = None, end_date: Optional[str] = None, **kwargs) -> pd.DataFrame:
         """同花顺 K 线数据（使用新浪接口）"""
         # 新浪接口需要市场标识：沪市 .sh，深市 .sz
         if symbol.startswith(('6', '9')):
@@ -180,7 +180,7 @@ class KlineSourceManager:
         
         return df
     
-    def _fetch_sina_kline(self, symbol: str, period: str = "daily", start_date: str = None, end_date: str = None, **kwargs) -> pd.DataFrame:
+    def _fetch_sina_kline(self, symbol: str, period: str = "daily", start_date: Optional[str] = None, end_date: Optional[str] = None, **kwargs) -> pd.DataFrame:
         """新浪 K 线数据"""
         # 新浪接口需要市场标识：沪市 .sh，深市 .sz
         if symbol.startswith(('6', '9')):
@@ -281,6 +281,7 @@ class DataSourceManager:
             return self._get_em_data(symbol)
         elif self.current_source == "sina":
             return self._get_sina_data(symbol)
+        return pd.DataFrame()
     
     def _get_ths_data(self, symbol: str) -> 'pd.DataFrame':
         """同花顺数据"""
@@ -522,8 +523,8 @@ class MarketData:
         self, 
         code: str, 
         period: str = "daily", 
-        start_date: str = None, 
-        end_date: str = None,
+        start_date: Optional[str] = None, 
+        end_date: Optional[str] = None,
         use_cache: bool = True
     ) -> 'pd.DataFrame':
         """
@@ -673,7 +674,7 @@ class MarketData:
 class Stock:
     """股票业务对象"""
     
-    def __init__(self, code: str, market_data: MarketData = None):
+    def __init__(self, code: str, market_data: Optional[MarketData] = None):
         """初始化股票对象"""
         self.code = code
         self.market_data = market_data or MarketData()
@@ -689,8 +690,8 @@ class Stock:
     def kline_by_date(
         self, 
         period: str = "daily", 
-        start_date: str = None, 
-        end_date: str = None,
+        start_date: Optional[str] = None, 
+        end_date: Optional[str] = None,
         use_cache: bool = True
     ) -> 'pd.DataFrame':
         """
@@ -857,7 +858,7 @@ def get_market_sentiment() -> Dict[str, Any]:
 def get_global_indices() -> pd.DataFrame:
     """获取全球主要股指行情"""
     service = get_market_overview_service()
-    return service.get_global_indices()
+    return service.get_global_indices()  # type: ignore
 
 
 # 便捷函数：获取大宗商品价格

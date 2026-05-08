@@ -35,21 +35,21 @@ class FinancialDataTool(BaseTool):
             "balance_sheet",
             "获取资产负债表",
             "get_balance_sheet",
-            {"symbol": "股票代码（如 '600519'）", "report_type": "报表类型（report/yearly/quarterly）"},
+            {"symbol": "股票代码（如 '600519'）", "report_type": "报表类型（report=按报告期，yearly=按年度）"},
             {"symbol": "股票代码", "report_type": "报表类型", "count": "数据条数", "data": "资产负债表数据列表"}
         ),
         (
             "income_statement",
             "获取利润表",
             "get_income_statement",
-            {"symbol": "股票代码", "report_type": "报表类型（report/yearly/quarterly）"},
+            {"symbol": "股票代码", "report_type": "报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）"},
             {"symbol": "股票代码", "report_type": "报表类型", "count": "数据条数", "data": "利润表数据列表"}
         ),
         (
             "cash_flow",
             "获取现金流量表",
             "get_cash_flow",
-            {"symbol": "股票代码", "report_type": "报表类型（report/yearly/quarterly）"},
+            {"symbol": "股票代码", "report_type": "报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）"},
             {"symbol": "股票代码", "report_type": "报表类型", "count": "数据条数", "data": "现金流量表数据列表"}
         ),
         (
@@ -97,7 +97,7 @@ class FinancialDataTool(BaseTool):
         
         Args:
             symbol: 股票代码
-            report_type: 报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）
+            report_type: 报表类型（report=按报告期，yearly=按年度）
         
         Returns:
             资产负债表数据
@@ -105,23 +105,20 @@ class FinancialDataTool(BaseTool):
         try:
             logger.info(f"获取股票 {symbol} 资产负债表，类型：{report_type}")
             
-            df = self.financial_service.get_balance_sheet(symbol, report_type)
+            data_list = self.financial_service.get_balance_sheet(symbol, report_type)
             
-            if df.empty:
+            if not data_list:
                 logger.warning(f"股票 {symbol} 资产负债表数据为空")
                 return {"symbol": symbol, "report_type": report_type, "count": 0, "data": []}
-            
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
             
             result = {
                 "symbol": symbol,
                 "report_type": report_type,
-                "count": len(data),
-                "data": data
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 资产负债表获取成功，共 {len(data)} 条记录")
+            logger.info(f"股票 {symbol} 资产负债表获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -146,23 +143,20 @@ class FinancialDataTool(BaseTool):
         try:
             logger.info(f"获取股票 {symbol} 利润表，类型：{report_type}")
             
-            df = self.financial_service.get_income_statement(symbol, report_type)
+            data_list = self.financial_service.get_income_statement(symbol, report_type)
             
-            if df.empty:
+            if not data_list:
                 logger.warning(f"股票 {symbol} 利润表数据为空")
                 return {"symbol": symbol, "report_type": report_type, "count": 0, "data": []}
-            
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
             
             result = {
                 "symbol": symbol,
                 "report_type": report_type,
-                "count": len(data),
-                "data": data
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 利润表获取成功，共 {len(data)} 条记录")
+            logger.info(f"股票 {symbol} 利润表获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -187,23 +181,20 @@ class FinancialDataTool(BaseTool):
         try:
             logger.info(f"获取股票 {symbol} 现金流量表，类型：{report_type}")
             
-            df = self.financial_service.get_cash_flow_statement(symbol, report_type)
+            data_list = self.financial_service.get_cash_flow_statement(symbol, report_type)
             
-            if df.empty:
+            if not data_list:
                 logger.warning(f"股票 {symbol} 现金流量表数据为空")
                 return {"symbol": symbol, "report_type": report_type, "count": 0, "data": []}
-            
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
             
             result = {
                 "symbol": symbol,
                 "report_type": report_type,
-                "count": len(data),
-                "data": data
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 现金流量表获取成功，共 {len(data)} 条记录")
+            logger.info(f"股票 {symbol} 现金流量表获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -223,22 +214,19 @@ class FinancialDataTool(BaseTool):
         try:
             logger.info(f"获取股票 {symbol} 财务指标")
             
-            df = self.financial_service.get_financial_indicators(symbol)
+            data_list = self.financial_service.get_financial_indicators(symbol)
             
-            if df.empty:
+            if not data_list:
                 logger.warning(f"股票 {symbol} 财务指标数据为空")
                 return {"symbol": symbol, "count": 0, "data": []}
             
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
-            
             result = {
                 "symbol": symbol,
-                "count": len(data),
-                "data": data
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 财务指标获取成功，共 {len(data)} 条记录")
+            logger.info(f"股票 {symbol} 财务指标获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -258,110 +246,21 @@ class FinancialDataTool(BaseTool):
         try:
             logger.info(f"获取股票 {symbol} 财务摘要")
             
-            df = self.financial_service.get_financial_abstract(symbol)
+            data_list = self.financial_service.get_financial_abstract(symbol)
             
-            if df.empty:
+            if not data_list:
                 logger.warning(f"股票 {symbol} 财务摘要数据为空")
                 return {"symbol": symbol, "count": 0, "data": []}
             
-            # 转换为字典列表
-            data = self._df_to_dict_list(df)
-            
             result = {
                 "symbol": symbol,
-                "count": len(data),
-                "data": data
+                "count": len(data_list),
+                "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 财务摘要获取成功，共 {len(data)} 条记录")
+            logger.info(f"股票 {symbol} 财务摘要获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
             logger.error(f"获取股票 {symbol} 财务摘要失败：{e}")
             return {"error": str(e), "symbol": symbol}
-
-    def _df_to_dict_list(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
-        """
-        将 DataFrame 转换为字典列表
-        
-        Args:
-            df: DataFrame
-        
-        Returns:
-            字典列表
-        """
-        try:
-            if df.empty:
-                return []
-            
-            # 将 NaN 转换为 None
-            df = df.where(pd.notnull(df), None)
-            
-            # 转换为字典列表
-            return df.to_dict(orient="records")
-            
-        except Exception as e:
-            logger.error(f"DataFrame 转换失败：{e}")
-            return []
-    
-    def _analyze_ratios(self, ratios: Dict[str, float]) -> Dict[str, str]:
-        """
-        分析财务比率，给出简单评价
-        
-        Args:
-            ratios: 财务比率字典
-        
-        Returns:
-            分析评价
-        """
-        analysis = {}
-        
-        # 净利率分析
-        if "net_margin" in ratios:
-            net_margin = ratios["net_margin"]
-            if net_margin > 0.2:
-                analysis["net_margin"] = "优秀（>20%）"
-            elif net_margin > 0.1:
-                analysis["net_margin"] = "良好（10-20%）"
-            elif net_margin > 0.05:
-                analysis["net_margin"] = "一般（5-10%）"
-            else:
-                analysis["net_margin"] = "较差（<5%）"
-        
-        # 资产负债率分析
-        if "debt_to_asset" in ratios:
-            debt_ratio = ratios["debt_to_asset"]
-            if debt_ratio < 0.4:
-                analysis["debt_to_asset"] = "健康（<40%）"
-            elif debt_ratio < 0.6:
-                analysis["debt_to_asset"] = "合理（40-60%）"
-            elif debt_ratio < 0.7:
-                analysis["debt_to_asset"] = "偏高（60-70%）"
-            else:
-                analysis["debt_to_asset"] = "高风险（>70%）"
-        
-        # 流动比率分析
-        if "current_ratio" in ratios:
-            current_ratio = ratios["current_ratio"]
-            if current_ratio > 2:
-                analysis["current_ratio"] = "优秀（>2）"
-            elif current_ratio > 1.5:
-                analysis["current_ratio"] = "良好（1.5-2）"
-            elif current_ratio > 1:
-                analysis["current_ratio"] = "一般（1-1.5）"
-            else:
-                analysis["current_ratio"] = "较差（<1）"
-        
-        # 现金流含金量分析
-        if "cash_flow_quality" in ratios:
-            cf_quality = ratios["cash_flow_quality"]
-            if cf_quality > 1.2:
-                analysis["cash_flow_quality"] = "优秀（>1.2）"
-            elif cf_quality > 0.8:
-                analysis["cash_flow_quality"] = "良好（0.8-1.2）"
-            elif cf_quality > 0.5:
-                analysis["cash_flow_quality"] = "一般（0.5-0.8）"
-            else:
-                analysis["cash_flow_quality"] = "较差（<0.5）"
-        
-        return analysis

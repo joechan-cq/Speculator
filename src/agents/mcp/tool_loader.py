@@ -161,7 +161,7 @@ class MCPToolLoader:
         
         for name, client in self._clients.items():
             try:
-                await client.close()
+                await client.disconnect(name)
                 logger.info(f"  ✅ 已关闭 MCP Server: {name}")
             except Exception as e:
                 logger.error(f"  ❌ 关闭 MCP Server '{name}' 失败：{e}")
