@@ -162,7 +162,6 @@ class MarketDataTool(BaseTool):
             "get_batch_quote": self.get_batch_quote,
             "get_sector_quote": self.get_sector_quote,
             "get_summary": self.get_summary,
-            # 新增方法
             "get_market_overview": self.get_market_overview,
             "get_market_sentiment": self.get_market_sentiment,
             "get_sector_rank": self.get_sector_rank,

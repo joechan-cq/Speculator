@@ -146,13 +146,13 @@ class ValuationTool(BaseTool):
             logger.error(f"计算股票 {symbol} PE 分位点失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_pe_history(self, symbol: str, months: int = 60) -> Dict[str, Any]:
+    def get_pe_history(self, symbol: str, months: int = 1) -> Dict[str, Any]:
         """
         获取历史 PE 数据
         
         Args:
             symbol: 股票代码
-            months: 历史月数（默认 60 个月=5 年）
+            months: 历史月数
         
         Returns:
             历史 PE 数据

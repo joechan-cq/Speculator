@@ -17,18 +17,18 @@ import pandas as pd
 class CustomJSONEncoder(json.JSONEncoder):
     """自定义 JSON 编码器"""
     
-    def default(self, obj):
-        if isinstance(obj, datetime):
-            return {'__type__': 'datetime', 'value': obj.isoformat()}
-        elif isinstance(obj, pd.DataFrame):
-            return {'__type__': 'DataFrame', 'data': obj.to_dict(), 'columns': obj.columns.tolist()}
-        elif isinstance(obj, pd.Timestamp):
-            return {'__type__': 'Timestamp', 'value': obj.isoformat()}
-        elif hasattr(obj, 'isoformat'):
-            return {'__type__': obj.__class__.__name__, 'value': obj.isoformat()}
-        elif hasattr(obj, '__dict__'):
-            return {'__type__': obj.__class__.__name__, 'data': obj.__dict__}
-        return super().default(obj)
+    def default(self, o):
+        if isinstance(o, datetime):
+            return {'__type__': 'datetime', 'value': o.isoformat()}
+        elif isinstance(o, pd.DataFrame):
+            return {'__type__': 'DataFrame', 'data': o.to_dict(), 'columns': o.columns.tolist()}
+        elif isinstance(o, pd.Timestamp):
+            return {'__type__': 'Timestamp', 'value': o.isoformat()}
+        elif hasattr(o, 'isoformat'):
+            return {'__type__': o.__class__.__name__, 'value': o.isoformat()}
+        elif hasattr(o, '__dict__'):
+            return {'__type__': o.__class__.__name__, 'data': o.__dict__}
+        return super().default(o)
 
 
 def custom_json_decoder(d):
@@ -98,7 +98,7 @@ class CacheEntry:
 class DataCache:
     """数据缓存管理器"""
     
-    def __init__(self, config: CacheConfig = None):
+    def __init__(self, config: Optional[CacheConfig] = None):
         self.config = config or CacheConfig()
         self._cache: dict[str, CacheEntry] = {}
         self._lock = threading.RLock()
@@ -313,7 +313,7 @@ def cleanup_expired_cache():
 class CacheManager:
     """缓存管理器"""
     
-    def __init__(self, cache: DataCache = None):
+    def __init__(self, cache: Optional[DataCache] = None):
         self.cache = cache or global_cache
     
     def get_or_set(

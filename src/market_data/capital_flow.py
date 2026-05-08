@@ -5,7 +5,7 @@ Capital Flow Service
 """
 
 import akshare as ak
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 
 from ..monitor.logger import get_market_data_logger
 
@@ -91,7 +91,7 @@ class CapitalFlowService:
             latest = fund_flow_list[0]
             
             # 获取实际的字段名（避免字符编码问题）
-            field_names = {
+            field_names: Dict[str, Optional[str]] = {
                 'main_force': None,
                 'super_large': None,
                 'large': None,
@@ -113,12 +113,12 @@ class CapitalFlowService:
                         field_names['small'] = key
             
             result = {
-                "main_force_net_inflow": float(latest[field_names['main_force']]),
-                "super_large_net_inflow": float(latest[field_names['super_large']]),
-                "large_net_inflow": float(latest[field_names['large']]),
-                "medium_net_inflow": float(latest[field_names['medium']]),
-                "small_net_inflow": float(latest[field_names['small']]),
-                "is_main_force_inflow": float(latest[field_names['main_force']]) > 0,
+                "main_force_net_inflow": float(latest[field_names['main_force']]) if field_names['main_force'] else 0.0,
+                "super_large_net_inflow": float(latest[field_names['super_large']]) if field_names['super_large'] else 0.0,
+                "large_net_inflow": float(latest[field_names['large']]) if field_names['large'] else 0.0,
+                "medium_net_inflow": float(latest[field_names['medium']]) if field_names['medium'] else 0.0,
+                "small_net_inflow": float(latest[field_names['small']]) if field_names['small'] else 0.0,
+                "is_main_force_inflow": float(latest[field_names['main_force']]) > 0 if field_names['main_force'] else False,
             }
             
             # AKShare 返回的单位是元，转换为万元显示
@@ -172,7 +172,7 @@ class CapitalFlowService:
             logger.error(f"获取北向资金日度数据失败：{e}")
             return []
     
-    def get_dragon_tiger_list(self, date: str = None) -> List[Dict[str, Any]]:
+    def get_dragon_tiger_list(self, date: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         获取指定日期的龙虎榜数据
         
