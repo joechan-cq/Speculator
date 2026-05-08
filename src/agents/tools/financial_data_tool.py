@@ -53,13 +53,6 @@ class FinancialDataTool(BaseTool):
             {"symbol": "股票代码", "report_type": "报表类型", "count": "数据条数", "data": "现金流量表数据列表"}
         ),
         (
-            "all_statements",
-            "一次性获取三大财务报表",
-            "get_all_statements",
-            {"symbol": "股票代码", "report_type": "报表类型（report/yearly/quarterly）"},
-            {"symbol": "股票代码", "balance_sheet": "资产负债表", "income_statement": "利润表", "cash_flow": "现金流量表"}
-        ),
-        (
             "indicators",
             "获取主要财务指标",
             "get_indicators",
@@ -72,20 +65,6 @@ class FinancialDataTool(BaseTool):
             "get_abstract",
             {"symbol": "股票代码"},
             {"symbol": "股票代码", "count": "数据条数", "data": "财务摘要数据列表"}
-        ),
-        (
-            "ratios",
-            "计算关键财务比率",
-            "get_ratios",
-            {"symbol": "股票代码", "report_type": "报表类型（report/yearly/quarterly）"},
-            {"symbol": "股票代码", "net_margin": "净利率", "debt_to_asset": "资产负债率", "current_ratio": "流动比率", "cash_flow_quality": "现金流含金量"}
-        ),
-        (
-            "multi_year",
-            "获取多年财务数据（用于趋势分析）",
-            "get_multi_year",
-            {"symbol": "股票代码", "years": "年数（默认 5 年）"},
-            {"symbol": "股票代码", "years_covered": "覆盖年数", "growth_rates": "复合增长率", "balance_sheet": "资产负债表", "income_statement": "利润表", "cash_flow": "现金流量表"}
         ),
     ]
     
