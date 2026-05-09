@@ -21,7 +21,7 @@ class MCPToolConfig:
         name: str,
         description: str,
         connection_type: str = "sse",
-        connection_params: Dict[str, Any] = None
+        connection_params: Optional[Dict[str, Any]] = None
     ):
         """
         MCP 工具配置

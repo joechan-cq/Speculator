@@ -4,7 +4,7 @@ MCP Registry - MCP 工具注册表
 用于管理和注册所有 MCP Server 配置
 """
 
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional
 import logging
 
 from .mcp_tool import MCPTool, MCPToolConfig

@@ -1,10 +1,11 @@
+# pyright: reportAttributeAccessIssue=false, reportAssignmentType=false, reportCallIssue=false
 """
 交易数据库 ORM 模型
 """
+from typing import Dict, Any
 from sqlalchemy import Column, String, Integer, Float, DateTime, Text, ForeignKey
 from sqlalchemy.orm import relationship
-from datetime import datetime
-import json
+from datetime import datetime, timezone
 from src.storage.base import Base
 
 
@@ -41,8 +42,8 @@ class Decision(Base):
     notes = Column(Text, comment='备注')
     
     # 审计字段
-    created_at = Column(DateTime, default=datetime.utcnow, comment='创建时间')
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment='更新时间')
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), comment='创建时间')
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), comment='更新时间')
     
     # 关联关系
     validations = relationship("RiskValidation", back_populates="decision", cascade="all, delete-orphan")
@@ -50,12 +51,12 @@ class Decision(Base):
     events = relationship("KeyEvent", back_populates="decision", cascade="all, delete-orphan")
     order_statuses = relationship("OrderStatus", back_populates="decision", cascade="all, delete-orphan")
     
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
         import json
         return {
             'decision_id': self.decision_id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
             'stock_code': self.stock_code,
             'stock_name': self.stock_name,
             'action': self.action,
@@ -65,16 +66,16 @@ class Decision(Base):
             'volume': self.volume,
             'stop_loss': self.stop_loss,
             'take_profit': self.take_profit,
-            'market_snapshot': json.loads(self.market_snapshot) if self.market_snapshot else None,
-            'signals': json.loads(self.signals) if self.signals else None,
+            'market_snapshot': json.loads(self.market_snapshot) if self.market_snapshot is not None else None,  # type: ignore[arg-type]
+            'signals': json.loads(self.signals) if self.signals is not None else None,  # type: ignore[arg-type]
             'execution_status': self.execution_status,
             'executed_price': self.executed_price,
-            'executed_time': self.executed_time.isoformat() if self.executed_time else None,
+            'executed_time': self.executed_time.isoformat() if self.executed_time is not None else None,
             'profit_loss': self.profit_loss,
             'profit_loss_amount': self.profit_loss_amount,
             'notes': self.notes,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at is not None else None,
         }
     
     def __repr__(self):
@@ -106,17 +107,17 @@ class RiskValidation(Base):
     input_data = Column(Text, comment='校验输入数据摘要')
     
     # 审计字段
-    created_at = Column(DateTime, default=datetime.utcnow, comment='创建时间')
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), comment='创建时间')
     
     # 关联关系
     decision = relationship("Decision", back_populates="validations")
     
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
         return {
             'validation_id': self.validation_id,
             'decision_id': self.decision_id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
             'stock_code': self.stock_code,
             'action': self.action,
             'passed': bool(self.passed),
@@ -127,7 +128,7 @@ class RiskValidation(Base):
             'reject_reason': self.reject_reason,
             'forced_action': self.forced_action,
             'input_data': self.input_data,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None,
         }
     
     def __repr__(self):
@@ -162,11 +163,11 @@ class PositionSnapshot(Base):
     # 关联关系
     decision = relationship("Decision", back_populates="snapshots")
     
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
         return {
             'snapshot_id': self.snapshot_id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
             'decision_id': self.decision_id,
             'stock_code': self.stock_code,
             'stock_name': self.stock_name,
@@ -207,11 +208,11 @@ class KeyEvent(Base):
     # 关联关系
     decision = relationship("Decision", back_populates="events")
     
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
         return {
             'event_id': self.event_id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
+            'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
             'event_type': self.event_type,
             'severity': self.severity,
             'stock_code': self.stock_code,
@@ -235,7 +236,7 @@ class OrderStatus(Base):
     order_id = Column(String, primary_key=True, comment='订单唯一 ID（系统生成）')
     decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False, comment='关联决策 ID')
     timestamp = Column(DateTime, nullable=False, comment='创建时间')
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, comment='更新时间')
+    updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), comment='更新时间')
     
     # 订单信息
     stock_code = Column(String, nullable=False, comment='股票代码')
@@ -269,13 +270,13 @@ class OrderStatus(Base):
     # 关联关系
     decision = relationship("Decision", back_populates="order_statuses")
     
-    def to_dict(self) -> dict:
+    def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
         return {
             'order_id': self.order_id,
             'decision_id': self.decision_id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at is not None else None,
             'stock_code': self.stock_code,
             'stock_name': self.stock_name,
             'action': self.action,
