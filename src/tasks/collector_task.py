@@ -1,8 +1,8 @@
 """
 新闻采集任务实现（重构版 - SQLAlchemy ORM）
 """
-from typing import Dict, Any, List
-from datetime import datetime, timedelta
+from typing import Dict, Any
+from datetime import datetime
 
 from src.tasks.base_task import BaseTask, TaskType, TaskStatus
 from src.monitor.logger import services_logger
@@ -65,10 +65,18 @@ class CollectorTask(BaseTask):
                     self.total_runs = task.total_runs or 0
                     self.success_runs = task.success_runs or 0
                     self.failed_runs = task.failed_runs or 0
-                    if task.last_run:
-                        self.last_run_time = datetime.fromisoformat(task.last_run)
-                    if task.next_run and self.cron_expression:
-                        next_run_time = datetime.fromisoformat(task.next_run)
+                    
+                    # 处理 last_run 字段（SQLAlchemy Column[str] 类型）
+                    last_run_val = task.last_run
+                    if last_run_val is not None:
+                        last_run_str = str(last_run_val)
+                        self.last_run_time = datetime.fromisoformat(last_run_str)
+                    
+                    # 处理 next_run 字段（SQLAlchemy Column[str] 类型）
+                    next_run_val = task.next_run
+                    if next_run_val is not None and self.cron_expression:
+                        next_run_str = str(next_run_val)
+                        next_run_time = datetime.fromisoformat(next_run_str)
                         if next_run_time <= datetime.now():
                             self.next_run = self.calculate_next_run_time()
                         else:

@@ -1,8 +1,8 @@
 """
 情绪分析 API 路由（重构版 - SQLAlchemy ORM）
 """
-from fastapi import APIRouter, HTTPException, Query, Body
-from typing import List, Optional, Dict, Any
+from fastapi import APIRouter, HTTPException, Query
+from typing import List, Optional
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 from datetime import datetime, timedelta
@@ -50,7 +50,6 @@ async def analyze_sentiment(request: SentimentAnalyzeRequest):
     
     try:
         result = execute_sentiment_analysis_core(
-            task_id=0,
             task_name='API 手动分析',
             news_ids=request.news_ids,
             batch_size=request.batch_size
@@ -84,8 +83,8 @@ async def analyze_latest_sentiment(request: SentimentAnalyzeLatestRequest):
     
     try:
         # 查询待分析的新闻
-        from src.sentiment.sentiment_task_scheduler import query_news_for_analysis
-        news_ids = query_news_for_analysis(task_id=0, time_range_hours=request.hours)
+        from src.sentiment.sentiment_task_scheduler import query_news_ids_for_analysis
+        news_ids = query_news_ids_for_analysis(time_range_hours=request.hours)
         
         if not news_ids:
             return {
@@ -98,7 +97,6 @@ async def analyze_latest_sentiment(request: SentimentAnalyzeLatestRequest):
             }
         
         result = execute_sentiment_analysis_core(
-            task_id=0,
             task_name='分析最新新闻',
             news_ids=news_ids,
             batch_size=request.batch_size
@@ -187,8 +185,9 @@ async def get_sentiment_stats(
             results = query.all()
             
             # 构建统计信息
+            total_count = sum(r.count for r in results)  # type: ignore[misc]
             stats = {
-                'total': sum(r.count for r in results),
+                'total': total_count,
                 'by_label': {},
                 'overall_avg_sentiment': 0.0,
                 'overall_avg_importance': 0.0,
@@ -200,14 +199,16 @@ async def get_sentiment_stats(
             total_weighted_importance = 0.0
             
             for row in results:
-                stats['by_label'][row.sentiment_label] = {
+                stats['by_label'][str(row.sentiment_label)] = {
                     'count': row.count,
                     'avg_sentiment_score': float(row.avg_score) if row.avg_score else 0.0,
                     'avg_importance_score': float(row.avg_importance) if row.avg_importance else 0.0
                 }
                 
-                total_weighted_sentiment += (row.avg_score or 0.0) * row.count
-                total_weighted_importance += (row.avg_importance or 0.0) * row.count
+                if row.avg_score is not None:
+                    total_weighted_sentiment += float(row.avg_score) * row.count  # type: ignore[operator]
+                if row.avg_importance is not None:
+                    total_weighted_importance += float(row.avg_importance) * row.count  # type: ignore[operator]
             
             if stats['total'] > 0:
                 stats['overall_avg_sentiment'] = round(
@@ -245,7 +246,8 @@ async def get_news_sentiment(news_id: int):
                 raise HTTPException(status_code=404, detail="新闻不存在")
             
             # 检查是否已分析
-            if not news.sentiment_label:
+            sentiment_label_value = str(news.sentiment_label) if news.sentiment_label is not None else ''
+            if sentiment_label_value == '':
                 return {
                     'success': False,
                     'message': '该新闻尚未进行情绪分析',
@@ -260,7 +262,7 @@ async def get_news_sentiment(news_id: int):
                     'label': news.sentiment_label,
                     'score': news.sentiment_score,
                     'importance': news.importance_score,
-                    'keywords': news.keywords.split(',') if news.keywords else []
+                    'keywords': news.keywords.split(',') if news.keywords is not None else []
                 }
             }
         

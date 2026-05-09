@@ -94,6 +94,9 @@ class ScrcpyClient:
                 f"未找到 scrcpy-server 文件：{SCRCPY_SERVER_PATH}\n"
                 "请确保文件存在于 libs/ 目录下"
             )
+            
+        if self.device is None:
+            raise Exception("设备未初始化或未连接")
         
         # 推送 scrcpy-server 到设备
         print(f"推送 scrcpy-server 到设备...")
@@ -124,6 +127,9 @@ class ScrcpyClient:
     
     def _connect_video_stream(self):
         """建立视频流连接"""
+        if self.device is None:
+            raise Exception("设备未初始化或未连接")
+        
         # 使用 ADB 建立本地转发
         local_port = self.device.forward_port(27183)
         
@@ -133,6 +139,9 @@ class ScrcpyClient:
     
     def _connect_control_stream(self):
         """建立控制流连接"""
+        if self.device is None:
+            raise Exception("设备未初始化或未连接")
+        
         # 使用 ADB 建立本地转发
         local_port = self.device.forward_port(27184)
         
@@ -185,6 +194,9 @@ class ScrcpyClient:
             PIL Image 对象，失败返回 None
         """
         try:
+            if self.device is None:
+                raise Exception("设备未初始化或未连接")
+            
             # 直接使用 adb shell screencap 获取截图
             # adbutils 返回的是 PIL Image 对象
             screenshot = self.device.screenshot()
@@ -201,6 +213,9 @@ class ScrcpyClient:
             keycode: Android KeyEvent 键码
         """
         try:
+            if self.device is None:
+                raise Exception("设备未初始化或未连接")
+            
             self.device.shell(f"input keyevent {keycode}")
         except Exception as e:
             print(f"按键失败：{e}")
@@ -214,6 +229,9 @@ class ScrcpyClient:
             y: Y 坐标
         """
         try:
+            if self.device is None:
+                raise Exception("设备未初始化或未连接")
+            
             # 优先使用 adb shell，更可靠
             self.device.shell(f"input tap {x} {y}")
         except Exception as e:
@@ -236,6 +254,9 @@ class ScrcpyClient:
             duration: 滑动持续时间（毫秒）
         """
         try:
+            if self.device is None:
+                raise Exception("设备未初始化或未连接")
+            
             self.device.shell(f"input swipe {x1} {y1} {x2} {y2} {duration}")
         except Exception as e:
             print(f"滑动失败：{e}")
@@ -248,6 +269,9 @@ class ScrcpyClient:
             text: 要输入的文本
         """
         try:
+            if self.device is None:
+                raise Exception("设备未初始化或未连接")
+            
             self.device.shell(f"input text \"{text}\"")
         except Exception as e:
             print(f"输入文本失败：{e}")
@@ -260,6 +284,9 @@ class ScrcpyClient:
             keycode: Android KeyEvent 键码
         """
         try:
+            if self.device is None:
+                raise Exception("设备未初始化或未连接")
+            
             self.device.shell(f"input keyevent {keycode}")
         except Exception as e:
             print(f"按键失败：{e}")
@@ -281,35 +308,3 @@ class ScrcpyClient:
             self._video_thread = None
         
         print("Scrcpy 连接已断开")
-
-
-# 使用示例
-if __name__ == "__main__":
-    import time
-    
-    # 创建客户端
-    client = ScrcpyClient()
-    
-    # 连接设备
-    if client.connect(max_size=1280, max_fps=30):
-        print("连接成功！")
-        
-        # 获取截图
-        screenshot = client.get_screenshot()
-        if screenshot:
-            with open("screenshot.png", "wb") as f:
-                f.write(screenshot)
-            print("截图已保存：screenshot.png")
-        
-        # 点击测试
-        # client.tap(500, 500)
-        
-        # 滑动测试
-        # client.swipe(500, 1000, 500, 500)
-        
-        # 保持运行
-        try:
-            while True:
-                time.sleep(1)
-        except KeyboardInterrupt:
-            client.disconnect()

@@ -5,10 +5,11 @@
 适用于：日报 Agent、股票分析 Agent、行业分析 Agent 等
 """
 
-from typing import Any, Dict, Optional, List
+from typing import Any, Optional, List
 import logging
 
 from .react_agent import ReActAgent, AgentResult
+from .base_tool import BaseTool
 from .tools import (
     MarketDataTool,
     FinancialDataTool,
@@ -19,8 +20,8 @@ from .tools import (
     CommonTool,
     KlinePredictorTool,
 )
-from .mcp import MCPTool, global_mcp_registry, MCPToolConfig
-from .llm_client import LLMClient, get_llm_client
+from .mcp import MCPTool, global_mcp_registry
+from .llm_client import LLMClient
 
 logger = logging.getLogger(__name__)
 
@@ -174,9 +175,10 @@ class BaseAnalystAgent(ReActAgent):
             mcp_tools = global_mcp_registry.get_all_tools()
             
             if mcp_tools:
-                for tool_name, tool_def in mcp_tools.items():
-                    # 将 MCP 工具注册到 Agent
-                    self._tools[tool_name] = tool_def
+                for _, mcp_tool in mcp_tools.items():
+                    # 将 MCP 工具注册到 Agent（MCPTool 继承自 BaseTool）
+                    if isinstance(mcp_tool, MCPTool):
+                        self.register_tool_from_base_tool(mcp_tool)
                 
                 logger.info(f"✅ 已注册 MCP 工具：{list(mcp_tools.keys())}")
             else:
@@ -218,21 +220,21 @@ class BaseAnalystAgent(ReActAgent):
         # 检测是否已经在事件循环中
         import asyncio
         try:
-            loop = asyncio.get_running_loop()
+            asyncio.get_running_loop()
             # 如果在运行中的事件循环中，在新线程中运行
             import concurrent.futures
             
-            async def run_in_thread():
+            def run_in_thread():
                 # 在新线程中创建新的事件循环
                 new_loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(new_loop)
                 try:
-                    return await new_loop.run_until_complete(self._run_async(task, system_message=system_message, **kwargs))
+                    return new_loop.run_until_complete(self._run_async(task, system_message=system_message, **kwargs))
                 finally:
                     new_loop.close()
             
             with concurrent.futures.ThreadPoolExecutor() as executor:
-                future = executor.submit(asyncio.run, self._run_async(task, system_message=system_message, **kwargs))
+                future = executor.submit(run_in_thread)
                 result = future.result()
                 
         except RuntimeError:
@@ -317,8 +319,7 @@ class BaseAnalystAgent(ReActAgent):
                 "content": result.content if hasattr(result, 'content') else str(result),
                 "message": "分析完成",
                 "metadata": {
-                    "tool_calls": len(result.tool_calls) if hasattr(result, 'tool_calls') else 0,
-                    "iterations": result.iterations if hasattr(result, 'iterations') else 0
+                    "tool_calls": len(result.tool_calls) if hasattr(result, 'tool_calls') else 0
                 }
             }
             

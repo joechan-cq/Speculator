@@ -7,16 +7,9 @@ import os
 import logging
 from typing import Any, Dict, List, Optional, AsyncGenerator
 import asyncio
+import aiohttp
 
 logger = logging.getLogger(__name__)
-
-try:
-    import aiohttp
-    ASYNC_AVAILABLE = True
-except ImportError:
-    ASYNC_AVAILABLE = False
-    logger.warning("aiohttp 未安装，异步功能将不可用")
-
 
 class LLMClient:
     """
@@ -68,9 +61,6 @@ class LLMClient:
     
     async def _get_session(self):
         """获取异步会话"""
-        if not ASYNC_AVAILABLE:
-            raise ImportError("请安装 aiohttp: pip install aiohttp")
-        
         if self._session is None or self._session.closed:
             self._session = aiohttp.ClientSession()
         
@@ -388,7 +378,6 @@ class LLMClient:
             AI 回复的文本
         """
         try:
-            import asyncio
             loop = asyncio.get_event_loop()
         except RuntimeError:
             loop = asyncio.new_event_loop()

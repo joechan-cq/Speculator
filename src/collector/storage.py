@@ -51,7 +51,7 @@ class NewsStorage:
         from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = get_database(self.db.db_path)
+        db = get_database(str(self.db.db_path))
         
         inserted = 0
         duplicate = 0
@@ -117,7 +117,7 @@ class NewsStorage:
         from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = get_database(self.db.db_path)
+        db = get_database(str(self.db.db_path))
         cutoff_time = datetime.now() - timedelta(days=days)
         
         with db.session_scope() as session:
@@ -169,7 +169,7 @@ class NewsStorage:
         from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = get_database(self.db.db_path)
+        db = get_database(str(self.db.db_path))
         cutoff_time = datetime.now() - timedelta(days=days)
         
         with db.session_scope() as session:
@@ -198,7 +198,7 @@ class NewsStorage:
         from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = get_database(self.db.db_path)
+        db = get_database(str(self.db.db_path))
         cutoff_time = datetime.now() - timedelta(days=days)
         
         with db.session_scope() as session:
@@ -216,7 +216,7 @@ class NewsStorage:
         from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = get_database(self.db.db_path)
+        db = get_database(str(self.db.db_path))
         
         with db.session_scope() as session:
             return session.query(News).count()
@@ -227,7 +227,7 @@ class NewsStorage:
         from src.storage.sqlalchemy_db import get_database
         from src.storage.task import News
         
-        db = get_database(self.db.db_path)
+        db = get_database(str(self.db.db_path))
         today_start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         
         with db.session_scope() as session:
@@ -258,7 +258,7 @@ class NewsStorage:
         from sqlalchemy import text
         from src.storage.sqlalchemy_db import get_database
         
-        db = get_database(self.db.db_path)
+        db = get_database(str(self.db.db_path))
         
         with db.engine.connect() as conn:
             sql = text("""

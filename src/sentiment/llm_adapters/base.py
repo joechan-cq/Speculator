@@ -3,7 +3,6 @@
 """
 from abc import ABC, abstractmethod
 from typing import Optional, List, Dict, Any
-import logging
 
 from src.monitor.logger import sentiment_logger
 

@@ -45,6 +45,8 @@ class DeviceController:
     def _get_device_size(self) -> Tuple[int, int]:
         """获取设备屏幕尺寸"""
         try:
+            if self.client.device is None:
+                raise Exception("设备未初始化或未连接")
             # 通过 adb shell wm size 获取屏幕尺寸
             output = self.client.device.shell("wm size")
             # 解析 "Physical size: 1080x2400"

@@ -3,8 +3,7 @@ OpenAI 格式适配器
 兼容 OpenAI、SiliconFlow、阿里云 DashScope 等支持 OpenAI 格式的 API
 """
 import requests
-from typing import Optional, List, Dict, Any
-import logging
+from typing import List, Dict
 
 from .base import BaseLLMAdapter
 from src.monitor.logger import sentiment_logger
@@ -56,8 +55,6 @@ class OpenAIAdapter(BaseLLMAdapter):
         Returns:
             str: 模型响应内容
         """
-        import json
-        
         # 默认参数
         params = {
             'model': self.model,
@@ -80,6 +77,10 @@ class OpenAIAdapter(BaseLLMAdapter):
             logger.info(f"  [{role}]: {content[:500]}{'...' if len(content) > 500 else ''}")
         
         try:
+            # 确保 base_url 不为 None
+            if not self.base_url:
+                raise ValueError("API base_url 未初始化")
+                
             response = requests.post(
                 self.base_url,
                 headers=headers,

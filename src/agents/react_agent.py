@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import logging
-from abc import ABC, abstractmethod
+from abc import ABC
 
 from .base_agent import BaseTool
 from .llm_client import LLMClient, get_llm_client
@@ -58,7 +58,7 @@ class AgentMessage:
     
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
-        msg = {"role": self.role}
+        msg: Dict[str, Any] = {"role": self.role}
         if self.content is not None:
             msg["content"] = self.content
         if self.tool_calls is not None:
@@ -313,7 +313,7 @@ class ReActAgent(ABC):
             
             # MCP 工具需要绑定实际的执行函数
             # 这里假设有一个通用的 MCP 调用函数
-            if "mcp_call_func" in tool_info:
+            if "mcp_call_func" in tool_info and tool_name is not None:
                 self.register_mcp_tool(
                     name=tool_name,
                     description=tool_description,

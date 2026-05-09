@@ -169,9 +169,6 @@ def test_get_stock_industry():
         else:
             print(f"✗ 获取失败或无行业信息")
     
-    return industry_name
-
-
 def test_get_industry_kline():
     """测试获取行业 K 线数据"""
     print("\n" + "="*60)
@@ -211,12 +208,12 @@ def run_all_tests():
     print("="*60)
     
     tests = [
-        # ("1. 行业板块列表", test_get_industry_list),
-        # ("2. 行业行情", test_get_industry_quote),
-        # ("3. 行业资金流", test_get_industry_fund_flow),
-        # ("4. 行业排行榜", test_get_industry_rank),
-        # ("5. 行业资金流排行榜", test_get_industry_fund_flow_rank),
-        # ("6. 股票所属行业", test_get_stock_industry),
+        ("1. 行业板块列表", test_get_industry_list),
+        ("2. 行业行情", test_get_industry_quote),
+        ("3. 行业资金流", test_get_industry_fund_flow),
+        ("4. 行业排行榜", test_get_industry_rank),
+        ("5. 行业资金流排行榜", test_get_industry_fund_flow_rank),
+        ("6. 股票所属行业", test_get_stock_industry),
         ("7. 行业 K 线数据", test_get_industry_kline),
     ]
     

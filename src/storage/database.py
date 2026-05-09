@@ -65,13 +65,14 @@ class Database:
         if self._conn is None:
             self.connect()
         
+        assert self._conn is not None  # 确保连接已创建
         logger.debug("开始初始化表结构")
         cursor = self._conn.cursor()
         cursor.executescript(schema_sql)
         self._conn.commit()
         logger.info("数据库表结构初始化完成")
     
-    def execute(self, sql: str, params: Union[tuple, dict] = None):
+    def execute(self, sql: str, params: Optional[Union[tuple, dict]] = None):
         """
         执行 SQL 语句
         
@@ -85,6 +86,7 @@ class Database:
         if self._conn is None:
             self.connect()
         
+        assert self._conn is not None  # 确保连接已创建
         cursor = self._conn.cursor()
         if params:
             cursor.execute(sql, params)
@@ -93,7 +95,7 @@ class Database:
         self._conn.commit()
         return cursor
     
-    def fetchall(self, sql: str, params: tuple = None):
+    def fetchall(self, sql: str, params: Optional[tuple] = None):
         """
         查询所有结果
         
@@ -107,7 +109,7 @@ class Database:
         cursor = self.execute(sql, params)
         return cursor.fetchall()
     
-    def fetchone(self, sql: str, params: tuple = None):
+    def fetchone(self, sql: str, params: Optional[tuple] = None):
         """
         查询单条结果
         

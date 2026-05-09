@@ -2,7 +2,7 @@
 任务配置管理服务
 """
 from datetime import datetime
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Type
 from sqlalchemy import select
 from croniter import croniter
 
@@ -26,7 +26,7 @@ class TaskConfigService:
         self._init_tables()
     
     @staticmethod
-    def calculate_next_run(cron_expression: str, base_time: datetime = None) -> Optional[datetime]:
+    def calculate_next_run(cron_expression: str, base_time: datetime | None = None) -> Optional[datetime]:
         """
         根据 Cron 表达式计算下次执行时间
         
@@ -202,16 +202,19 @@ class TaskConfigService:
             if not task:
                 return None
             
-            task.total_runs += 1
+            # 使用 SQLAlchemy 的增量更新方式
+            task.total_runs = (task.total_runs or 0) + 1  # type: ignore[assignment]
             if success:
-                task.success_runs += 1
-                task.total_collected += news_count
+                task.success_runs = (task.success_runs or 0) + 1  # type: ignore[assignment]
+                task.total_collected = (task.total_collected or 0) + news_count  # type: ignore[assignment]
             else:
-                task.failed_runs += 1
+                task.failed_runs = (task.failed_runs or 0) + 1  # type: ignore[assignment]
             
-            task.last_run = datetime.now()
+            task.last_run = datetime.now()  # type: ignore[assignment]
             # 根据 Cron 表达式计算下次执行时间
-            task.next_run = self.calculate_next_run(task.cron_expression)
+            # 需要将 Column 类型转换为 str
+            cron_expr = str(task.cron_expression) if task.cron_expression is not None else None
+            task.next_run = self.calculate_next_run(cron_expr) if cron_expr else None  # type: ignore[assignment]
             
             session.commit()
             session.refresh(task)
@@ -240,10 +243,10 @@ class TaskConfigService:
         """关闭数据库连接"""
         self.db.close()
     
-    def __enter__(self):
+    def __enter__(self) -> 'TaskConfigService':
         """上下文管理器入口"""
         return self
     
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type: Optional[Type[BaseException]], exc_val: Optional[BaseException], exc_tb: Optional[Any]) -> None:
         """上下文管理器出口"""
         self.close()

@@ -5,8 +5,8 @@
 from datetime import datetime
 from celery import shared_task
 from celery.utils.log import get_task_logger
-import redis
 import json
+from typing import cast
 
 from src.collector.collector import NewsCollector
 from src.collector.collect_task_config_service import TaskConfigService
@@ -21,7 +21,7 @@ redis_client = get_redis_client(db=2)
 
 
 @shared_task(bind=True, max_retries=3)
-def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = None):
+def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = ''):
     """
     执行个股新闻采集任务
     
@@ -34,8 +34,9 @@ def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = No
         logger.info(f"开始执行个股采集任务：{task_id} - {stock_code}")
         
         # 获取任务配置
-        with TaskConfigService() as service:
-            task_config = service.get_task(task_id)
+        service = TaskConfigService()
+        with service:
+            service.get_task(task_id)
         
         # 更新任务状态（包含 celery_task_id）
         update_task_status(task_id, 'running', celery_task_id=self.request.id)
@@ -82,7 +83,8 @@ def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = No
             raise self.retry(exc=e, countdown=countdown)
         else:
             # 标记任务为禁用
-            with TaskConfigService() as service:
+            service = TaskConfigService()
+            with service:
                 service.disable_task(task_id)
 
 
@@ -100,7 +102,7 @@ def execute_sector_task(self, task_id: int, sector_name: str):
         
         # 获取任务配置
         with TaskConfigService() as service:
-            task_config = service.get_task(task_id)
+            service.get_task(task_id)
         
         # 更新任务状态（包含 celery_task_id）
         update_task_status(task_id, 'running', celery_task_id=self.request.id)
@@ -158,6 +160,8 @@ def execute_market_task(self, task_id: int):
     Args:
         task_id: 任务配置 ID
     """
+    from src.collector.collect_task_config_service import TaskConfigService
+
     try:
         logger.info(f"开始执行市场采集任务：{task_id}")
         
@@ -165,7 +169,12 @@ def execute_market_task(self, task_id: int):
         from src.collector.collect_task_config_service import TaskConfigService
         with TaskConfigService() as service:
             task_config = service.get_task(task_id)
-            data_sources = task_config.data_sources if task_config and task_config.data_sources else ['caixin']
+            # 需要显式检查 task_config 是否为 None，并转换 data_sources 类型
+            data_sources_val = getattr(task_config, 'data_sources', None) if task_config is not None else None
+            if data_sources_val is not None:
+                data_sources = list(data_sources_val)
+            else:
+                data_sources = ['caixin']
         
         # 更新任务状态（包含 celery_task_id）
         update_task_status(task_id, 'running', celery_task_id=self.request.id)
@@ -199,7 +208,8 @@ def execute_market_task(self, task_id: int):
         logger.error(f"市场采集任务失败：{task_id} - {str(e)}")
         
         # 更新统计
-        with TaskConfigService() as service:
+        service = TaskConfigService()
+        with service:
             service.update_task_stats(task_id, success=False)
         
         # 更新任务状态
@@ -223,7 +233,6 @@ def run_task_by_config(task_config):
     Args:
         task_config: 任务配置对象（CollectorTaskConfig ORM 或 CollectorTask 对象）
     """
-    from services.celery_config import celery_app
     
     # 兼容 CollectorTask 和 CollectorTaskConfig 两种对象
     if hasattr(task_config, 'task_id'):
@@ -243,31 +252,23 @@ def run_task_by_config(task_config):
     
     try:
         # 标记为运行中
-        with TaskConfigService() as service:
+        service = TaskConfigService()
+        with service:
             service.start_task(task_id)
         
         # 根据类型执行不同的任务
         if task_type == 'stock':
-            task = execute_stock_task.apply_async(
-                args=[task_id, target_code, target_name],
-                queue='collector'
-            )
+            _submit_stock_task(task_id, target_code, target_name)
         elif task_type == 'sector':
-            task = execute_sector_task.apply_async(
-                args=[task_id, target_name],
-                queue='collector'
-            )
+            _submit_sector_task(task_id, target_name)
         elif task_type == 'market':
             logger.info(f"提交市场采集任务：{task_id}")
-            task = execute_market_task.apply_async(
-                args=[task_id],
-                queue='collector'
-            )
+            _submit_market_task(task_id)
         else:
             logger.error(f"未知的任务类型：{task_type}")
             return
         
-        logger.info(f"任务已提交：{task_id} - Celery Task ID: {task.id}")
+        logger.info(f"任务已提交：{task_id}")
         
     except Exception as e:
         logger.error(f"提交任务失败：{task_id} - {str(e)}", exc_info=True)
@@ -320,7 +321,7 @@ def cancel_task_by_config(task_id: int):
     
     # 从 Redis 获取当前执行的任务 ID
     key = f"task:config:status:{task_id}"
-    status_data = redis_client.get(key)
+    status_data = cast(str, redis_client.get(key))
     
     if not status_data:
         logger.warning(f"任务 {task_id} 没有运行中的 Celery 任务")
@@ -373,8 +374,36 @@ def get_task_status(task_id: int) -> dict:
         dict: 任务状态信息
     """
     key = f"task:config:status:{task_id}"
-    data = redis_client.get(key)
+    data = cast(str, redis_client.get(key))
     
     if data:
         return json.loads(data)
     return {'status': 'unknown', 'config_id': task_id}
+
+
+def _submit_stock_task(task_id: int, target_code: str, target_name: str):
+    """提交股票采集任务"""
+    # 使用 cast 告诉类型检查器这是 Celery Task 对象
+    task_cls = cast(type, execute_stock_task)
+    task_cls.apply_async(
+        args=[task_id, target_code, target_name],
+        queue='collector'
+    )
+
+
+def _submit_sector_task(task_id: int, target_name: str):
+    """提交板块采集任务"""
+    task_cls = cast(type, execute_sector_task)
+    task_cls.apply_async(
+        args=[task_id, target_name],
+        queue='collector'
+    )
+
+
+def _submit_market_task(task_id: int):
+    """提交市场采集任务"""
+    task_cls = cast(type, execute_market_task)
+    task_cls.apply_async(
+        args=[task_id],
+        queue='collector'
+    )

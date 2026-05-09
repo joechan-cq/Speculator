@@ -20,6 +20,80 @@ class FundamentalDataService:
         """初始化基本面数据服务"""
         pass
     
+    def get_stock_quote(self, symbol: str) -> List[Dict[str, Any]]:
+        """
+        获取股票实时行情（多数据源容错）
+        
+        Args:
+            symbol: 股票代码
+        
+        Returns:
+            行情数据列表，每个元素是一个字典
+        
+        数据源优先级:
+        1. 东方财富（数据全，速度快）
+        2. 新浪财经（备用数据源）
+        """
+        # 尝试东方财富
+        try:
+            df = ak.stock_zh_a_spot_em()
+            if not df.empty:
+                result = df[df['代码'] == symbol]
+                if not result.empty:
+                    # 转换为字典列表
+                    return result.to_dict(orient='records')  # type: ignore
+        except Exception as e:
+            logger.warning(f"东方财富获取失败，切换到新浪：{e}")
+        
+        # 尝试新浪财经
+        try:
+            df = ak.stock_zh_a_spot()
+            if df.empty:
+                return []
+            
+            # 新浪接口代码格式为 sh600519 或 sz000858
+            if symbol.startswith(('6', '9')):
+                symbol_with_market = f"sh{symbol}"
+            else:
+                symbol_with_market = f"sz{symbol}"
+            
+            result = df[df['代码'] == symbol_with_market]
+            return result.to_dict(orient='records')  # type: ignore
+        except Exception as e:
+            logger.error(f"新浪财经获取失败：{e}")
+            return []
+    
+    def get_stock_info(self, symbol: str) -> List[Dict[str, Any]]:
+        """
+        获取股票基本信息（多数据源容错）
+        
+        Args:
+            symbol: 股票代码
+        
+        Returns:
+            基本信息列表，每个元素是一个字典
+        
+        数据源优先级:
+        1. 东方财富（数据全）
+        2. 巨潮资讯（备用数据源）
+        """
+        # 尝试东方财富
+        try:
+            df = ak.stock_individual_info_em(symbol=symbol)
+            if not df.empty:
+                # 转换为字典列表
+                return df.to_dict(orient='records')
+        except Exception as e:
+            logger.warning(f"东方财富获取失败，切换到巨潮资讯：{e}")
+        
+        # 尝试巨潮资讯
+        try:
+            df = ak.stock_profile_cninfo(symbol=symbol)
+            return df.to_dict(orient='records')  # type: ignore
+        except Exception as e:
+            logger.error(f"巨潮资讯获取失败：{e}")
+            return []
+    
     def get_main_stock_holder(self, symbol: str) -> List[Dict[str, Any]]:
         """
         获取股票主要股东信息

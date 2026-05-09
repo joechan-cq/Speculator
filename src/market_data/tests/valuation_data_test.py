@@ -103,7 +103,11 @@ def test_get_pe_history():
                   f"PE 静：{record.get('市盈率', 'N/A')}")
         
         # 统计信息
-        pe_ttm_values = [r.get('市盈率 TTM') for r in data_list if r.get('市盈率 TTM') is not None]
+        pe_ttm_values: list[float] = []
+        for r in data_list:
+            val = r.get('市盈率 TTM')
+            if val is not None:
+                pe_ttm_values.append(float(val))
         if pe_ttm_values:
             print(f"\n市盈率 TTM 统计:")
             print(f"  最大值：{max(pe_ttm_values):.2f}")
@@ -140,12 +144,12 @@ def test_get_pe_valuation_range():
         print(f"  估值水平：{result.get('valuation_level', 'N/A')}")
         print(f"  操作建议：{result.get('suggestion', 'N/A')}")
         
-        pe_range = result.get('pe_range', {})
-        if pe_range:
+        pe_range_result = result.get('pe_range')
+        if pe_range_result and isinstance(pe_range_result, dict):
             print(f"\nPE 历史范围:")
-            print(f"  最小值：{pe_range.get('min', 0):.2f}")
-            print(f"  最大值：{pe_range.get('max', 0):.2f}")
-            print(f"  中位数：{pe_range.get('median', 0):.2f}")
+            print(f"  最小值：{pe_range_result.get('min', 0):.2f}")
+            print(f"  最大值：{pe_range_result.get('max', 0):.2f}")
+            print(f"  中位数：{pe_range_result.get('median', 0):.2f}")
         
         # 验证返回数据结构
         required_keys = ['current_pe', 'percentile', 'valuation_level', 'suggestion', 'pe_range']

@@ -56,7 +56,7 @@ class News(Base):
             'content': self.content,
             'source': self.source,
             'url': self.url,
-            'publish_time': self.publish_time.isoformat() if self.publish_time else None,
+            'publish_time': self.publish_time.isoformat() if self.publish_time is not None else None,
             'news_type': self.news_type,
             'target_code': self.target_code,
             'target_name': self.target_name,
@@ -66,8 +66,8 @@ class News(Base):
             'sentiment_score': self.sentiment_score,
             'sentiment_label': self.sentiment_label,
             'importance_score': self.importance_score,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at is not None else None,
             'raw_data': self.raw_data,
             'checksum': self.checksum
         }
@@ -137,11 +137,11 @@ class SentimentTaskConfig(Base):
             'total_runs': self.total_runs,
             'success_runs': self.success_runs,
             'failed_runs': self.failed_runs,
-            'last_run': self.last_run.isoformat() if self.last_run else None,
-            'next_run': self.next_run.isoformat() if self.next_run else None,
+            'last_run': self.last_run.isoformat() if self.last_run is not None else None,
+            'next_run': self.next_run.isoformat() if self.next_run is not None else None,
             'total_analyzed': self.total_analyzed,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at is not None else None,
             'created_by': self.created_by,
             'is_deleted': self.is_deleted
         }
@@ -184,10 +184,10 @@ class SentimentTaskLog(Base):
             'analyzed_count': self.analyzed_count,
             'failed_count': self.failed_count,
             'error_message': self.error_message,
-            'start_time': self.start_time.isoformat() if self.start_time else None,
-            'end_time': self.end_time.isoformat() if self.end_time else None,
+            'start_time': self.start_time.isoformat() if self.start_time is not None else None,
+            'end_time': self.end_time.isoformat() if self.end_time is not None else None,
             'duration_seconds': self.duration_seconds,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None
         }
 
 
@@ -253,14 +253,14 @@ class CollectorTaskConfig(Base):
             'cron_expression': self.cron_expression,
             'enabled': self.enabled,
             'is_running': self.is_running,
-            'last_run': self.last_run.isoformat() if self.last_run else None,
-            'next_run': self.next_run.isoformat() if self.next_run else None,
+            'last_run': self.last_run.isoformat() if self.last_run is not None else None,
+            'next_run': self.next_run.isoformat() if self.next_run is not None else None,
             'total_runs': self.total_runs,
             'success_runs': self.success_runs,
             'failed_runs': self.failed_runs,
             'total_collected': self.total_collected,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at is not None else None,
             'created_by': self.created_by,
             'is_deleted': self.is_deleted,
             'extra_params': self.extra_params or {}
@@ -307,10 +307,10 @@ class DailyReportConfig(Base):
             'total_runs': self.total_runs,
             'success_runs': self.success_runs,
             'failed_runs': self.failed_runs,
-            'last_run': self.last_run.isoformat() if self.last_run else None,
-            'next_run': self.next_run.isoformat() if self.next_run else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'last_run': self.last_run.isoformat() if self.last_run is not None else None,
+            'next_run': self.next_run.isoformat() if self.next_run is not None else None,
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at is not None else None
         }
 
 
@@ -333,7 +333,7 @@ class DailyReport(Base):
             'id': self.id,
             'report_date': self.report_date,
             'content': self.content,
-            'generated_at': self.generated_at.isoformat() if self.generated_at else None,
+            'generated_at': self.generated_at.isoformat() if self.generated_at is not None else None,
             'config_snapshot': self.config_snapshot,
             'status': self.status
         }
@@ -364,9 +364,9 @@ class DailyReportLog(Base):
             'id': self.id,
             'task_id': self.task_id,
             'status': self.status,
-            'start_time': self.start_time.isoformat() if self.start_time else None,
-            'end_time': self.end_time.isoformat() if self.end_time else None,
+            'start_time': self.start_time.isoformat() if self.start_time is not None else None,
+            'end_time': self.end_time.isoformat() if self.end_time is not None else None,
             'error_message': self.error_message,
             'tool_calls': self.tool_calls,
-            'created_at': self.created_at.isoformat() if self.created_at else None
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None
         }

@@ -11,7 +11,7 @@
 import akshare as ak
 import pandas as pd
 from datetime import datetime
-from typing import List, Optional
+from typing import List
 from src.storage import Database
 from .storage import NewsStorage
 from .news_models import NewsItem
@@ -40,7 +40,7 @@ class NewsCollector:
         self.storage.init()  # 初始化表结构
         logger.info("数据库表结构初始化完成")
     
-    def collect_stock_news(self, stock_code: str, stock_name: str = None) -> dict:
+    def collect_stock_news(self, stock_code: str, stock_name: str = '') -> dict:
         """
         采集个股新闻（只支持东方财富数据源）
         
@@ -174,7 +174,7 @@ class NewsCollector:
             )
             raise
     
-    def collect_market_news(self, sources: List[str] = None) -> dict:
+    def collect_market_news(self, sources: List[str] | None = None) -> dict:
         """
         采集市场新闻
         
@@ -373,10 +373,10 @@ class NewsCollector:
                         pass
                 
                 news = NewsItem(
-                    title=row.get('summary', ''),
-                    content=row.get('summary', ''),
-                    source=row.get('tag', source),
-                    url=url,
+                    title=str(row.get('summary', '')),
+                    content=str(row.get('summary', '')),
+                    source=str(row.get('tag', source)),
+                    url=str(url),
                     publish_time=publish_time,
                     news_type='market',
                     target_code='all',
@@ -463,11 +463,14 @@ class NewsCollector:
         
         for _, row in df.iterrows():
             try:
+                title_val = row.get('title', '') or row.get('content', '')
+                title_str = str(title_val)[:50] if title_val else ''
+                
                 news = NewsItem(
-                    title=row.get('title', '') or row.get('content', '')[:50],
-                    content=row.get('content', ''),
+                    title=title_str,
+                    content=str(row.get('content', '')),
                     source='金十数据',
-                    url=row.get('url', ''),
+                    url=str(row.get('url', '')),
                     publish_time=datetime.now(),
                     news_type='market',
                     target_code='all',
@@ -520,4 +523,4 @@ class NewsCollector:
         Returns:
             List[dict]: 新闻列表
         """
-        return self.storage.query_by_market(days, limit)
+        return self.storage.query_market_news(days, limit)

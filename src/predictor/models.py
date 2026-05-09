@@ -30,14 +30,14 @@ class PredictionResult:
         """预测起始时间"""
         if self.df.empty:
             return None
-        return self.df.index[0]
+        return self.df.index[0].to_pydatetime()  # type: ignore[no-any-return]
     
     @property
     def end_time(self) -> Optional[datetime]:
         """预测结束时间"""
         if self.df.empty:
             return None
-        return self.df.index[-1]
+        return self.df.index[-1].to_pydatetime()  # type: ignore[no-any-return]
     
     def get_latest_prediction(self) -> Optional[dict]:
         """获取最新一期的预测结果"""

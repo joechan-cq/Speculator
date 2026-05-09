@@ -8,19 +8,12 @@ import logging
 from datetime import datetime
 import re
 
+from ..base_tool import BaseTool
+import ast
+import operator
 logger = logging.getLogger(__name__)
 
-try:
-    # 尝试导入表达式计算库
-    import ast
-    import operator
-    SAFE_MATH_AVAILABLE = True
-except ImportError:
-    SAFE_MATH_AVAILABLE = False
-    logger.warning("ast 模块不可用，数学计算功能将受限")
-
-
-class CommonTool:
+class CommonTool(BaseTool):
     """
     通用工具
     
@@ -232,12 +225,6 @@ class CommonTool:
         
         使用 ast 模块解析表达式，只允许安全的数学运算
         """
-        if not SAFE_MATH_AVAILABLE:
-            # 如果不支持 ast，使用简单的 eval（限制字符集）
-            if not re.match(r'^[\d\s\+\-\*\/\.\(\)]+$', expression):
-                raise ValueError("包含不安全的字符")
-            return eval(expression)
-        
         # 定义允许的操作符
         operators = {
             ast.Add: operator.add,
@@ -270,11 +257,13 @@ class CommonTool:
             'math.e': math.e,
         }
         
-        def eval_node(node):
+        def eval_node(node) -> float:
             if isinstance(node, ast.Num):  # 数字
-                return node.n
+                val = node.n
+                return float(val) if isinstance(val, (int, float)) else 0.0
             elif isinstance(node, ast.Constant):  # Python 3.8+
-                return node.value
+                val = node.value
+                return float(val) if isinstance(val, (int, float)) else 0.0
             elif isinstance(node, ast.BinOp):  # 二元运算
                 left = eval_node(node.left)
                 right = eval_node(node.right)
@@ -287,19 +276,22 @@ class CommonTool:
                     func_name = node.func.id
                     if func_name in functions:
                         args = [eval_node(arg) for arg in node.args]
-                        return functions[func_name](*args)
+                        result = functions[func_name](*args)
+                        return float(result) if result is not None else 0.0
                 elif isinstance(node.func, ast.Attribute):
                     if node.func.attr in functions:
                         func = functions[node.func.attr]
                         args = [eval_node(arg) for arg in node.args]
-                        return func(*args)
+                        result = func(*args)
+                        return float(result) if result is not None else 0.0
             elif isinstance(node, ast.Attribute):  # 属性访问（如 math.pi）
                 if node.attr in functions:
-                    return functions[node.attr]
+                    value = functions[node.attr]
+                    return float(value) if value is not None else 0.0
             elif isinstance(node, ast.Expression):
                 return eval_node(node.body)
-            else:
-                raise ValueError(f"不支持的表达式：{type(node)}")
+            
+            raise ValueError(f"不支持的表达式：{type(node)}")
         
         try:
             tree = ast.parse(expression, mode='eval')
