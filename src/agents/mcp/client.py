@@ -7,9 +7,7 @@ MCP Client - 用于连接外部 MCP Server
 3. 作为本地 Tools 的扩展
 """
 import asyncio
-from typing import Any, Dict, List, Optional
-from pathlib import Path
-from contextlib import asynccontextmanager
+from typing import Any, Dict, List
 
 from ...monitor.logger import get_agent_logger
 from mcp import ClientSession, StdioServerParameters
@@ -193,6 +191,10 @@ class MCPClient:
             await asyncio.wait_for(conn_manager.connect(), timeout=timeout)
             
             session = conn_manager.session
+            
+            if session is None:
+                logger.error("SSE 连接 session 未初始化")
+                return False
             
             logger.info("📋 正在获取工具列表...")
             tools_result = await session.list_tools()

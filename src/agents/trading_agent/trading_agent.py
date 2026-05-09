@@ -10,7 +10,6 @@
 from typing import Any, Dict, Optional, List
 from pathlib import Path
 import logging
-import re
 from datetime import datetime
 
 from ..base_analyst_agent import BaseAnalystAgent
@@ -395,25 +394,26 @@ class TradingAgent(BaseAnalystAgent):
                 # 生成决策 ID
                 decision_id = f"{symbol}_{datetime.now().strftime('%Y%m%d%H%M%S')}_{iteration}"
                 
+                # 构建决策数据
+                decision_data = {
+                    'decision_id': decision_id,
+                    'timestamp': datetime.now().isoformat(),
+                    'stock_code': parsed_data.get('stock_code', symbol.split('.')[0]),
+                    'stock_name': parsed_data.get('stock_name', ''),
+                    'action': parsed_data.get('action'),
+                    'reason': parsed_data.get('reason', ''),
+                    'confidence': parsed_data.get('confidence', 0.5),
+                    'target_price': parsed_data.get('target_price'),
+                    'volume': parsed_data.get('volume'),
+                    'stop_loss': parsed_data.get('stop_loss'),
+                    'take_profit': parsed_data.get('take_profit'),
+                    'market_snapshot': {},
+                    'signals': {},
+                    'execution_status': 'pending_risk_check'
+                }
+                
                 # 记录决策到数据库
                 if parsed_data.get('action'):
-                    decision_data = {
-                        'decision_id': decision_id,
-                        'timestamp': datetime.now().isoformat(),
-                        'stock_code': parsed_data.get('stock_code', symbol.split('.')[0]),
-                        'stock_name': parsed_data.get('stock_name', ''),
-                        'action': parsed_data.get('action'),
-                        'reason': parsed_data.get('reason', ''),
-                        'confidence': parsed_data.get('confidence', 0.5),
-                        'target_price': parsed_data.get('target_price'),
-                        'volume': parsed_data.get('volume'),
-                        'stop_loss': parsed_data.get('stop_loss'),
-                        'take_profit': parsed_data.get('take_profit'),
-                        'market_snapshot': {},
-                        'signals': {},
-                        'execution_status': 'pending_risk_check'
-                    }
-                    
                     try:
                         db_manager.insert_decision(decision_data)
                         logger.info(f"✅ 已记录决策到数据库：{decision_id}")
@@ -427,13 +427,17 @@ class TradingAgent(BaseAnalystAgent):
                 }
                 
                 # 执行风控校验
-                validation_result = self.risk_validator.validate(
-                    action=parsed_data.get('action', 'HOLD'),
-                    stock_code=parsed_data.get('stock_code', symbol.split('.')[0]),
-                    current_position=context['position'],
-                    today_trades=kwargs.get('today_trades', 0),
-                    decision_id=decision_id
-                )
+                if self.risk_validator is None:
+                    logger.error("风控校验器未初始化")
+                    validation_result = {'passed': False, 'reject_reason': '风控校验器未初始化'}
+                else:
+                    validation_result = self.risk_validator.validate(
+                        action=parsed_data.get('action', 'HOLD'),
+                        stock_code=parsed_data.get('stock_code', symbol.split('.')[0]),
+                        current_position=context['position'],
+                        today_trades=kwargs.get('today_trades', 0),
+                        decision_id=decision_id
+                    )
                 
                 logger.info(f"风控校验结果：{'通过' if validation_result['passed'] else '拒绝'}")
                 

@@ -4,7 +4,7 @@ MCP 配置文件
 集中管理所有 MCP Server 配置
 """
 
-from typing import List, Dict, Any
+from typing import Dict, List, Any, Optional
 
 
 # 默认 MCP Server 配置
@@ -94,7 +94,7 @@ def get_all_mcp_servers(include_optional: bool = False) -> List[Dict[str, Any]]:
     return DEFAULT_MCP_SERVERS.copy()
 
 
-def get_mcp_server(name: str) -> Dict[str, Any]:
+def get_mcp_server(name: str) -> Optional[Dict[str, Any]]:
     """
     获取指定名称的 MCP Server 配置
     

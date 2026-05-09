@@ -1,12 +1,13 @@
+# pyright: reportAttributeAccessIssue=false, reportOptionalMemberAccess=false
 """
 交易历史记录查询
 """
-from typing import List, Dict, Any, Optional
-from datetime import datetime, date
+from typing import List, Dict, Any
+from datetime import datetime
 from sqlalchemy import func, distinct, desc
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
-from .models import Decision, RiskValidation, PositionSnapshot, KeyEvent
+from .models import Decision, RiskValidation, KeyEvent
 
 
 class HistoryQuery:

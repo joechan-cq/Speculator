@@ -9,10 +9,8 @@ MCP Server Manager - MCP 服务器进程管理器
 """
 
 import subprocess
-import signal
 import atexit
 from typing import Dict, List, Any, Optional
-from pathlib import Path
 
 from ...monitor.logger import get_agent_logger
 
@@ -75,7 +73,6 @@ class MCPServerManager:
                 logger.info(f"   端口：{port}")
             
             # 启动进程（使用 DEVNULL 避免管道阻塞）
-            import os
             process = subprocess.Popen(
                 full_command,
                 cwd=cwd,

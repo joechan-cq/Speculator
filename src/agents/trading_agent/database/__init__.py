@@ -15,6 +15,3 @@ __all__ = [
     'HistoryQuery',
     'init_database',
 ]
-
-# 添加删除方法的导出
-__all__ += ['TradingDBManager']

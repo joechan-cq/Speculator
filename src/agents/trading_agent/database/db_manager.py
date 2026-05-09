@@ -1,3 +1,4 @@
+# pyright: reportAssignmentType=false, reportAttributeAccessIssue=false
 """
 交易数据库操作管理器
 """
@@ -215,7 +216,7 @@ class TradingDBManager:
             print(f"插入持仓快照失败：{e}")
             return False
     
-    def get_snapshots_by_date(self, date) -> List[PositionSnapshot]:
+    def get_snapshots_by_date(self, date: Any) -> List[PositionSnapshot]:
         """
         根据日期查询持仓快照
         
