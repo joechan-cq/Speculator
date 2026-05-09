@@ -65,7 +65,7 @@ class SentimentAnalysisTask(BaseTask):
         
         try:
             # 查询待分析的新闻
-            news_ids = self._query_news_ids_for_analysis()
+            news_ids = self.query_news_ids_for_analysis()
             
             # 检查是否被取消
             if self.is_cancelled():
@@ -154,7 +154,7 @@ class SentimentAnalysisTask(BaseTask):
                 'error': str(e)
             }
     
-    def _query_news_ids_for_analysis(self) -> List[int]:
+    def query_news_ids_for_analysis(self) -> List[int]:
         """
         查询待分析的新闻 ID 列表（使用 SQLAlchemy ORM）
         
@@ -225,7 +225,6 @@ class SentimentAnalysisTask(BaseTask):
             # 检查是否被取消
             if self.is_cancelled():
                 sentiment_logger.info(f"任务 {self.name} 在分析过程中被取消")
-                db.close()
                 return {
                     'success': False,
                     'message': '任务已取消',
@@ -301,6 +300,10 @@ class SentimentAnalysisTask(BaseTask):
             # 转换为简单对象
             news_items = []
             for news in news_items_db:
+                # 处理 keywords 字段（SQLAlchemy Column[str] 类型）
+                keywords_val = news.keywords
+                keywords_list = keywords_val.split(',') if keywords_val is not None else []
+                
                 news_items.append(type('NewsItem', (), {
                     'id': news.id,
                     'title': news.title,
@@ -310,7 +313,7 @@ class SentimentAnalysisTask(BaseTask):
                     'publish_time': news.publish_time,
                     'news_type': news.news_type,
                     'target_code': news.target_code,
-                    'keywords': news.keywords.split(',') if news.keywords else []
+                    'keywords': keywords_list
                 })())
         
         return news_items
@@ -334,8 +337,8 @@ class SentimentAnalysisTask(BaseTask):
                 news.sentiment_label = result.sentiment_label
                 news.sentiment_score = round(result.sentiment_score, 4)
                 news.importance_score = round(result.importance_score, 4)
-                news.keywords = ','.join(result.keywords) if result.keywords else None
-                news.updated_at = datetime.now()
+                news.keywords = ','.join(result.keywords) if result.keywords else None  # type: ignore[assignment]
+                news.updated_at = datetime.now()  # type: ignore[assignment]
                 session.flush()
     
     def _update_next_run_time(self):

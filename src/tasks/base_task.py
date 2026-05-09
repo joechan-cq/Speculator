@@ -130,7 +130,7 @@ class BaseTask(ABC):
         """重置取消标志（在任务开始前调用）"""
         self._cancel_flag = False
     
-    def calculate_next_run_time(self, base_time: datetime = None) -> Optional[datetime]:
+    def calculate_next_run_time(self, base_time: Optional[datetime] = None) -> Optional[datetime]:
         """
         根据 Cron 表达式计算下次执行时间
         

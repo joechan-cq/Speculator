@@ -2,11 +2,10 @@
 情绪分析任务调度器（重构版 - SQLAlchemy ORM）
 """
 from datetime import datetime, timedelta
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from sqlalchemy import or_
 from celery import shared_task
 from celery.utils.log import get_task_logger
-import redis
 import json
 
 from src.sentiment.analyzer import SentimentAnalyzer
@@ -57,7 +56,7 @@ def update_sentiment_task_status(task_id: int, status: str, **kwargs):
     logger.info(f"情绪分析任务 {task_id} 状态更新：{status}")
 
 
-def _query_news_ids_for_analysis(time_range_hours: int = 24) -> List[int]:
+def query_news_ids_for_analysis(time_range_hours: int = 24) -> List[int]:
     """
     查询待分析的新闻 ID 列表（使用 SQLAlchemy ORM）
     
@@ -97,25 +96,23 @@ def _query_news_ids_for_analysis(time_range_hours: int = 24) -> List[int]:
 
 
 def execute_sentiment_analysis_core(
-    task_id: int,
     task_name: str,
     news_ids: List[int],
     batch_size: int = 20
 ) -> Dict[str, Any]:
     """
-    执行情绪分析核心逻辑
+    执行情绪分析核心逻辑（分批处理）
     
     Args:
-        task_id: 任务 ID
         task_name: 任务名称
-        news_ids: 新闻 ID 列表
+        news_ids: 待分析的新闻 ID 列表
         batch_size: 批次大小
         
     Returns:
         dict: 执行结果
     """
     try:
-        sentiment_logger.info(f"[任务 {task_name}] 开始分析 {len(news_ids)} 条新闻的情绪")
+        sentiment_logger.info(f"[任务 {task_name}] 开始分析 {len(news_ids)} 条新闻的情绪，批次大小：{batch_size}")
         
         # 创建情绪分析器
         analyzer_config = {
@@ -125,36 +122,33 @@ def execute_sentiment_analysis_core(
         }
         analyzer = SentimentAnalyzer.from_config(analyzer_config)
         
-        # 加载新闻对象
-        news_items = _load_news_items(news_ids)
-        
-        if not news_items:
-            return {
-                'success': True,
-                'total': 0,
-                'analyzed': 0,
-                'failed': 0
-            }
-        
-        # 逐条分析并立即保存
-        total = len(news_items)
+        # 分批处理
+        total = len(news_ids)
         analyzed = 0
         failed = 0
         
-        for idx, news_item in enumerate(news_items, 1):
-            try:
-                sentiment_logger.info(f"[任务 {task_name}] 分析进度：{idx}/{total}")
-                
-                # 分析单条新闻
-                result = analyzer.analyze(news_item)
-                
-                # 立即保存到数据库
-                _save_result_to_db(news_item.id, result)
-                analyzed += 1
-                
-            except Exception as e:
-                sentiment_logger.error(f"分析或保存失败（新闻 ID: {news_item.id}）: {e}")
-                failed += 1
+        for i in range(0, total, batch_size):
+            batch_news_ids = news_ids[i:i + batch_size]
+            sentiment_logger.info(f"[任务 {task_name}] 处理批次 {i // batch_size + 1}/{(total + batch_size - 1) // batch_size}，共 {len(batch_news_ids)} 条新闻")
+            
+            # 加载当前批次的新闻对象
+            news_items = _load_news_items(batch_news_ids)
+            
+            # 逐条分析并立即保存
+            for news_item in news_items:
+                try:
+                    sentiment_logger.info(f"[任务 {task_name}] 分析进度：{analyzed + failed + 1}/{total}")
+                    
+                    # 分析单条新闻
+                    result = analyzer.analyze(news_item)
+                    
+                    # 立即保存到数据库
+                    _save_result_to_db(news_item.id, result)
+                    analyzed += 1
+                    
+                except Exception as e:
+                    sentiment_logger.error(f"分析或保存失败（新闻 ID: {news_item.id}）: {e}")
+                    failed += 1
         
         return {
             'success': True,
@@ -196,17 +190,18 @@ def _load_news_items(news_ids: List[int]):
         # 转换为简单对象
         result = []
         for news in news_items:
-            result.append(type('NewsItem', (), {
+            news_obj = type('NewsItem', (), {
                 'id': news.id,
                 'title': news.title,
                 'content': news.content or '',
                 'source': news.source or '',
-                'url': news.url,
+                'url': news.url or '',
                 'publish_time': news.publish_time,
                 'news_type': news.news_type,
                 'target_code': news.target_code,
-                'keywords': news.keywords.split(',') if news.keywords else []
-            })())
+                'keywords': news.keywords.split(',') if news.keywords is not None else []
+            })
+            result.append(news_obj)
     
     return result
 
@@ -219,8 +214,6 @@ def _save_result_to_db(news_id: int, result):
         news_id: 新闻 ID
         result: 情绪分析结果
     """
-    from sqlalchemy import text
-    
     sentiment_logger.info(
         f"保存分析结果：新闻 ID={news_id}, "
         f"label={result.sentiment_label}, score={result.sentiment_score}, "
@@ -236,8 +229,8 @@ def _save_result_to_db(news_id: int, result):
             news.sentiment_label = result.sentiment_label
             news.sentiment_score = round(result.sentiment_score, 4)
             news.importance_score = round(result.importance_score, 4)
-            news.keywords = ','.join(result.keywords) if result.keywords else None
-            news.updated_at = datetime.now()
+            news.keywords = ','.join(result.keywords) if result.keywords else ''  # type: ignore[assignment]
+            news.updated_at = datetime.now()  # type: ignore[assignment]
             session.flush()
     
     sentiment_logger.info(f"保存分析结果成功：新闻 ID={news_id}")
@@ -271,8 +264,8 @@ def update_task_next_run_time(task_id: int, cron_expression: str):
             ).first()
             
             if task:
-                task.next_run = next_run_time
-                task.last_run = datetime.now()
+                task.next_run = next_run_time  # type: ignore[assignment]
+                task.last_run = datetime.now()  # type: ignore[assignment]
                 session.flush()
                 
                 sentiment_logger.info(f"更新任务下次执行时间：ID={task_id}, next_run={next_run_time}")
@@ -287,7 +280,7 @@ def execute_sentiment_task(
     task_name: str,
     time_range_hours: int = 24,
     batch_size: int = 20,
-    cron_expression: str = None
+    cron_expression: str = ''
 ):
     """
     执行情绪分析任务（Celery 任务）
@@ -310,7 +303,7 @@ def execute_sentiment_task(
         )
         
         # 查询待分析的新闻
-        news_ids = _query_news_ids_for_analysis(time_range_hours)
+        news_ids = query_news_ids_for_analysis(time_range_hours)
         
         if not news_ids:
             sentiment_logger.info(f"任务 {task_name}：没有待分析的新闻")
@@ -337,7 +330,6 @@ def execute_sentiment_task(
         
         # 执行分析
         result = execute_sentiment_analysis_core(
-            task_id,
             task_name,
             news_ids,
             batch_size=batch_size

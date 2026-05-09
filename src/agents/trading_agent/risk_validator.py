@@ -216,6 +216,8 @@ class RiskValidator:
             stock_code: 股票代码
             result: 校验结果
         """
+        if not self.db_manager:
+            raise ValueError("数据库管理器未初始化")
         try:
             validation_data = {
                 'validation_id': f'VAL_{decision_id}_{datetime.now().strftime("%Y%m%d%H%M%S")}',

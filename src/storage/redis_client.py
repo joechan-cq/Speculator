@@ -4,7 +4,7 @@ Redis 客户端单例管理
 提供全局统一的 Redis 客户端实例，避免重复创建连接
 """
 import redis
-from typing import Optional
+from typing import Optional, cast
 from src.monitor.logger import services_logger
 from config import get_config
 
@@ -83,7 +83,7 @@ class RedisClientManager:
         """
         try:
             client = self.get_client(db=db)
-            return client.ping()
+            return cast(bool, client.ping())
         except Exception:
             return False
 

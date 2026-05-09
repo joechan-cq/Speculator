@@ -4,8 +4,8 @@ Redis 任务队列管理（重构版 - SQLAlchemy ORM）
 使用 Redis Set 管理已启用的任务，用于前端任务队列展示。
 """
 import json
-from typing import List, Dict, Set
-from sqlalchemy import text, or_
+from typing import List, Dict, Any, cast
+from sqlalchemy import or_
 from src.monitor.logger import services_logger
 from src.storage.redis_client import get_redis_client
 from src.storage.sqlalchemy_db import get_database
@@ -61,7 +61,7 @@ class RedisTaskQueue:
             services_logger.error(f"从队列移除任务失败：{e}")
             return False
     
-    def get_all_tasks(self) -> List[Dict[str, any]]:
+    def get_all_tasks(self) -> List[Dict[str, Any]]:
         """
         获取所有已启用的任务
         
@@ -69,7 +69,8 @@ class RedisTaskQueue:
             任务列表，每个任务包含 task_id 和 task_type
         """
         try:
-            members = self.redis_client.smembers(self.queue_key)
+            # smembers 返回 Set，但类型定义是 Union[Awaitable[Set], Set]
+            members = cast(set, self.redis_client.smembers(self.queue_key))
             tasks = []
             for member in members:
                 if ':' in member:
@@ -139,7 +140,7 @@ class RedisTaskQueue:
             db = get_database(config.database.path)
             
             # 获取当前队列中的任务
-            current_members = self.redis_client.smembers(self.queue_key)
+            current_members = cast(set, self.redis_client.smembers(self.queue_key))
             current_tasks = set()
             for member in current_members:
                 if ':' in member:
@@ -273,7 +274,7 @@ class RedisTaskQueue:
                     services_logger.info(f"清理残留任务状态：{redis_key}")
             
             # 清理不存在任务的状态（数据库中被删除的任务）
-            all_task_keys = self.redis_client.keys("task:status:*")
+            all_task_keys = cast(list, self.redis_client.keys("task:status:*"))
             for key in all_task_keys:
                 key_str = key.decode('utf-8') if isinstance(key, bytes) else key
                 # 提取任务 ID
@@ -311,15 +312,14 @@ class RedisTaskQueue:
         如果进程不存在，说明是残留状态，需要清理
         """
         try:
-            import os
             import psutil
             
-            all_task_keys = self.redis_client.keys("task:status:*")
+            all_task_keys = cast(list, self.redis_client.keys("task:status:*"))
             for key in all_task_keys:
                 key_str = key.decode('utf-8') if isinstance(key, bytes) else key
                 
                 try:
-                    redis_data = self.redis_client.get(key)
+                    redis_data = cast(str, self.redis_client.get(key))
                     if not redis_data:
                         continue
                     

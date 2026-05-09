@@ -4,12 +4,10 @@
 """
 import asyncio
 import json
-import redis
-from datetime import datetime, timedelta
-from typing import Dict, List
+from datetime import datetime
+from typing import Optional, cast
 
 from .registry import task_registry
-from .base_task import TaskStatus
 from src.storage.redis_client import get_redis_client
 from src.monitor.logger import services_logger
 
@@ -29,7 +27,7 @@ class SimpleTaskScheduler:
         """
         self.check_interval = check_interval
         self.running = False
-        self._task: asyncio.Task = None
+        self._task: Optional[asyncio.Task] = None
     
     async def start(self):
         """启动调度器"""
@@ -67,7 +65,9 @@ class SimpleTaskScheduler:
             redis_key = f"task:config:status:{task_id}"
             redis_data = redis_client.get(redis_key)
             if redis_data:
-                status_info = json.loads(redis_data)
+                # 使用 cast 告诉类型检查器 Redis 返回的是字符串
+                redis_data_str = cast(str, redis_data)
+                status_info = json.loads(redis_data_str)
                 # 只有 status 为 'running' 时才认为任务正在运行
                 return status_info.get('status') == 'running'
         except Exception:
@@ -102,7 +102,9 @@ class SimpleTaskScheduler:
         try:
             if task.task_type.value == 'sentiment':
                 from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
-                celery_task = execute_sentiment_task.apply_async(
+                # 使用 cast 告诉类型检查器这是 Celery Task 对象
+                task_cls = cast(type, execute_sentiment_task)
+                celery_task = task_cls.apply_async(
                     args=[
                         task.task_id,
                         task.name,

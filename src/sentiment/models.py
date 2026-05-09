@@ -2,7 +2,7 @@
 情绪分析结果模型
 """
 from dataclasses import dataclass
-from typing import List, Optional
+from typing import List
 from datetime import datetime
 
 
@@ -15,7 +15,7 @@ class SentimentResult:
     importance_score: float  # 重要性得分：0.0 到 1.0
     keywords: List[str]  # 关键词列表
     confidence: float = 1.0  # 置信度：0.0 到 1.0
-    analysis_time: datetime = None  # 分析时间
+    analysis_time: datetime | None = None  # 分析时间
     model_name: str = ""  # 使用的模型名称
     raw_response: str = ""  # 原始响应
     

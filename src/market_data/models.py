@@ -4,7 +4,7 @@ Market Data Models
 """
 
 from dataclasses import dataclass
-from typing import List
+from typing import List, Dict, Any
 from datetime import datetime
 import pandas as pd
 
@@ -31,6 +31,7 @@ class Quote:
         if df.empty:
             raise ValueError("DataFrame 为空")
         
+        # 如果是东方财富格式（键值对）
         if '项目' in df.columns and '值' in df.columns:
             data_dict = dict(zip(df['项目'], df['值']))
             
@@ -76,15 +77,12 @@ class Quote:
             except:
                 high = 0.0
             
-            current_price = prev_close * (1 + change_percent / 100)
-            change_amount = current_price - prev_close
-            
             return cls(
-                code='',
-                name='',
-                current_price=current_price,
+                code=data_dict.get('板块代码', ''),
+                name=data_dict.get('板块名称', ''),
+                current_price=0.0,
                 change_percent=change_percent,
-                change_amount=change_amount,
+                change_amount=0.0,
                 volume=volume,
                 turnover=turnover,
                 high=high,
@@ -94,20 +92,38 @@ class Quote:
                 timestamp=datetime.now()
             )
         
+        # 如果是新浪财经格式（直接列）
         row = df.iloc[0]
-        
         return cls(
-            code=row.get('代码', row.get('symbol', row.get('code', ''))),
-            name=row.get('名称', row.get('name', '')),
-            current_price=float(row.get('最新价', row.get('current_price', row.get('price', row.get('收盘', 0))))),
-            change_percent=float(row.get('涨跌幅', row.get('change_percent', row.get('pct_chg', 0)))),
-            change_amount=float(row.get('涨跌额', row.get('change_amount', row.get('change', 0)))),
-            volume=float(row.get('成交量', row.get('volume', 0))),
-            turnover=float(row.get('成交额', row.get('turnover', row.get('amount', 0)))),
-            high=float(row.get('最高', row.get('high', 0))),
-            low=float(row.get('最低', row.get('low', 0))),
-            open=float(row.get('开盘', row.get('open', 0))),
-            prev_close=float(row.get('昨收', row.get('prev_close', row.get('pre_close', 0)))),
+            code=row.get('代码', ''),
+            name=row.get('名称', ''),
+            current_price=float(row.get('最新价', 0)),
+            change_percent=float(row.get('涨跌幅', 0)),
+            change_amount=float(row.get('涨跌额', 0)),
+            volume=float(row.get('成交量', 0)),
+            turnover=float(row.get('成交额', 0)),
+            high=float(row.get('最高', 0)),
+            low=float(row.get('最低', 0)),
+            open=float(row.get('今开', 0)),
+            prev_close=float(row.get('昨收', 0)),
+            timestamp=datetime.now()
+        )
+    
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> 'Quote':
+        """从字典创建 Quote 对象"""
+        return cls(
+            code=data.get('代码', ''),
+            name=data.get('名称', ''),
+            current_price=float(data.get('最新价', 0)),
+            change_percent=float(data.get('涨跌幅', 0)),
+            change_amount=float(data.get('涨跌额', 0)),
+            volume=float(data.get('成交量', 0)),
+            turnover=float(data.get('成交额', 0)),
+            high=float(data.get('最高', 0)),
+            low=float(data.get('最低', 0)),
+            open=float(data.get('今开', 0)),
+            prev_close=float(data.get('昨收', 0)),
             timestamp=datetime.now()
         )
     

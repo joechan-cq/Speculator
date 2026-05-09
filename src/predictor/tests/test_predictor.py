@@ -5,13 +5,14 @@ K 线预测模块测试
 import pandas as pd
 import numpy as np
 from datetime import datetime, timedelta
+from typing import List, Dict, Any
 import sys
 
 # 添加项目根目录到路径
 sys.path.insert(0, '/Users/joechan/Desktop/Github/Speculator')
 
 from src.market_data import MarketData
-from src.predictor import KlinePredictor, PredictionResult
+from src.predictor import KlinePredictor
 
 
 def create_mock_kline_data(days: int = 600) -> pd.DataFrame:
@@ -65,6 +66,32 @@ def create_mock_kline_data(days: int = 600) -> pd.DataFrame:
     print(f"✓ 生成成功：{len(df)} 条数据")
     print(f"  时间范围：{df.index[0]} 到 {df.index[-1]}")
     print(f"  价格范围：{df['close'].min():.2f} - {df['close'].max():.2f}")
+    
+    return df
+
+
+def list_dict_to_dataframe(data: List[Dict[str, Any]]) -> pd.DataFrame:
+    """
+    将 List[Dict] 格式的数据转换为 DataFrame
+    
+    Args:
+        data: List[Dict] 格式的数据
+        
+    Returns:
+        pd.DataFrame: 转换后的 DataFrame
+    """
+    if not data:
+        return pd.DataFrame()
+    
+    df = pd.DataFrame(data)
+    
+    # 如果有 time 或 datetime 列，设置为索引
+    if 'time' in df.columns:
+        df['time'] = pd.to_datetime(df['time'])
+        df.set_index('time', inplace=True)
+    elif 'datetime' in df.columns:
+        df['datetime'] = pd.to_datetime(df['datetime'])
+        df.set_index('datetime', inplace=True)
     
     return df
 
@@ -137,13 +164,16 @@ def test_market_data_integration():
         # 2. 获取真实股票数据
         print("\n获取贵州茅台 (600519) K 线数据...")
         try:
-            df = market_data.get_kline(
+            kline_data = market_data.get_kline(
                 code="600519",
                 period="day",
                 days=600
             )
             
-            if df is not None and not df.empty:
+            if kline_data:
+                # 转换为 DataFrame
+                df = list_dict_to_dataframe(kline_data)
+                
                 print(f"✓ 获取成功：{len(df)} 条 K 线数据")
                 print(f"  时间范围：{df.index[0]} 到 {df.index[-1]}")
                 print(f"  最新收盘价：{df['close'].iloc[-1]:.2f}")

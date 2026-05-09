@@ -2,7 +2,6 @@
 情绪分析器核心实现
 """
 from typing import List, Dict, Any, Optional
-import logging
 
 from .models import SentimentResult
 from .llm_adapters.base import BaseLLMAdapter
@@ -61,7 +60,7 @@ DEFAULT_SENTIMENT_PROMPT = """你是一位专业的财经新闻分析师。请�
 class SentimentAnalyzer:
     """情绪分析器"""
     
-    def __init__(self, llm_adapter: Optional[BaseLLMAdapter] = None, prompt_template: str = None):
+    def __init__(self, llm_adapter: Optional[BaseLLMAdapter] = None, prompt_template: Optional[str] = ''):
         """
         初始化情绪分析器
         
@@ -120,6 +119,9 @@ class SentimentAnalyzer:
         Raises:
             Exception: 分析失败时抛出异常
         """
+        if not self.llm:
+            raise ValueError("大模型适配器未初始化")
+        
         # 构建 Prompt
         prompt = self._build_prompt(news_item)
         
@@ -128,7 +130,7 @@ class SentimentAnalyzer:
         response = self.llm.chat_with_json(messages)
         
         # 解析结果
-        result = self._parse_response(response, news_item)
+        result = self._parse_response(response)
         
         logger.info(
             f"情绪分析完成：{news_item.title[:30]}... -> "
@@ -204,18 +206,19 @@ class SentimentAnalyzer:
     def _parse_response(
         self, 
         response: Dict[str, Any], 
-        news_item: Any
     ) -> SentimentResult:
         """
         解析模型响应
         
         Args:
             response: 模型返回的 JSON 数据
-            news_item: 原始新闻对象
             
         Returns:
             SentimentResult: 情绪分析结果
         """
+        if not self.llm:
+            raise ValueError("大模型适配器未初始化")
+        
         # 提取字段
         sentiment_label = response.get('sentiment_label', '中性')
         sentiment_score = response.get('sentiment_score', 0.0)

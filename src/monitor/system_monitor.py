@@ -7,7 +7,7 @@ import psutil
 import subprocess
 import os
 from datetime import datetime
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, cast
 from config import get_config
 from src.storage.redis_client import get_redis_client
 
@@ -44,7 +44,8 @@ def get_heartbeat(service_name: str) -> Optional[str]:
         心跳时间字符串或 None
     """
     key = HEARTBEAT_KEY.format(service_name)
-    return redis_client.get(key)
+    # redis.get() 返回 ResponseT，但同步客户端实际返回 str 或 None
+    return cast(Optional[str], redis_client.get(key))
 
 
 def check_service_status_by_heartbeat(service_name: str) -> Dict[str, Any]:
@@ -145,7 +146,7 @@ def get_redis_status() -> Dict[str, Any]:
     """
     try:
         redis_client.ping()
-        info = redis_client.info('server')
+        info = cast(Dict[str, Any], redis_client.info('server'))
         
         return {
             'name': 'Redis',
@@ -235,6 +236,8 @@ async def stop_service(service: str) -> Dict[str, Any]:
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
             return {'success': False, 'message': 'Celery Worker 未运行'}
+        else:
+            return {'success': False, 'message': f'未知服务：{service}'}
     
     except Exception as e:
         return {'success': False, 'message': f'停止失败：{str(e)}'}
@@ -301,6 +304,8 @@ async def start_service(service: str) -> Dict[str, Any]:
             )
             
             return {'success': True, 'message': 'Celery Worker 已启动', 'pid': process.pid}
+        else:
+            return {'success': False, 'message': f'未知服务：{service}'}
     
     except Exception as e:
         return {'success': False, 'message': f'启动失败：{str(e)}'}

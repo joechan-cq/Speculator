@@ -3,18 +3,9 @@
 提供统一的日志记录功能
 """
 import logging
-import os
 from pathlib import Path
-from datetime import datetime
 from logging.handlers import TimedRotatingFileHandler
-
-# 尝试导入 colorlog，如果不存在则使用普通格式
-try:
-    import colorlog
-    HAS_COLORLOG = True
-except ImportError:
-    HAS_COLORLOG = False
-
+import colorlog
 
 # 日志根目录（项目根目录下）
 LOG_ROOT = Path("logs")
@@ -71,14 +62,13 @@ class Logger:
         # 初始化格式器（只在第一次创建时初始化）
         if Logger._color_formatter is None or Logger._normal_formatter is None:
             # 彩色格式（仅用于控制台）
-            if HAS_COLORLOG:
-                Logger._color_formatter = colorlog.ColoredFormatter(
-                    fmt='[%(log_color)s%(levelname)s%(reset)s] '
-                        '[%(cyan)s%(name)s%(reset)s] - '
-                        '%(log_color)s%(message)s',
-                    datefmt='%Y-%m-%d %H:%M:%S',
-                    log_colors=COLOR_CONFIG
-                )
+            Logger._color_formatter = colorlog.ColoredFormatter(
+                   fmt='[%(log_color)s%(levelname)s%(reset)s] '
+                       '[%(cyan)s%(name)s%(reset)s] - '
+                       '%(log_color)s%(message)s',
+                   datefmt='%Y-%m-%d %H:%M:%S',
+                   log_colors=COLOR_CONFIG
+               )
             
             # 普通格式（用于文件和控制台无 colorlog 时）
             Logger._normal_formatter = logging.Formatter(
@@ -90,11 +80,7 @@ class Logger:
         if log_to_console:
             console_handler = logging.StreamHandler()
             console_handler.setLevel(self.LEVELS.get(level.lower(), logging.INFO))
-            # 优先使用彩色格式
-            if HAS_COLORLOG and Logger._color_formatter:
-                console_handler.setFormatter(Logger._color_formatter)
-            else:
-                console_handler.setFormatter(Logger._normal_formatter)
+            console_handler.setFormatter(Logger._color_formatter)
             self.logger.addHandler(console_handler)
         
         # 文件 handler

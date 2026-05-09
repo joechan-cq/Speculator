@@ -3,9 +3,8 @@
 """
 from datetime import datetime
 from typing import Dict, Any
-from sqlalchemy import text
 from src.tasks.base_task import BaseTask, TaskType, TaskStatus
-from src.agents.daily_report_agent import DailyReportAgent
+from src.agents.daily_report_agent.ai_agent import DailyReportAgent
 from src.agents.llm_client import LLMClient
 from src.storage.sqlalchemy_db import get_database
 from config import get_config
@@ -110,14 +109,15 @@ class DailyReportTask(BaseTask):
             # 生成日报（在线程池中执行，避免阻塞事件循环）
             daily_report_task_logger.info(f"开始生成日报，关注板块：{self.sectors}，关注股票：{self.stocks}")
             
+            # 构建任务描述
+            task = f"生成 {datetime.now().strftime('%Y-%m-%d')} 的 A 股市场日报"
+            
+            # 使用 execute_sync 方法（同步执行，避免阻塞事件循环）
             import asyncio
             result = await asyncio.to_thread(
-                agent.generate_report,
-                report_date=datetime.now().strftime("%Y-%m-%d"),
-                sectors=self.sectors,
-                stocks=self.stocks,
-                kline_period=self.kline_period,
-                kline_pred_len=self.kline_pred_len
+                agent.execute_sync,
+                user_input=task,
+                system_prompt=agent.system_prompt
             )
             
             # 检查是否被取消

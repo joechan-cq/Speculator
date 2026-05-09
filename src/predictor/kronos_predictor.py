@@ -5,6 +5,7 @@ import pandas as pd
 from typing import Optional
 from pathlib import Path
 import sys
+from .models import PredictionResult
 
 # 添加 Kronos 模型路径（项目根目录下的 Kronos 文件夹）
 KRONOS_PATH = Path(__file__).parent.parent.parent / "Kronos"
@@ -134,7 +135,11 @@ class KlinePredictor:
         Returns:
             PredictionResult: 预测结果
         """
-        from .models import PredictionResult
+
+        if not self.predictor:
+            raise ValueError("模型未加载")
+        if not self.max_context:
+            raise ValueError("模型未加载")
         
         logger.info(f"开始预测，历史数据：{len(df)} 条，预测长度：{pred_len}")
         
