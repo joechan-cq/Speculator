@@ -5,8 +5,7 @@ Industry Tool
 基于 src.market_data.industry_data 模块封装
 """
 
-from typing import Any, Dict, List, Callable
-import pandas as pd
+from typing import Any, Dict, Callable
 import logging
 
 from ..base_tool import BaseTool
@@ -202,6 +201,7 @@ class IndustryTool(BaseTool):
             
             # 重试机制：最多重试 3 次
             max_retries = 3
+            data_list = []
             for attempt in range(max_retries):
                 try:
                     data_list = self.industry_service.get_industry_rank(rank_type)

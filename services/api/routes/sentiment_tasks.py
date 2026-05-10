@@ -47,7 +47,6 @@ async def get_task_configs(
 ):
     """获取情绪分析任务配置列表"""
     try:
-        import redis
         import json
         from src.tasks.registry import task_registry
         
@@ -69,7 +68,7 @@ async def get_task_configs(
             
             if redis_data:
                 try:
-                    status_info = json.loads(redis_data)
+                    status_info = json.loads(str(redis_data))
                     config['is_running'] = status_info.get('status') == 'running'
                     config['status'] = status_info.get('status', 'pending')
                 except:
@@ -135,7 +134,7 @@ async def create_task_config(config_data: TaskConfigCreate):
             except Exception as e:
                 services_logger.warning(f"计算下次执行时间失败：{e}")
         
-        task_dict = config_data.dict()
+        task_dict = config_data.model_dump()
         task_dict['next_run'] = next_run
         
         task_id = task_service.create_task_config(task_dict)
@@ -158,11 +157,10 @@ async def create_task_config(config_data: TaskConfigCreate):
 async def update_task_config(task_id: int, config_data: TaskConfigUpdate):
     """更新现有任务配置"""
     try:
-        import redis
         from datetime import datetime
         from croniter import croniter
         
-        update_dict = config_data.dict(exclude_unset=True)
+        update_dict = config_data.model_dump(exclude_unset=True)
         
         # 获取当前配置
         current_config = task_service.get_task_config(task_id)
@@ -222,7 +220,6 @@ async def update_task_config(task_id: int, config_data: TaskConfigUpdate):
 async def delete_task_config(task_id: int):
     """删除任务配置（软删除）"""
     try:
-        import redis
         success = task_service.delete_task_config(task_id)
         if not success:
             raise HTTPException(status_code=404, detail="任务配置不存在")
@@ -255,7 +252,6 @@ async def delete_task_config(task_id: int):
 async def enable_task(task_id: int):
     """启用情绪分析任务"""
     try:
-        import redis
         from datetime import datetime
         from croniter import croniter
         
@@ -306,8 +302,6 @@ async def enable_task(task_id: int):
 async def disable_task(task_id: int):
     """禁用情绪分析任务"""
     try:
-        import redis
-        
         # 获取当前配置
         current_config = task_service.get_task_config(task_id)
         if not current_config:
@@ -345,7 +339,6 @@ async def disable_task(task_id: int):
 async def execute_task(task_id: int):
     """立即执行情绪分析任务（通过 Celery）"""
     try:
-        import redis
         import json
         from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
         from src.storage.sqlalchemy_db import get_database
@@ -366,13 +359,13 @@ async def execute_task(task_id: int):
             if not task:
                 raise HTTPException(status_code=404, detail="任务配置不存在")
             
-            if not task.enabled:
+            if not bool(task.enabled):  # type: ignore[arg-type]
                 raise HTTPException(status_code=400, detail="任务未启用，无法执行")
             
-            task_name = task.name
-            time_range_hours = task.time_range_hours
-            batch_size = task.batch_size
-            cron_expression = task.cron_expression
+            task_name = str(task.name)  # type: ignore[arg-type]
+            time_range_hours = int(task.time_range_hours)  # type: ignore[arg-type]
+            batch_size = int(task.batch_size)  # type: ignore[arg-type]
+            cron_expression = str(task.cron_expression) if task.cron_expression is not None else None  # type: ignore[arg-type]
         
         # 从 Redis 检查实时状态
         from src.storage.redis_client import get_redis_client
@@ -381,14 +374,15 @@ async def execute_task(task_id: int):
         redis_data = redis_client.get(redis_key)
         if redis_data:
             try:
-                status_info = json.loads(redis_data)
+                status_info = json.loads(str(redis_data))
                 if status_info.get('status') == 'running':
                     raise HTTPException(status_code=400, detail="任务正在执行中")
             except json.JSONDecodeError:
                 pass
         
         # 提交到 Celery 队列
-        celery_task = execute_sentiment_task.apply_async(
+        from typing import cast
+        celery_task = cast(type, execute_sentiment_task).apply_async(
             args=[
                 task_id,
                 task_name,
@@ -422,7 +416,6 @@ async def execute_task(task_id: int):
 async def cancel_task(task_id: int):
     """取消正在执行的情绪分析任务"""
     try:
-        import redis
         import json
         from services.celery_config import celery_app
         
@@ -436,7 +429,7 @@ async def cancel_task(task_id: int):
             raise HTTPException(status_code=400, detail="任务未在执行中，无法取消")
         
         try:
-            status_info = json.loads(redis_data)
+            status_info = json.loads(str(redis_data))
         except json.JSONDecodeError:
             raise HTTPException(status_code=400, detail="任务未在执行中，无法取消")
         
@@ -503,10 +496,10 @@ async def get_task_log(log_id: int):
     try:
         from src.storage.sqlalchemy_db import get_database
         from src.storage.task import SentimentTaskLog
-        from services.services.sentiment_task_service import SentimentTaskService
+        from config import get_config
         
-        task_service = SentimentTaskService()
-        db = get_database(task_service.db_path)
+        config = get_config()
+        db = get_database(config.database.path)
         
         with db.session_scope() as session:
             log = session.query(SentimentTaskLog).filter(

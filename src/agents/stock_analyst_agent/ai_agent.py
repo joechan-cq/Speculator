@@ -4,7 +4,7 @@
 支持 MCP (Model Context Protocol) 扩展
 """
 
-from typing import Any, Dict, Optional, List
+from typing import Any, Optional, List
 import logging
 
 from ..base_analyst_agent import BaseAnalystAgent
@@ -86,3 +86,26 @@ class AIStockAnalystAgent(BaseAnalystAgent):
         
         logger.info("股票分析任务完成")
         return result
+    
+    def analyze(
+        self,
+        symbol: str,
+        analysis_type: str = "ai",
+        days: int = 60
+    ) -> Any:
+        """
+        分析股票（同步方法）
+        
+        Args:
+            symbol: 股票代码
+            analysis_type: 分析类型 (basic/kline/full/ai)
+            days: K 线天数
+        
+        Returns:
+            AgentResult: 分析结果
+        """
+        # 构建任务描述
+        task = f"分析股票 {symbol}，分析类型：{analysis_type}，使用最近 {days} 天的数据"
+        
+        # 使用父类的 run 方法执行
+        return self.run(task)

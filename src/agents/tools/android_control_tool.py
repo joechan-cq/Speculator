@@ -148,7 +148,8 @@ class AndroidControlTool(BaseTool):
         """
         if self.controller is None or not self.controller.connected:
             logger.warning("设备未连接，尝试自动连接...")
-            return self.connect()
+            result = self.connect()
+            return result.get("success", False)
         return True
     
     def connect(self) -> Dict[str, Any]:
@@ -203,7 +204,7 @@ class AndroidControlTool(BaseTool):
             logger.error(f"断开连接异常：{e}")
             return {"success": False, "message": f"断开异常：{str(e)}"}
     
-    def screenshot(self, save_path: str = None, delay: float = 2) -> Dict[str, Any]:
+    def screenshot(self, save_path: Optional[str] = None, delay: float = 2) -> Dict[str, Any]:
         """
         截取当前屏幕，返回截图数据供 LLM 分析
         
@@ -217,6 +218,8 @@ class AndroidControlTool(BaseTool):
         try:
             if not self._ensure_connected():
                 return {"error": "设备未连接，请先调用 connect 方法"}
+            
+            assert self.controller is not None, "设备控制器未初始化"
             
             if delay > 0:
                 logger.info(f"等待 {delay} 秒后截图...")
@@ -280,13 +283,14 @@ class AndroidControlTool(BaseTool):
             if not self._ensure_connected():
                 return {"error": "设备未连接"}
             
+            assert self.controller is not None, "设备控制器未初始化"
+            
             # 类型转换：LLM 可能返回字符串类型
             x = float(x)
             y = float(y)
-            if isinstance(use_percent, str):
-                use_percent = use_percent.lower() in ('true', '1', 'yes')
+            use_percent_bool = bool(use_percent) if isinstance(use_percent, str) else use_percent
             
-            if use_percent:
+            if use_percent_bool:
                 logger.info(f"百分比点击：({x}, {y})")
                 self.controller.tap_by_percent(x, y)
                 actual_x = int(self.controller.device_size[0] * x)
@@ -319,6 +323,8 @@ class AndroidControlTool(BaseTool):
         try:
             if not self._ensure_connected():
                 return {"error": "设备未连接"}
+            
+            assert self.controller is not None, "设备控制器未初始化"
             
             logger.info(f"输入文本：{text}")
             self.controller.input_text_safe(text)
@@ -358,6 +364,8 @@ class AndroidControlTool(BaseTool):
             if not self._ensure_connected():
                 return {"error": "设备未连接"}
             
+            assert self.controller is not None, "设备控制器未初始化"
+            
             if use_percent:
                 logger.info(f"百分比滑动：({x1}, {y1}) -> ({x2}, {y2})")
                 self.controller.swipe_by_percent(x1, y1, x2, y2, duration)
@@ -387,6 +395,8 @@ class AndroidControlTool(BaseTool):
         try:
             if not self._ensure_connected():
                 return {"error": "设备未连接"}
+            
+            assert self.controller is not None, "设备控制器未初始化"
             
             key_map = {
                 "back": "返回键",

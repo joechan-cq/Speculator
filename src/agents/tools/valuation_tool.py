@@ -58,7 +58,7 @@ class ValuationTool(BaseTool):
             "valuation_range",
             "获取估值区间与评级",
             "get_pe_valuation_range",
-            {"symbol": "股票代码", "method": "估值方法（pe/pb/ps）", "months": "历史月数（默认 60 个月）"},
+            {"symbol": "股票代码", "months": "历史月数（默认 1 个月）"},
             {"symbol": "股票代码", "current_pe": "当前 PE", "percentile": "历史分位点", "valuation_level": "估值水平", "suggestion": "操作建议"}
         ),
     ]
@@ -112,13 +112,13 @@ class ValuationTool(BaseTool):
             logger.error(f"获取股票 {symbol} 估值指标失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_pe_percentile(self, symbol: str, months: int = 60) -> Dict[str, Any]:
+    def get_pe_percentile(self, symbol: str, months: int = 1) -> Dict[str, Any]:
         """
         计算当前 PE 在历史中的分位点
         
         Args:
             symbol: 股票代码
-            months: 历史月数（默认 60 个月=5 年）
+            months: 历史月数
         
         Returns:
             PE 分位点数据
@@ -180,30 +180,28 @@ class ValuationTool(BaseTool):
             logger.error(f"获取股票 {symbol} 历史 PE 失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_pe_valuation_range(self, symbol: str, method: str = "pe", months: int = 60) -> Dict[str, Any]:
+    def get_pe_valuation_range(self, symbol: str, months: int = 1) -> Dict[str, Any]:
         """
         获取估值区间与评级
         
         Args:
             symbol: 股票代码
-            method: 估值方法（pe/pb/ps）
-            months: 历史月数（默认 60 个月=5 年）
+            months: 历史月数
         
         Returns:
             估值区间与评级
         """
         try:
-            logger.info(f"获取股票 {symbol} 估值区间，方法：{method}, 月数：{months}")
+            logger.info(f"获取股票 {symbol} 估值区间, 月数：{months}")
             
-            valuation_range = self.valuation_service.get_pe_valuation_range(symbol, method, months)
+            valuation_range = self.valuation_service.get_pe_valuation_range(symbol, months)
             
             if not valuation_range:
                 logger.warning(f"股票 {symbol} 估值区间计算结果为空")
-                return {"symbol": symbol, "method": method, "months": months, "data": {}}
+                return {"symbol": symbol, "months": months, "data": {}}
             
             result = {
                 "symbol": symbol,
-                "method": method,
                 "months": months,
                 "data": valuation_range
             }

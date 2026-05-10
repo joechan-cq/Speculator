@@ -5,7 +5,6 @@ from fastapi import APIRouter, HTTPException, Query
 from typing import Optional
 from pydantic import BaseModel, Field
 from datetime import datetime
-from src.storage.database import Database
 from src.storage.task import DailyReportConfig, DailyReport, DailyReportLog
 from src.storage.sqlalchemy_db import get_database
 from src.monitor.logger import services_logger
@@ -68,7 +67,7 @@ async def get_daily_report_config():
                 # 注册到 task_queue
                 try:
                     from src.storage.redis_task_queue import redis_task_queue
-                    redis_task_queue.add_task(config_obj.id, 'daily_report')
+                    redis_task_queue.add_task(int(config_obj.id), 'daily_report')  # type: ignore[arg-type]
                     services_logger.info(f"默认日报配置已注册到 task_queue：{config_obj.id}")
                 except Exception as e:
                     services_logger.warning(f"注册日报任务失败：{e}")
@@ -84,7 +83,7 @@ async def get_daily_report_config():
             
             if redis_data:
                 try:
-                    status_info = json.loads(redis_data)
+                    status_info = json.loads(str(redis_data))
                     result['status'] = status_info.get('status', 'pending')
                     result['is_running'] = status_info.get('status') == 'running'
                 except:
@@ -109,7 +108,7 @@ async def update_daily_report_config(config_data: DailyReportConfigUpdate):
     try:
         from croniter import croniter
         
-        update_dict = config_data.dict(exclude_unset=True)
+        update_dict = config_data.model_dump(exclude_unset=True)
         config_id = None
         final_enabled = None
         
@@ -119,7 +118,7 @@ async def update_daily_report_config(config_data: DailyReportConfigUpdate):
             if not config_obj:
                 raise HTTPException(status_code=404, detail="日报配置不存在")
             
-            config_id = config_obj.id
+            config_id = int(config_obj.id)  # type: ignore[arg-type]
             
             # 如果更新了 cron_expression 或启用任务，计算下次执行时间
             if 'cron_expression' in update_dict or update_dict.get('enabled') is True:
@@ -137,10 +136,10 @@ async def update_daily_report_config(config_data: DailyReportConfigUpdate):
             # 更新配置
             for key, value in update_dict.items():
                 if hasattr(config_obj, key):
-                    setattr(config_obj, key, value)
+                    setattr(config_obj, key, value)  # type: ignore[arg-type]
             
             session.flush()
-            final_enabled = config_obj.enabled
+            final_enabled = bool(config_obj.enabled)  # type: ignore[arg-type]
         
         # 如果启用了任务，清理 Redis 中的旧状态
         if final_enabled:
@@ -176,8 +175,6 @@ async def update_daily_report_config(config_data: DailyReportConfigUpdate):
 async def toggle_daily_report(enabled: bool = Query(..., description="是否启用")):
     """启用或禁用日报任务"""
     try:
-        import redis
-        
         config_id = None
         
         with db.session_scope() as session:
@@ -186,9 +183,9 @@ async def toggle_daily_report(enabled: bool = Query(..., description="是否启�
             if not config_obj:
                 raise HTTPException(status_code=404, detail="日报配置不存在")
             
-            config_obj.enabled = enabled
+            config_obj.enabled = enabled  # type: ignore[arg-type]
             session.flush()
-            config_id = config_obj.id
+            config_id = int(config_obj.id)  # type: ignore[arg-type]
         
         # 如果启用了任务，清理 Redis 中的旧状态
         if enabled:
@@ -261,7 +258,7 @@ async def get_daily_reports(
                 
                 # 解析配置快照
                 config_snapshot = {}
-                if report.config_snapshot:
+                if report.config_snapshot is not None:  # type: ignore[arg-type]
                     try:
                         if isinstance(report.config_snapshot, str):
                             config_snapshot = json.loads(report.config_snapshot)
@@ -277,7 +274,7 @@ async def get_daily_reports(
                 report_dict['kline_pred_len'] = config_snapshot.get('kline_pred_len', 7)
                 
                 # 添加 content_length 字段
-                report_dict['content_length'] = len(report.content) if report.content else 0
+                report_dict['content_length'] = len(str(report.content)) if report.content is not None else 0  # type: ignore[arg-type]
                 
                 # 添加 generated_at 字段（生成时间）
                 report_dict['created_at'] = report_dict.get('generated_at')
@@ -353,9 +350,7 @@ async def delete_daily_report(report_id: int):
 async def generate_daily_report():
     """手动触发生成日报"""
     try:
-        import redis
         import json
-        from src.tasks.registry import task_registry
         from src.tasks.daily_report_task import DailyReportTask
         
         # 获取配置
@@ -369,13 +364,13 @@ async def generate_daily_report():
             if not config_obj:
                 raise HTTPException(status_code=404, detail="日报配置不存在")
             
-            if not config_obj.enabled:
+            if not bool(config_obj.enabled):  # type: ignore[arg-type]
                 raise HTTPException(status_code=400, detail="日报任务已禁用，请先启用")
             
             # 在 session 关闭前保存必要的数据
             config_data = config_obj.to_dict()
-            config_id = config_obj.id
-            config_enabled = config_obj.enabled
+            config_id = int(config_obj.id)  # type: ignore[arg-type]
+            config_enabled = bool(config_obj.enabled)  # type: ignore[arg-type]
         
         # 从 Redis 检查实时状态
         from src.storage.redis_client import get_redis_client
@@ -385,7 +380,7 @@ async def generate_daily_report():
         
         if redis_data:
             try:
-                status_info = json.loads(redis_data)
+                status_info = json.loads(str(redis_data))
                 # 如果显示 running，需要验证进程是否真的存在
                 if status_info.get('status') == 'running':
                     pid = status_info.get('pid')

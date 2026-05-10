@@ -2,16 +2,13 @@
 新闻采集服务（重构版）
 移除 start/stop，改为应用启动时自动加载
 """
-from datetime import datetime
 from typing import List, Optional, Dict, Any
 from sqlalchemy import or_
 
 from src.collector.collect_task_config_service import TaskConfigService
-from src.tasks.registry import task_registry
 from src.storage.redis_task_queue import redis_task_queue
 from src.storage.sqlalchemy_db import get_database
 from src.storage.task import CollectorTaskConfig
-from src.storage.redis_client import get_redis_client
 from src.monitor.logger import services_logger
 from config import get_config
 
@@ -60,7 +57,8 @@ class NewsCollectorService:
                 redis_key = f"task:status:{registry['task_id']}"
                 redis_data = redis_client.get(redis_key)
                 if redis_data:
-                    status_info = json.loads(redis_data)
+                    redis_str = redis_data.decode('utf-8') if isinstance(redis_data, bytes) else str(redis_data)
+                    status_info = json.loads(redis_str)
                     if status_info.get('status') == 'running':
                         running_count += 1
             except Exception:
@@ -116,11 +114,15 @@ class NewsCollectorService:
                 with db.session_scope() as session:
                     task = session.query(CollectorTaskConfig).filter(
                         CollectorTaskConfig.id == first_task_id,
-                        or_(CollectorTaskConfig.is_deleted == False, CollectorTaskConfig.is_deleted == None)
+                        or_(CollectorTaskConfig.is_deleted == False, CollectorTaskConfig.is_deleted.is_(None))
                     ).first()
                     
-                    if task and task.target_code:
-                        stock_codes = [task.target_code]
+                    if task:
+                        target_code = task.target_code
+                        if isinstance(target_code, str) and target_code.strip():
+                            stock_codes = [target_code]
+                        else:
+                            stock_codes = []
                     else:
                         stock_codes = []
             
@@ -131,7 +133,7 @@ class NewsCollectorService:
                 }
             
             # 触发采集
-            result = self._trigger_immediate_collection(stock_codes)
+            self._trigger_immediate_collection(stock_codes)
             
             return {
                 'success': True,
@@ -156,7 +158,7 @@ class NewsCollectorService:
             任务状态信息
         """
         from src.collector.collect_task_scheduler import get_task_status
-        return get_task_status(task_id)
+        return get_task_status(int(task_id))
     
     def _trigger_immediate_collection(self, stock_codes: List[str]) -> Dict[str, Any]:
         """
@@ -169,11 +171,13 @@ class NewsCollectorService:
             任务信息
         """
         from src.collector.collect_task_scheduler import execute_stock_task
+        from typing import cast
         
         # 提交到 Celery
+        task_cls = cast(type, execute_stock_task)
         for stock_code in stock_codes:
-            execute_stock_task.apply_async(
-                args=[0, stock_code, None],
+            task_cls.apply_async(
+                args=[0, stock_code, ''],
                 queue='collector'
             )
         
@@ -196,7 +200,7 @@ class NewsCollectorService:
             
             return {
                 'total_tasks': len(all_tasks),
-                'enabled_tasks': len([t for t in all_tasks if t.enabled]),
+                'enabled_tasks': len([t for t in all_tasks if t.enabled is True]),
                 'total_runs': sum(t.total_runs for t in all_tasks),
                 'total_collected': sum(t.total_collected for t in all_tasks),
                 'success_rate': self._calculate_success_rate(all_tasks),

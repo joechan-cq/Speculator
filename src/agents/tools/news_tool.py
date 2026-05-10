@@ -154,6 +154,7 @@ class NewsTool(BaseTool):
                 # 转换为字典列表
                 news_list = []
                 for news in news_items:
+                    keywords = news.keywords.split(',') if news.keywords is not None else []  # type: ignore[arg-type]
                     news_list.append({
                         "id": news.id,
                         "title": news.title,
@@ -166,7 +167,7 @@ class NewsTool(BaseTool):
                         "sentiment_label": news.sentiment_label,
                         "sentiment_score": news.sentiment_score,
                         "importance_score": news.importance_score,
-                        "keywords": news.keywords.split(',') if news.keywords else [],
+                        "keywords": keywords,
                         "created_at": news.created_at
                     })
             
@@ -202,6 +203,8 @@ class NewsTool(BaseTool):
                     logger.warning(f"未找到新闻 ID={news_id}")
                     return {"error": f"未找到新闻 ID={news_id}"}
                 
+                keywords = news.keywords.split(',') if news.keywords is not None else []  # type: ignore[arg-type]
+                tags = news.tags.split(',') if news.tags is not None else []  # type: ignore[arg-type]
                 result_dict = {
                     "id": news.id,
                     "title": news.title,
@@ -212,12 +215,12 @@ class NewsTool(BaseTool):
                     "news_type": news.news_type,
                     "target_code": news.target_code,
                     "target_name": news.target_name,
-                    "keywords": news.keywords.split(',') if news.keywords else [],
+                    "keywords": keywords,
                     "sentiment_label": news.sentiment_label,
                     "sentiment_score": news.sentiment_score,
                     "importance_score": news.importance_score,
                     "summary": news.summary,
-                    "tags": news.tags.split(',') if news.tags else [],
+                    "tags": tags,
                     "created_at": news.created_at,
                     "updated_at": news.updated_at
                 }
@@ -251,13 +254,14 @@ class NewsTool(BaseTool):
                     logger.warning(f"未找到新闻 ID={news_id}")
                     return {"error": f"未找到新闻 ID={news_id}"}
                 
+                keywords = news.keywords.split(',') if news.keywords is not None else []  # type: ignore[arg-type]
                 result_dict = {
                     "news_id": news.id,
                     "title": news.title,
                     "sentiment_label": news.sentiment_label or "未分析",
                     "sentiment_score": news.sentiment_score,
                     "importance_score": news.importance_score,
-                    "keywords": news.keywords.split(',') if news.keywords else []
+                    "keywords": keywords
                 }
             
             logger.info(f"情绪分析结果查询成功：{result_dict['sentiment_label']} ({result_dict['sentiment_score']})")
@@ -300,10 +304,12 @@ class NewsTool(BaseTool):
                 # 转换为字典列表
                 news_list = []
                 for news in news_items:
+                    content = news.content
+                    content_preview = content[:200] + "..." if content is not None and len(content) > 200 else content  # type: ignore[arg-type]
                     news_list.append({
                         "id": news.id,
                         "title": news.title,
-                        "content": news.content[:200] + "..." if news.content and len(news.content) > 200 else news.content,
+                        "content": content_preview,
                         "source": news.source,
                         "url": news.url,
                         "publish_time": news.publish_time,
@@ -358,10 +364,12 @@ class NewsTool(BaseTool):
                 # 转换为字典列表
                 news_list = []
                 for news in news_items:
+                    content = news.content
+                    content_preview = content[:200] + "..." if content is not None and len(content) > 200 else content  # type: ignore[arg-type]
                     news_list.append({
                         "id": news.id,
                         "title": news.title,
-                        "content": news.content[:200] + "..." if news.content and len(news.content) > 200 else news.content,
+                        "content": content_preview,
                         "source": news.source,
                         "url": news.url,
                         "publish_time": news.publish_time,

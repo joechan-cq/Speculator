@@ -4,7 +4,6 @@ Agent 服务层 - 封装 Agent 调用逻辑
 """
 
 from typing import Any, Dict, Optional
-import logging
 
 from src.agents.stock_analyst_agent import AIStockAnalystAgent
 from src.agents.llm_client import LLMClient
@@ -29,7 +28,7 @@ class AgentService:
             llm_config: LLM 配置（如果为 None，从配置文件读取）
         """
         self.llm_config = llm_config or self._load_llm_config()
-        self._agent: Optional[StockAnalystAgent] = None
+        self._agent: Optional[AIStockAnalystAgent] = None
         
         # 初始化 LLM 客户端
         self.llm_client = self._create_llm_client()
@@ -122,70 +121,6 @@ class AgentService:
             
         except Exception as e:
             logger.error(f"分析股票 {symbol} 失败：{e}")
-            return {
-                "success": False,
-                "symbol": symbol,
-                "error": str(e)
-            }
-    
-    def quick_query(self, symbol: str, use_ai: bool = True) -> Dict[str, Any]:
-        """
-        快速查询
-        
-        Args:
-            symbol: 股票代码
-            use_ai: 是否使用 AI
-        
-        Returns:
-            查询结果
-        """
-        try:
-            logger.info(f"快速查询股票：{symbol}")
-            
-            agent = self._get_agent()
-            result = agent.quick_query(symbol=symbol, use_ai=use_ai)
-            
-            return {
-                "success": not result.has_error(),
-                "symbol": result.symbol,
-                "report": result.report,
-                "data": result.data if result.data else {},
-                "errors": result.errors
-            }
-            
-        except Exception as e:
-            logger.error(f"快速查询股票 {symbol} 失败：{e}")
-            return {
-                "success": False,
-                "symbol": symbol,
-                "error": str(e)
-            }
-    
-    def get_summary(self, symbol: str, use_ai: bool = True) -> Dict[str, Any]:
-        """
-        获取摘要
-        
-        Args:
-            symbol: 股票代码
-            use_ai: 是否使用 AI
-        
-        Returns:
-            摘要结果
-        """
-        try:
-            logger.info(f"获取股票摘要：{symbol}")
-            
-            agent = self._get_agent()
-            report = agent.get_summary(symbol=symbol, use_ai=use_ai)
-            
-            return {
-                "success": True,
-                "symbol": symbol,
-                "report": report
-            }
-            
-        except Exception as e:
-            logger.error(f"获取股票 {symbol} 摘要失败：{e}")
             return {
                 "success": False,
                 "symbol": symbol,

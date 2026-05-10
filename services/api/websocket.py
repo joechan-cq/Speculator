@@ -3,10 +3,9 @@ WebSocket 实时推送
 """
 import json
 import asyncio
-from typing import List
-from fastapi import WebSocket, WebSocketDisconnect
+from typing import List, Optional
+from fastapi import WebSocket
 import redis.asyncio as redis
-from services.services.collector_service import NewsCollectorService
 from src.monitor.logger import services_logger
 
 
@@ -16,8 +15,8 @@ class ConnectionManager:
     def __init__(self):
         # 存储所有活跃的 WebSocket 连接
         self.active_connections: List[WebSocket] = []
-        self._pubsub = None
-        self._pubsub_task = None
+        self._pubsub: Optional[redis.client.PubSub] = None  # type: ignore[attr-defined]
+        self._pubsub_task: Optional[asyncio.Task] = None
     
     async def connect(self, websocket: WebSocket):
         """接受 WebSocket 连接"""
@@ -43,21 +42,19 @@ class ConnectionManager:
     
     async def start_listening(self):
         """开始监听 Redis 消息"""
-        from src.storage.redis_client import get_redis_client
         from config import get_config
         config = get_config()
         
-        sync_redis = get_redis_client(db=2)
-        
         # 创建异步 Redis 客户端用于订阅
-        self._pubsub = redis.Redis(
+        self._pubsub = redis.Redis(  # type: ignore[assignment]
             host='localhost',
             port=config.ports.redis,
             db=2,
             decode_responses=True
         ).pubsub()
         
-        await self._pubsub.subscribe('task_status_updates')
+        if self._pubsub:
+            await self._pubsub.subscribe('task_status_updates')
         
         services_logger.info("开始监听 Redis 消息队列...")
         
@@ -66,8 +63,11 @@ class ConnectionManager:
     
     async def _listen_loop(self):
         """监听 Redis 消息循环"""
+        if not self._pubsub:
+            return
+        
         try:
-            async for message in self._pubsub.listen():
+            async for message in self._pubsub.listen():  # type: ignore[attr-defined]
                 if message['type'] == 'message':
                     data = json.loads(message['data'])
                     services_logger.debug(f"收到任务状态更新：{data}")
