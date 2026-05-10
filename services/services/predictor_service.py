@@ -50,21 +50,25 @@ class PredictorService:
         Returns:
             预测结果
         """
-        # 1. 调用 market_data 模块获取历史 K 线数据
-        df = self.market_data.get_kline(
+        # 1. 调用 market_data 模块获取历史 K 线数据（返回 List[Dict]）
+        kline_data = self.market_data.get_kline(
             code=stock_code,
             period=period,
             days=lookback_days
         )
         
-        if df is None or df.empty:
+        if not kline_data:
             raise ValueError(f"无法获取股票 {stock_code} 的 K 线数据")
+        
+        # 转换为 DataFrame（Kronos 需要）
+        df = pd.DataFrame(kline_data)
+        df['date'] = pd.to_datetime(df['date'])
+        df = df.set_index('date')
         
         # 2. 调用 predictor 模块执行预测
         prediction_df = self._execute_prediction(
             df, 
             pred_len, 
-            period,
             temperature,
             top_p
         )
@@ -88,7 +92,6 @@ class PredictorService:
         self,
         historical_df: pd.DataFrame,
         pred_len: int,
-        period: str = "daily",
         temperature: float = 1.0,
         top_p: float = 0.9
     ) -> pd.DataFrame:
@@ -111,14 +114,15 @@ class PredictorService:
     def _prepare_historical_data(self, df: pd.DataFrame, sort_order: str = "desc") -> List[Dict[str, Any]]:
         """准备历史数据（转换为前端格式）"""
         result = []
-        for date, row in df.iterrows():
+        for index, row in df.iterrows():
+            date_val = pd.Timestamp(index)  # type: ignore[arg-type]
             result.append({
-                'date': date.strftime('%Y-%m-%d'),
-                'open': round(row['open'], 2),
-                'high': round(row['high'], 2),
-                'low': round(row['low'], 2),
-                'close': round(row['close'], 2),
-                'volume': int(row.get('volume', 0)),
+                'date': date_val.strftime('%Y-%m-%d'),
+                'open': round(float(row['open']), 2),
+                'high': round(float(row['high']), 2),
+                'low': round(float(row['low']), 2),
+                'close': round(float(row['close']), 2),
+                'volume': int(float(row.get('volume', 0) or 0)),
                 'is_prediction': False
             })
         # 根据排序参数返回
@@ -129,14 +133,15 @@ class PredictorService:
     def _prepare_prediction_data(self, df: pd.DataFrame, sort_order: str = "desc") -> List[Dict[str, Any]]:
         """准备预测数据（转换为前端格式）"""
         result = []
-        for date, row in df.iterrows():
+        for index, row in df.iterrows():
+            date_val = pd.Timestamp(index)  # type: ignore[arg-type]
             result.append({
-                'date': date.strftime('%Y-%m-%d'),
-                'open': round(row['open'], 2),
-                'high': round(row['high'], 2),
-                'low': round(row['low'], 2),
-                'close': round(row['close'], 2),
-                'volume': int(row.get('volume', 0)),
+                'date': date_val.strftime('%Y-%m-%d'),
+                'open': round(float(row['open']), 2),
+                'high': round(float(row['high']), 2),
+                'low': round(float(row['low']), 2),
+                'close': round(float(row['close']), 2),
+                'volume': int(float(row.get('volume', 0) or 0)),
                 'is_prediction': True
             })
         # 根据排序参数返回

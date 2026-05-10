@@ -26,7 +26,7 @@ async def get_status():
 
 
 @router.post("/collect-now", summary="立即执行采集")
-async def collect_now(request: CollectNowRequest = None):
+async def collect_now(request: Optional[CollectNowRequest] = None):
     """
     立即执行一次新闻采集
     

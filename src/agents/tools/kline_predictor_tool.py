@@ -5,8 +5,8 @@ K 线预测工具 - 基于 Kronos 模型预测股票未来走势
 基于 src.predictor 模块封装
 """
 
-from typing import Any, Dict, Optional, Callable
-import logging
+from typing import Any, Dict, Callable
+import pandas as pd
 
 from ..base_tool import BaseTool
 from ...predictor import KlinePredictor
@@ -152,19 +152,25 @@ class KlinePredictorTool(BaseTool):
             
             logger.info(f"开始预测股票 {symbol}，周期：{period}，预测长度：{pred_len}，历史天数：{lookback_days}")
             
-            # 1. 获取历史 K 线数据
-            df = self.market_data.get_kline(
+            # 1. 获取历史 K 线数据（返回 List[Dict]）
+            kline_data = self.market_data.get_kline(
                 code=symbol,
                 period=period,
                 days=lookback_days
             )
             
-            if df is None or df.empty:
+            if not kline_data:
                 return {
                     "error": f"无法获取股票 {symbol} 的 K 线数据",
                     "symbol": symbol,
                     "period": period
                 }
+            
+            # 转换为 DataFrame（Kronos 需要）
+            df = pd.DataFrame(kline_data)
+            # 将 date 列设置为索引并转换为 DatetimeIndex
+            df['date'] = pd.to_datetime(df['date'])
+            df = df.set_index('date')
             
             # 2. 执行预测
             result = predictor.predict(
@@ -177,13 +183,14 @@ class KlinePredictorTool(BaseTool):
             # 3. 构建返回数据
             predictions = []
             for idx, row in result.df.iterrows():
+                date_str = pd.Timestamp(idx).strftime("%Y-%m-%d")  # type: ignore[arg-type]
                 predictions.append({
-                    "date": idx.strftime("%Y-%m-%d"),
-                    "open": round(float(row.get("open", 0)), 2),
-                    "high": round(float(row.get("high", 0)), 2),
-                    "low": round(float(row.get("low", 0)), 2),
-                    "close": round(float(row.get("close", 0)), 2),
-                    "volume": int(row.get("volume", 0))
+                    "date": date_str,
+                    "open": round(float(row["open"]), 2),
+                    "high": round(float(row["high"]), 2),
+                    "low": round(float(row["low"]), 2),
+                    "close": round(float(row["close"]), 2),
+                    "volume": int(row["volume"]) if "volume" in row else 0
                 })
             
             # 4. 计算关键指标
@@ -192,7 +199,7 @@ class KlinePredictorTool(BaseTool):
             price_change = ((latest_price - first_price) / first_price * 100) if first_price > 0 else 0
             
             # 获取历史最新价格用于对比
-            historical_latest = df.iloc[-1]["close"] if not df.empty else 0
+            historical_latest = float(df.iloc[-1]["close"]) if len(df) > 0 else 0
             total_change = ((latest_price - historical_latest) / historical_latest * 100) if historical_latest > 0 else 0
             
             # 趋势判断

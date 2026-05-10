@@ -3,8 +3,7 @@ WebSocket 连接管理器
 管理所有 WebSocket 连接，支持消息广播
 """
 from fastapi import WebSocket
-from typing import Dict, List, Set
-import json
+from typing import Dict, Optional, Set
 from datetime import datetime
 from src.monitor.logger import services_logger
 
@@ -12,14 +11,20 @@ from src.monitor.logger import services_logger
 class ConnectionManager:
     """WebSocket 连接管理器（单例模式）"""
     
-    _instance: 'ConnectionManager' = None
+    _instance: Optional['ConnectionManager'] = None
+    active_connections: Dict[str, WebSocket]
+    subscriptions: Dict[str, Set[str]]
     
-    def __new__(cls):
+    def __new__(cls) -> 'ConnectionManager':
         if cls._instance is None:
             cls._instance = super().__new__(cls)
-            cls._instance.active_connections: Dict[str, WebSocket] = {}
-            cls._instance.subscriptions: Dict[str, Set[str]] = {}  # connection_id -> set of channels
+            cls._instance.active_connections = {}
+            cls._instance.subscriptions = {}
         return cls._instance
+    
+    def __init__(self) -> None:
+        """初始化方法（仅用于类型检查）"""
+        pass
     
     async def connect(self, websocket: WebSocket, connection_id: str):
         """
@@ -86,7 +91,7 @@ class ConnectionManager:
                 services_logger.error(f"发送消息失败：{e}")
                 self.disconnect(connection_id)
     
-    async def broadcast(self, message: dict, channel: str = None):
+    async def broadcast(self, message: dict, channel: Optional[str] = None):
         """
         广播消息
         
@@ -104,7 +109,7 @@ class ConnectionManager:
                 if channel in subs:
                     await self.send_personal_message(message, connection_id)
     
-    async def broadcast_event(self, event_type: str, data: dict, channel: str = None):
+    async def broadcast_event(self, event_type: str, data: dict, channel: Optional[str] = None):
         """
         广播事件（封装好的消息格式）
         

@@ -114,79 +114,6 @@ async def analyze_stock_stream(request: AnalysisRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/quick-query")
-async def quick_query(symbol: str, use_ai: bool = True):
-    """
-    快速查询
-    
-    Args:
-        symbol: 股票代码
-        use_ai: 是否使用 AI
-    
-    Returns:
-        查询结果
-    """
-    try:
-        service = get_agent_service()
-        
-        result = service.quick_query(symbol=symbol, use_ai=use_ai)
-        
-        if result.get("success"):
-            return {
-                "code": 200,
-                "message": "查询成功",
-                "data": result
-            }
-        else:
-            return {
-                "code": 400,
-                "message": "查询失败",
-                "data": result
-            }
-            
-    except Exception as e:
-        logger.error(f"快速查询失败：{e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get("/summary/{symbol}")
-async def get_summary(symbol: str, use_ai: bool = True):
-    """
-    获取摘要
-    
-    Args:
-        symbol: 股票代码
-        use_ai: 是否使用 AI
-    
-    Returns:
-        摘要结果
-    """
-    try:
-        service = get_agent_service()
-        
-        result = service.get_summary(symbol=symbol, use_ai=use_ai)
-        
-        if result.get("success"):
-            return {
-                "code": 200,
-                "message": "获取成功",
-                "data": {
-                    "symbol": symbol,
-                    "report": result["report"]
-                }
-            }
-        else:
-            return {
-                "code": 400,
-                "message": "获取失败",
-                "data": result
-            }
-            
-    except Exception as e:
-        logger.error(f"获取摘要失败：{e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @router.post("/config/llm")
 async def update_llm_config(config: LLMConfigRequest):
     """
@@ -280,25 +207,3 @@ async def get_status():
     except Exception as e:
         logger.error(f"获取状态失败：{e}")
         raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get("/models")
-async def get_available_models():
-    """
-    获取可用的模型列表
-    
-    Returns:
-        模型列表
-    """
-    models = [
-        {"id": "gpt-4", "name": "GPT-4", "provider": "OpenAI"},
-        {"id": "gpt-3.5-turbo", "name": "GPT-3.5 Turbo", "provider": "OpenAI"},
-        {"id": "claude-3-sonnet", "name": "Claude 3 Sonnet", "provider": "Anthropic"},
-        {"id": "claude-3-haiku", "name": "Claude 3 Haiku", "provider": "Anthropic"},
-    ]
-    
-    return {
-        "code": 200,
-        "message": "获取成功",
-        "data": models
-    }

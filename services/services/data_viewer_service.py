@@ -1,11 +1,10 @@
 """
 数据查看服务（重构版 - SQLAlchemy）
 """
-from typing import List, Dict, Any, Optional
-from sqlalchemy import text, func, or_, and_
+from typing import Dict, Any, Optional
+from sqlalchemy import text, and_
 from src.storage.sqlalchemy_db import get_database
 from src.storage.task import CollectorTaskConfig
-from src.collector.collect_task_config_service import TaskConfigService
 from config import get_config
 
 
@@ -108,10 +107,10 @@ class DataViewerService:
         
         return {
             "data": data,
-            "total": total,
+            "total": total or 0,
             "page": page,
             "page_size": page_size,
-            "total_pages": (total + page_size - 1) // page_size
+            "total_pages": ((total or 0) + page_size - 1) // page_size
         }
     
     def get_collection_log(
@@ -168,10 +167,10 @@ class DataViewerService:
         
         return {
             "data": data,
-            "total": total,
+            "total": total or 0,
             "page": page,
             "page_size": page_size,
-            "total_pages": (total + page_size - 1) // page_size
+            "total_pages": ((total or 0) + page_size - 1) // page_size
         }
     
     def get_task_configs(

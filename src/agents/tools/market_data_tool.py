@@ -6,7 +6,6 @@ Market Data Tool
 """
 
 from typing import Any, Dict, List, Callable
-import pandas as pd
 import logging
 
 from ..base_tool import BaseTool
@@ -103,13 +102,6 @@ class MarketDataTool(BaseTool):
             {"main_force_net_inflow": "主力净流入", "sectors": "行业资金流列表"}
         ),
         (
-            "northbound_flow",
-            "获取北向资金数据",
-            "get_northbound_flow",
-            {"symbol": "股票代码（可选）"},
-            {"flow": "净流入", "holdings": "持股数据"}
-        ),
-        (
             "dragon_tiger_list",
             "获取龙虎榜数据",
             "get_dragon_tiger_list",
@@ -158,7 +150,7 @@ class MarketDataTool(BaseTool):
         return {
             "get_quote": self.get_quote,
             "get_kline": self.get_kline,
-            "get_info": self.get_info,
+            "get_stock_info": self.get_stock_info,
             "get_batch_quote": self.get_batch_quote,
             "get_sector_quote": self.get_sector_quote,
             "get_summary": self.get_summary,
@@ -166,7 +158,6 @@ class MarketDataTool(BaseTool):
             "get_market_sentiment": self.get_market_sentiment,
             "get_sector_rank": self.get_sector_rank,
             "get_main_force_flow": self.get_main_force_flow,
-            "get_northbound_flow": self.get_northbound_flow,
             "get_dragon_tiger_list": self.get_dragon_tiger_list,
             "get_valuation": self.get_valuation,
             "get_financial_indicators": self.get_financial_indicators,
@@ -242,14 +233,11 @@ class MarketDataTool(BaseTool):
             logger.info(f"获取股票 {symbol} 的 {period} K 线数据（{days} 天）...")
             
             stock = Stock(symbol, self.market_data)
-            kline_df = stock.kline(period=period, days=days, use_cache=use_cache)
+            kline_data = stock.kline(period=period, days=days, use_cache=use_cache)
             
-            if kline_df.empty:
+            if not kline_data:
                 logger.warning(f"股票 {symbol} K 线数据为空")
                 return {"symbol": symbol, "period": period, "data": [], "count": 0}
-            
-            # 转换为字典格式
-            kline_data = self._kline_to_dict(kline_df)
             
             result = {
                 "symbol": symbol,
@@ -267,7 +255,7 @@ class MarketDataTool(BaseTool):
             logger.error(f"获取股票 {symbol} K 线失败：{e}")
             return {"error": str(e), "symbol": symbol, "period": period}
     
-    def get_info(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
+    def get_stock_info(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
         """
         获取股票基本信息
         
@@ -361,15 +349,15 @@ class MarketDataTool(BaseTool):
             from ...market_data import get_industry_service
             industry_service = get_industry_service()
             
-            quote_df = industry_service.get_industry_quote(sector_name)
+            quote_data = industry_service.get_industry_quote(sector_name)
             
-            if quote_df.empty:
+            if not quote_data:
                 logger.warning(f"板块 {sector_name} 行情数据为空")
                 return {"error": f"未找到板块 {sector_name} 的数据", "sector_name": sector_name}
             
-            # 转换为字典
-            if len(quote_df) > 0:
-                row = quote_df.iloc[0]
+            # 转换为字典（quote_data 现在是 List[Dict]）
+            if len(quote_data) > 0:
+                row = quote_data[0]
                 result = {
                     "sector_name": sector_name,
                     "latest_price": float(row.get("最新价", 0)),
@@ -390,38 +378,7 @@ class MarketDataTool(BaseTool):
             logger.error(f"获取板块 {sector_name} 行情失败：{e}")
             return {"error": str(e), "sector_name": sector_name}
     
-    def _kline_to_dict(self, kline_df: pd.DataFrame) -> List[Dict[str, Any]]:
-        """
-        将 K 线 DataFrame 转换为字典列表
-        
-        Args:
-            kline_df: K 线 DataFrame
-        
-        Returns:
-            字典列表
-        """
-        try:
-            kline_data = []
-            
-            for index, row in kline_df.iterrows():
-                bar = {
-                    "date": index.strftime("%Y-%m-%d") if hasattr(index, 'strftime') else str(index),
-                    "open": float(row.get("open", 0)),
-                    "high": float(row.get("high", 0)),
-                    "low": float(row.get("low", 0)),
-                    "close": float(row.get("close", 0)),
-                    "volume": float(row.get("volume", 0)),
-                    "amount": float(row.get("amount", 0)) if "amount" in row else 0,
-                    "change": float(row.get("change", 0)) if "change" in row else 0,
-                    "change_percent": float(row.get("pct_change", 0)) if "pct_change" in row else 0,
-                }
-                kline_data.append(bar)
-            
-            return kline_data
-            
-        except Exception as e:
-            logger.error(f"K 线数据转换失败：{e}")
-            return []
+
     
     def get_summary(self, symbol: str) -> Dict[str, Any]:
         """
@@ -440,7 +397,7 @@ class MarketDataTool(BaseTool):
             quote_result = self.get_quote(symbol)
             
             # 获取基本信息
-            info_result = self.get_info(symbol)
+            info_result = self.get_stock_info(symbol)
             
             # 获取 K 线（最近 30 天）
             kline_result = self.get_kline(symbol, period="daily", days=30)
@@ -522,18 +479,18 @@ class MarketDataTool(BaseTool):
             
             industry_service = get_industry_service()
             
-            # 获取行业排行榜
-            rank_df = industry_service.get_industry_rank(rank_type=rank_type)
+            # 获取行业排行榜（返回 List[Dict]）
+            rank_data = industry_service.get_industry_rank(rank_type=rank_type)
             
-            if rank_df.empty:
+            if not rank_data:
                 return {"error": "板块排行榜数据为空"}
             
             # 取前 N 个
-            rank_df = rank_df.head(top_n)
+            rank_data = rank_data[:top_n]
             
             # 转换为字典
             sectors = []
-            for _, row in rank_df.iterrows():
+            for row in rank_data:
                 sector = {
                     "name": row.get("板块名称", row.get("板块", "")),
                     "change_percent": float(row.get("涨跌幅", 0)),
@@ -564,14 +521,14 @@ class MarketDataTool(BaseTool):
             industry_service = get_industry_service()
             
             if target_type == "stock" and symbol:
-                # 个股资金流
-                flow_df = capital_flow_service.get_stock_fund_flow(symbol)
+                # 个股资金流（返回 List[Dict]）
+                flow_data = capital_flow_service.get_stock_fund_flow(symbol)
                 
-                if flow_df.empty:
+                if not flow_data:
                     return {"error": f"未找到股票 {symbol} 的资金流数据，AKShare 接口可能暂不可用"}
                 
-                # 安全获取数据，处理列名不存在的情况
-                latest = flow_df.iloc[0] if len(flow_df) > 0 else None
+                # 安全获取数据
+                latest = flow_data[0] if len(flow_data) > 0 else None
                 if latest is None:
                     return {"error": f"股票 {symbol} 资金流数据为空"}
                 
@@ -584,15 +541,15 @@ class MarketDataTool(BaseTool):
                 }
             
             elif target_type == "industry":
-                # 行业资金流
-                flow_rank_df = industry_service.get_industry_fund_flow_rank()
+                # 行业资金流（返回 List[Dict]）
+                flow_rank_data = industry_service.get_industry_fund_flow_rank()
                 
-                if flow_rank_df.empty:
+                if not flow_rank_data:
                     return {"error": "行业资金流数据为空"}
                 
                 # 转换为字典
                 sectors = []
-                for _, row in flow_rank_df.iterrows():
+                for row in flow_rank_data:
                     sector = {
                         "name": row.get("行业名称", row.get("板块名称", "")),
                         "main_force_net_inflow": float(row.get("主力净流入", 0)),
@@ -613,68 +570,22 @@ class MarketDataTool(BaseTool):
             logger.error(f"获取主力资金流向失败：{e}")
             return {"error": str(e)}
     
-    def get_northbound_flow(self, symbol: str = "") -> Dict[str, Any]:
-        """获取北向资金数据"""
-        try:
-            from ...market_data import get_capital_flow_service
-            
-            capital_flow_service = get_capital_flow_service()
-            
-            if symbol:
-                # 北向资金持股
-                holdings_df = capital_flow_service.get_northbound_flow(symbol)
-                
-                if holdings_df.empty:
-                    return {"error": f"未找到股票 {symbol} 的北向资金数据"}
-                
-                latest = holdings_df.iloc[0]
-                result = {
-                    "symbol": symbol,
-                    "holdings": {
-                        "share_count": float(latest.get("持股数量", 0)),
-                        "share_ratio": float(latest.get("持股比例", 0)),
-                        "market_value": float(latest.get("持股市值", 0)),
-                    }
-                }
-            else:
-                # 北向资金总体净流入
-                daily_flow_df = capital_flow_service.get_northbound_flow_daily()
-                
-                if daily_flow_df.empty:
-                    return {"error": "北向资金日度数据为空"}
-                
-                latest = daily_flow_df.iloc[0]
-                result = {
-                    "total_flow": {
-                        "net_inflow": float(latest.get("北向资金净流入", 0)) / 100000000,  # 转换为亿
-                        "shanghai_inflow": float(latest.get("沪股通净流入", 0)) / 100000000,
-                        "shenzhen_inflow": float(latest.get("深股通净流入", 0)) / 100000000,
-                    }
-                }
-            
-            logger.info(f"北向资金数据获取成功")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取北向资金数据失败：{e}")
-            return {"error": str(e)}
-    
     def get_dragon_tiger_list(self, symbol: str) -> Dict[str, Any]:
         """获取龙虎榜数据"""
         try:
             from ...market_data import get_dragon_tiger_list
             
-            dtb_df = get_dragon_tiger_list(symbol)
+            dtb_data = get_dragon_tiger_list(symbol)
             
-            if dtb_df.empty:
+            if not dtb_data:
                 return {"error": f"未找到股票 {symbol} 的龙虎榜数据"}
             
-            # 提取买入席位和卖出席位
+            # 提取买入席位和卖出席位（dtb_data 是 List[Dict]）
             buy_seats = []
             sell_seats = []
             
             # 根据实际数据结构调整
-            for _, row in dtb_df.iterrows():
+            for row in dtb_data:
                 if "买入营业部" in row:
                     buy_seats.append({
                         "seat_name": row.get("买入营业部", ""),
@@ -721,16 +632,16 @@ class MarketDataTool(BaseTool):
         try:
             from ...market_data import get_financial_indicators
             
-            indicators_df = get_financial_indicators(symbol)
+            indicators_data = get_financial_indicators(symbol)
             
-            if indicators_df.empty:
+            if not indicators_data:
                 return {"error": f"未找到股票 {symbol} 的财务指标数据，AKShare 接口可能暂不可用"}
             
             # 安全获取最新数据
-            if len(indicators_df) == 0:
+            if len(indicators_data) == 0:
                 return {"error": f"股票 {symbol} 财务指标数据为空"}
             
-            latest = indicators_df.iloc[0]
+            latest = indicators_data[0]
             
             # 安全提取指标，处理列名不存在的情况
             result = {

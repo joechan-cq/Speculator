@@ -3,7 +3,7 @@
 """
 from typing import List, Dict, Any, Optional
 from datetime import datetime, timedelta
-from sqlalchemy import func, or_
+from sqlalchemy import or_
 from src.storage.sqlalchemy_db import get_database
 from src.storage.task import SentimentTaskConfig, SentimentTaskLog
 from src.monitor.logger import get_services_logger
@@ -107,7 +107,7 @@ class SentimentTaskService:
             session.add(task)
             session.flush()  # 获取生成的 ID
             
-            task_id = task.id
+            task_id = int(task.id)  # type: ignore[assignment]
         
         logger.info(f"创建情绪分析任务配置：ID={task_id}, name={config_data.get('name')}")
         
@@ -163,7 +163,7 @@ class SentimentTaskService:
                 return False
             
             # 软删除
-            task.is_deleted = True
+            task.is_deleted = True  # type: ignore[assignment]
             session.flush()
         
         logger.info(f"删除情绪分析任务配置：ID={task_id}")
@@ -194,7 +194,8 @@ class SentimentTaskService:
         try:
             # 提交到 Celery
             from src.sentiment.sentiment_task_scheduler import execute_sentiment_task
-            celery_task = execute_sentiment_task.apply_async(
+            from typing import cast
+            celery_task = cast(type, execute_sentiment_task).apply_async(
                 args=[
                     task_id,
                     task_config['name'],
@@ -310,7 +311,7 @@ class SentimentTaskService:
         Returns:
             list: 新闻 ID 列表
         """
-        from src.storage.news import News
+        from src.storage.task import News
         
         with self.db.session_scope() as session:
             # 构建查询条件 - 固定查询未分析的新闻
@@ -340,7 +341,7 @@ class SentimentTaskService:
             session.add(log)
             session.flush()
             
-            return log.id
+            return int(log.id)  # type: ignore[assignment]
     
     def _update_task_log(
         self,
@@ -349,7 +350,7 @@ class SentimentTaskService:
         total_news: int,
         analyzed_count: int,
         failed_count: int,
-        error_message: str = None
+        error_message: Optional[str] = None
     ):
         """更新任务执行日志"""
         with self.db.session_scope() as session:
@@ -363,21 +364,21 @@ class SentimentTaskService:
             end_time = datetime.now()
             
             # 计算时长
-            if log.start_time:
-                start_time = log.start_time
-                if isinstance(start_time, str):
-                    start_time = datetime.fromisoformat(start_time)
-                duration = (end_time - start_time).total_seconds()
+            start_time_val = log.start_time
+            if start_time_val is not None:
+                if isinstance(start_time_val, str):
+                    start_time_val = datetime.fromisoformat(start_time_val)
+                duration = (end_time - start_time_val).total_seconds()
             else:
                 duration = 0
             
-            log.status = status
-            log.total_news = total_news
-            log.analyzed_count = analyzed_count
-            log.failed_count = failed_count
-            log.error_message = error_message
-            log.end_time = end_time
-            log.duration_seconds = duration
+            log.status = status  # type: ignore[assignment]
+            log.total_news = total_news  # type: ignore[assignment]
+            log.analyzed_count = analyzed_count  # type: ignore[assignment]
+            log.failed_count = failed_count  # type: ignore[assignment]
+            log.error_message = error_message  # type: ignore[assignment]
+            log.end_time = end_time  # type: ignore[assignment]
+            log.duration_seconds = duration  # type: ignore[assignment]
             
             session.flush()
     
@@ -392,9 +393,9 @@ class SentimentTaskService:
                 return
             
             # 更新统计信息
-            task.total_runs = (task.total_runs or 0) + 1
-            task.success_runs = (task.success_runs or 0) + 1
-            task.last_run = datetime.now()
-            task.total_analyzed = (task.total_analyzed or 0) + result.get('analyzed', 0)
+            task.total_runs = (task.total_runs or 0) + 1  # type: ignore[assignment]
+            task.success_runs = (task.success_runs or 0) + 1  # type: ignore[assignment]
+            task.last_run = datetime.now()  # type: ignore[assignment]
+            task.total_analyzed = (task.total_analyzed or 0) + result.get('analyzed', 0)  # type: ignore[assignment]
             
             session.flush()

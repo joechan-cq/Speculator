@@ -4,7 +4,6 @@
 """
 from fastapi import APIRouter, HTTPException
 from typing import List, Dict, Any
-from datetime import datetime
 import json
 
 from src.storage.sqlalchemy_db import get_database
@@ -84,7 +83,7 @@ async def get_all_tasks():
                     redis_key = f"task:status:{task_dict['id']}"
                     redis_data = redis_client.get(redis_key)
                     if redis_data:
-                        status_info = json.loads(redis_data)
+                        status_info = json.loads(str(redis_data))
                         redis_status = status_info.get('status', 'pending')
                         task_dict['status'] = redis_status
                         task_dict['is_running'] = redis_status == 'running'
@@ -188,7 +187,7 @@ async def start_task(task_id: str):
         redis_key = f"task:status:{tid}"
         redis_data = redis_client.get(redis_key)
         if redis_data:
-            status_info = json.loads(redis_data)
+            status_info = json.loads(str(redis_data))
             if status_info.get('status') == 'running':
                 raise HTTPException(status_code=400, detail="任务正在执行中")
     except json.JSONDecodeError:
@@ -207,7 +206,8 @@ async def start_task(task_id: str):
             if not task:
                 raise HTTPException(status_code=404, detail="任务配置不存在")
             
-            celery_task = execute_sentiment_task.apply_async(
+            from typing import cast
+            cast(type, execute_sentiment_task).apply_async(
                 args=[tid, task.name, task.time_range_hours, task.batch_size, task.cron_expression],
                 queue='sentiment'
             )
@@ -254,7 +254,7 @@ async def stop_task(task_id: str):
         redis_key = f"task:status:{tid}"
         redis_data = redis_client.get(redis_key)
         if redis_data:
-            status_info = json.loads(redis_data)
+            status_info = json.loads(str(redis_data))
             celery_task_id = status_info.get('celery_task_id')
             if celery_task_id:
                 from services.celery_config import celery_app
@@ -389,9 +389,9 @@ async def get_task_stats():
                 continue
             
             if task:
-                total_runs += task.total_runs or 0
-                success_runs += task.success_runs or 0
-                failed_runs += task.failed_runs or 0
+                total_runs += int(task.total_runs) if task.total_runs is not None else 0  # type: ignore[arg-type]
+                success_runs += int(task.success_runs) if task.success_runs is not None else 0  # type: ignore[arg-type]
+                failed_runs += int(task.failed_runs) if task.failed_runs is not None else 0  # type: ignore[arg-type]
     
     total_tasks = len(registries)
     enabled_tasks = total_tasks
@@ -399,11 +399,11 @@ async def get_task_stats():
     # 从 Redis 统计运行中的任务
     running_tasks = 0
     try:
-        keys = redis_client.keys("task:status:*")
+        keys: List[str] = redis_client.keys("task:status:*")  # type: ignore[assignment]
         for key in keys:
             data = redis_client.get(key)
             if data:
-                status_info = json.loads(data)
+                status_info = json.loads(str(data))
                 if status_info.get('status') == 'running':
                     running_tasks += 1
     except Exception:
@@ -413,7 +413,7 @@ async def get_task_stats():
     if pending_tasks < 0:
         pending_tasks = 0
     
-    success_rate = round((success_runs / total_runs * 100), 2) if total_runs > 0 else 0.0
+    success_rate = round(float(success_runs) / float(total_runs) * 100, 2) if int(total_runs) > 0 else 0.0
     
     return {
         'total_tasks': total_tasks,

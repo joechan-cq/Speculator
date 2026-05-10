@@ -5,7 +5,6 @@
 import yaml
 from pathlib import Path
 from typing import Any, Dict, Optional
-from datetime import datetime
 from src.monitor.logger import get_services_logger
 from config import get_config
 
@@ -16,7 +15,7 @@ config = get_config()
 class ConfigService:
     """配置管理服务"""
     
-    def __init__(self, config_path: str = None):
+    def __init__(self, config_path: Optional[str] = None):
         """
         初始化配置服务
         
@@ -33,7 +32,7 @@ class ConfigService:
         if not self.config_path.exists():
             logger.warning(f"配置文件不存在：{self.config_path}")
     
-    def get_config(self, key: str = None) -> Any:
+    def get_config(self, key: Optional[str] = None) -> Any:
         """
         获取配置值
         

@@ -4,9 +4,8 @@ LLM & Tool 调试 API
 """
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, AsyncGenerator
 import json
-import sys
 
 from src.monitor.logger import get_services_logger
 
@@ -38,7 +37,7 @@ class DebugChatRequest(BaseModel):
 @router.post("/config")
 async def update_debug_config(req: DebugConfigRequest):
     """更新调试配置"""
-    _debug_config["llm_config"] = req.llm_config.dict() if hasattr(req.llm_config, 'dict') else req.llm_config
+    _debug_config["llm_config"] = req.llm_config if isinstance(req.llm_config, dict) else req.llm_config.model_dump()
     _debug_config["enabled_tools"] = req.enabled_tools
     _debug_config["enabled_mcp_servers"] = req.enabled_mcp_servers or []
     
@@ -312,7 +311,7 @@ def _build_system_prompt(tools, mcp_tool_infos=None):
             prompt += f"{tool.description}\n"
             if hasattr(tool, 'tools') and tool.tools:
                 for t in tool.tools:
-                    name, desc, impl, params, returns = t
+                    name, desc, _, params, _ = t  # type: ignore[assignment]
                     prompt += f"- {name}: {desc}\n"
                     if params:
                         prompt += f"  参数：{params}\n"
@@ -336,7 +335,7 @@ def _build_system_prompt(tools, mcp_tool_infos=None):
     return prompt
 
 
-async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None):
+async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGenerator[Dict[str, Any], None]:
     """调用 LLM 并处理工具调用"""
     import httpx
     
@@ -357,7 +356,7 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None):
     for tool in tools:
         if hasattr(tool, 'tools') and tool.tools:
             for t in tool.tools:
-                name, desc, impl, params, returns = t
+                _, desc, impl, params, _ = t  # type: ignore[assignment]
                 tool_defs.append({
                     "type": "function",
                     "function": {

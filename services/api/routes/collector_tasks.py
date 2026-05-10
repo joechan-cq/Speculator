@@ -1,7 +1,7 @@
 """
 采集任务配置 API 路由
 """
-from fastapi import APIRouter, HTTPException, Body
+from fastapi import APIRouter, HTTPException
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field
 
@@ -63,11 +63,12 @@ async def get_all_tasks(enabled_only: bool = False):
         result = []
         for task in tasks:
             task_dict = task.to_dict()
-            status = get_task_status(task.id)
+            task_id = int(task.id)  # type: ignore[assignment]
+            status = get_task_status(task_id)
             task_dict['current_status'] = status
             
             # 从任务注册表获取最新的 next_run
-            task_instance = task_registry.get_task(task.id, 'collector')
+            task_instance = task_registry.get_task(task_id, 'collector')
             if task_instance:
                 task_dict['next_run'] = task_instance.next_run.isoformat() if task_instance.next_run else None
                 task_dict['last_run'] = task_instance.last_run_time.isoformat() if task_instance.last_run_time else None
@@ -93,7 +94,7 @@ async def get_task(task_id: int):
             raise HTTPException(status_code=404, detail="任务不存在")
         
         task_dict = task.to_dict()
-        status = get_task_status(task.id)
+        status = get_task_status(task_id)
         task_dict['current_status'] = status
         return task_dict
 
@@ -109,8 +110,6 @@ async def create_task(request: TaskCreateRequest):
     Returns:
         Dict: 创建的任务信息
     """
-    from datetime import datetime
-    
     # 验证参数
     if request.task_type == 'stock' and not request.target_code:
         raise HTTPException(status_code=400, detail="个股任务需要提供股票代码")
@@ -148,8 +147,9 @@ async def create_task(request: TaskCreateRequest):
         # 同步注册到 task_queue
         try:
             from src.storage.redis_task_queue import redis_task_queue
-            redis_task_queue.add_task(task.id, 'collector')
-            services_logger.info(f"已注册任务到 task_queue：{task.id}")
+            task_id = int(task.id)  # type: ignore[assignment]
+            redis_task_queue.add_task(task_id, 'collector')
+            services_logger.info(f"已注册任务到 task_queue: {task_id}")
         except Exception as e:
             services_logger.warning(f"注册任务失败：{e}")
         
@@ -168,7 +168,7 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
     Returns:
         Dict: 更新结果
     """
-    update_data = request.dict(exclude_unset=True)
+    update_data = request.model_dump(exclude_unset=True)
     
     # 如果更新了 cron_expression，计算下次执行时间
     if 'cron_expression' in update_data and update_data['cron_expression']:
@@ -181,11 +181,11 @@ async def update_task(task_id: int, request: TaskUpdateRequest):
             raise HTTPException(status_code=404, detail="任务不存在")
         
         # 如果任务已启用，更新 task_queue
-        if task.enabled:
+        if task.enabled is True:  # type: ignore[comparison]
             try:
                 from src.storage.redis_task_queue import redis_task_queue
                 redis_task_queue.add_task(task_id, 'collector')
-                services_logger.info(f"已更新 task_queue：{task_id}")
+                services_logger.info(f"已更新 task_queue: {task_id}")
                 
                 # 通过 WebSocket 推送任务配置更新
                 from services.api.websocket_manager import ws_manager
@@ -215,8 +215,6 @@ async def delete_task(task_id: int):
     Returns:
         Dict: 删除结果
     """
-    import redis
-    
     with TaskConfigService() as service:
         success = service.delete_task(task_id)
         if not success:
@@ -260,19 +258,18 @@ async def delete_task(task_id: int):
 @router.post("/{task_id}/enable")
 async def enable_task(task_id: int):
     """启用任务"""
-    import redis
-    from datetime import datetime
-    from croniter import croniter
-    
     with TaskConfigService() as service:
         task = service.enable_task(task_id)
         if not task:
             raise HTTPException(status_code=404, detail="任务不存在")
         
         # 计算下次执行时间
-        if task.cron_expression:
+        cron_expr = task.cron_expression
+        if cron_expr is not None and cron_expr != '':  # type: ignore[comparison]
             try:
-                cron = croniter(task.cron_expression, datetime.now())
+                from datetime import datetime
+                from croniter import croniter
+                cron = croniter(cron_expr, datetime.now())  # type: ignore[arg-type]
                 next_run = cron.get_next(datetime)
                 service.update_task(task_id, {'next_run': next_run})
                 services_logger.info(f"已计算下次执行时间：{next_run}")
@@ -362,7 +359,8 @@ async def toggle_enable_task(task_id: int):
             raise HTTPException(status_code=404, detail="任务不存在")
         
         # 切换状态
-        new_enabled = not task.enabled
+        enabled_val = bool(task.enabled)  # type: ignore[arg-type]
+        new_enabled = not enabled_val
         task = service.update_task(task_id, {'enabled': new_enabled})
         
         # 同步更新 task_queue
@@ -381,20 +379,24 @@ async def toggle_enable_task(task_id: int):
         # 通过 WebSocket 推送任务状态变化
         try:
             from services.api.websocket_manager import ws_manager
-            await ws_manager.broadcast_event(
-                event_type='task_status_changed',
-                data={
-                    'task_id': f'collector:{task_id}',
-                    'task_name': task.name,
-                    'enabled': new_enabled,
-                    'action': 'disabled' if not new_enabled else 'enabled'
-                },
-                channel='tasks'
-            )
+            if task:
+                await ws_manager.broadcast_event(
+                    event_type='task_status_changed',
+                    data={
+                        'task_id': f'collector:{task_id}',
+                        'task_name': task.name,
+                        'enabled': new_enabled,
+                        'action': 'disabled' if not new_enabled else 'enabled'
+                    },
+                    channel='tasks'
+                )
         except Exception as e:
             services_logger.warning(f"WebSocket 推送失败：{e}")
         
-        return {'success': True, 'task': task.to_dict()}
+        if task:
+            return {'success': True, 'task': task.to_dict()}
+        else:
+            raise HTTPException(status_code=404, detail="任务不存在")
 
 
 @router.post("/{task_id}/run")
@@ -414,7 +416,7 @@ async def run_task(task_id: int):
             raise HTTPException(status_code=404, detail="任务不存在")
         
         # 检查是否已启用
-        if not task.enabled:
+        if not bool(task.enabled):  # type: ignore[arg-type]
             raise HTTPException(status_code=400, detail="任务已禁用，请先启用")
         
         # 执行任务
@@ -467,7 +469,7 @@ async def cancel_task(task_id: int):
         if not task:
             raise HTTPException(status_code=404, detail="任务不存在")
         
-        if not task.is_running:
+        if not bool(task.is_running):  # type: ignore[arg-type]
             raise HTTPException(status_code=400, detail="任务未在执行中，无法取消")
     
     cancel_task_by_config(task_id)
@@ -493,17 +495,17 @@ async def get_stats_summary():
         running_tasks = service.get_running_tasks()
         
         # 已启用但当前未运行的任务
-        enabled_not_running = [t for t in all_tasks if t.enabled and not t.is_running]
+        enabled_not_running = [t for t in all_tasks if bool(t.enabled) and not bool(t.is_running)]  # type: ignore[arg-type]
         
-        total_news = sum(task.total_collected for task in all_tasks)
-        total_runs = sum(task.total_runs for task in all_tasks)
-        success_runs = sum(task.success_runs for task in all_tasks)
-        failed_runs = sum(task.failed_runs for task in all_tasks)
+        total_news = sum(int(task.total_collected) for task in all_tasks)  # type: ignore[arg-type]
+        total_runs = sum(int(task.total_runs) for task in all_tasks)  # type: ignore[arg-type]
+        success_runs = sum(int(task.success_runs) for task in all_tasks)  # type: ignore[arg-type]
+        failed_runs = sum(int(task.failed_runs) for task in all_tasks)  # type: ignore[arg-type]
         
         return {
             'total_tasks': len(all_tasks),
             'running_tasks': len(running_tasks),  # 真正在运行的任务数
-            'enabled_tasks': len([t for t in all_tasks if t.enabled]),  # 已启用的任务数
+            'enabled_tasks': len([t for t in all_tasks if bool(t.enabled)]),  # 已启用的任务数  # type: ignore[arg-type]
             'pending_tasks': len(enabled_not_running),  # 已启用但未运行的任务数
             'total_news': total_news,
             'total_runs': total_runs,
