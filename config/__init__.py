@@ -143,7 +143,7 @@ class PortsConfig:
 class Config:
     """配置管理器"""
     
-    def __init__(self, config_path: str = None):
+    def __init__(self, config_path: Optional[str] = None):
         """
         初始化配置管理器
         
@@ -152,14 +152,14 @@ class Config:
         """
         if config_path is None:
             # 默认使用 config/config.yaml
-            config_path = Path(__file__).parent / "config.yaml"
+            config_path_obj = Path(__file__).parent / "config.yaml"
         else:
-            config_path = Path(config_path)
+            config_path_obj = Path(config_path)
         
         # 加载配置文件
-        if config_path.exists():
-            with open(config_path, 'r', encoding='utf-8') as f:
-                self._config = yaml.safe_load(f)
+        if config_path_obj.exists():
+            with open(config_path_obj, 'r', encoding='utf-8') as f:
+                self._config = yaml.safe_load(f) or {}
         else:
             # 如果配置文件不存在，使用默认配置
             self._config = {}
@@ -175,7 +175,7 @@ class Config:
         self.llm = self._load_llm_config()
         self.mcp = self._load_mcp_config()
     
-    def _get_nested(self, keys: list, default=None):
+    def _get_nested(self, keys: list, default=None) -> Any:
         """获取嵌套配置值"""
         value = self._config
         for key in keys:
