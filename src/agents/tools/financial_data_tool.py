@@ -5,7 +5,7 @@ Financial Data Tool
 基于 src.market_data.financial_data 模块封装
 """
 
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Dict, List, Optional
 import pandas as pd
 import logging
 
@@ -77,16 +77,7 @@ class FinancialDataTool(BaseTool):
         """初始化工具"""
         logger.info("FinancialDataTool 初始化完成")
     
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "get_balance_sheet": self.get_balance_sheet,
-            "get_income_statement": self.get_income_statement,
-            "get_cash_flow": self.get_cash_flow,
-            "get_indicators": self.get_indicators,
-            "get_abstract": self.get_abstract,
-        }
-    
+
     def get_balance_sheet(
         self,
         symbol: str,

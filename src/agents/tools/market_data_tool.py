@@ -5,7 +5,7 @@ Market Data Tool
 基于 src.market_data 模块封装
 """
 
-from typing import Any, Dict, List, Callable
+from typing import Any, Dict, List
 import logging
 
 from ..base_tool import BaseTool
@@ -36,7 +36,7 @@ class MarketDataTool(BaseTool):
             "获取单个股票实时行情",
             "get_quote",
             {"symbol": "股票代码（如 '600519'）", "use_cache": "是否使用缓存（默认 True）"},
-            {"name": "股票名称", "current_price": "当前价格", "change_percent": "涨跌幅", "volume": "成交量", "amount": "成交额"}
+            {"symbol": "股票代码", "name": "股票名称", "current_price": "当前价格", "change_percent": "涨跌幅（%）", "change_amount": "涨跌额", "volume": "成交量", "turnover": "成交额", "high": "最高价", "low": "最低价", "open": "开盘价", "prev_close": "昨收价"}
         ),
         (
             "kline",
@@ -48,7 +48,7 @@ class MarketDataTool(BaseTool):
         (
             "info",
             "获取股票基本信息",
-            "get_info",
+            "get_stock_info",
             {"symbol": "股票代码", "use_cache": "是否使用缓存"},
             {"code": "股票代码", "name": "股票名称", "market": "市场", "industry": "行业"}
         ),
@@ -64,14 +64,14 @@ class MarketDataTool(BaseTool):
             "获取板块行情",
             "get_sector_quote",
             {"sector_name": "板块名称（如 '沪深A股'）"},
-            {"count": "股票数量", "quotes": "板块内股票行情列表"}
+            {"sector_name": "板块名称", "latest_price": "最新价", "change_percent": "涨跌幅（%）", "change_amount": "涨跌额", "volume": "成交量", "turnover": "成交额", "rise_count": "上涨家数", "fall_count": "下跌家数"}
         ),
         (
             "summary",
-            "获取股票数据摘要（便捷方法）",
+            "获取股票数据摘要（便捷方法，含行情/基本信息/近30日K线汇总）",
             "get_summary",
             {"symbol": "股票代码"},
-            {"symbol": "股票代码", "name": "股票名称", "current_price": "当前价格", "change_percent": "涨跌幅"}
+            {"symbol": "股票代码", "quote": "实时行情（current_price/change_percent等）", "info": "基本信息（name/industry等）", "kline_summary": "K线摘要（count/start_date/end_date/latest_close/price_change）"}
         ),
         (
             "market_overview",
@@ -96,31 +96,17 @@ class MarketDataTool(BaseTool):
         ),
         (
             "main_force_flow",
-            "获取主力资金流向",
+            "获取主力资金流向；target_type=stock 时返回近5日趋势，target_type=industry 时返回行业排行",
             "get_main_force_flow",
-            {"target_type": "目标类型（industry/stock）", "symbol": "股票代码或行业名称"},
-            {"main_force_net_inflow": "主力净流入", "sectors": "行业资金流列表"}
+            {"target_type": "目标类型（industry/stock，默认 industry）", "symbol": "target_type=stock 时填股票代码，industry 时可为空"},
+            {"target_type": "目标类型", "latest": "（stock）最新一日：main_force_net_inflow/super_large_net_inflow/large_net_inflow", "trend": "（stock）近5日：daily列表 + consecutive_outflow_3d + consecutive_inflow_3d", "sectors": "（industry）行业资金流列表：name/main_force_net_inflow"}
         ),
         (
             "dragon_tiger_list",
             "获取龙虎榜数据",
             "get_dragon_tiger_list",
             {"symbol": "股票代码"},
-            {"buy_seats": "买入席位", "sell_seats": "卖出席位"}
-        ),
-        (
-            "valuation",
-            "获取股票估值指标",
-            "get_valuation",
-            {"symbol": "股票代码"},
-            {"pe": "市盈率", "pb": "市净率", "pe_percentile": "PE 历史分位"}
-        ),
-        (
-            "financial_indicators",
-            "获取财务指标",
-            "get_financial_indicators",
-            {"symbol": "股票代码"},
-            {"roe": "ROE", "revenue": "营业收入", "net_profit": "净利润"}
+            {"symbol": "股票代码", "buy_seats": "前5大买入席位（seat_name/buy_amount）", "sell_seats": "前5大卖出席位（seat_name/sell_amount）"}
         ),
         (
             "global_indices",
@@ -128,6 +114,13 @@ class MarketDataTool(BaseTool):
             "get_global_indices",
             {},
             {"us_indices": "美股指数", "commodities": "大宗商品价格", "exchange_rate": "汇率"}
+        ),
+        (
+            "margin_data",
+            "获取个股融资融券数据（近5个交易日），包含融资余额、融资占流通市值比、融券余量趋势",
+            "get_margin_data",
+            {"symbol": "股票代码（如 '600519'）"},
+            {"symbol": "股票代码", "exchange": "交易所（SSE/SZSE）", "latest": "最新一日（date/margin_balance/margin_buy/short_volume）", "trend": "近5日趋势（days/balances列表/description）", "margin_ratio": "融资占流通市值比（%，>8%为高杠杆）", "risk_level": "融资风险等级"}
         ),
     ]
     
@@ -144,25 +137,6 @@ class MarketDataTool(BaseTool):
     def _initialize(self):
         """初始化工具"""
         logger.info("MarketDataTool 初始化完成")
-    
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "get_quote": self.get_quote,
-            "get_kline": self.get_kline,
-            "get_stock_info": self.get_stock_info,
-            "get_batch_quote": self.get_batch_quote,
-            "get_sector_quote": self.get_sector_quote,
-            "get_summary": self.get_summary,
-            "get_market_overview": self.get_market_overview,
-            "get_market_sentiment": self.get_market_sentiment,
-            "get_sector_rank": self.get_sector_rank,
-            "get_main_force_flow": self.get_main_force_flow,
-            "get_dragon_tiger_list": self.get_dragon_tiger_list,
-            "get_valuation": self.get_valuation,
-            "get_financial_indicators": self.get_financial_indicators,
-            "get_global_indices": self.get_global_indices,
-        }
     
     def get_quote(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
         """
@@ -521,23 +495,61 @@ class MarketDataTool(BaseTool):
             industry_service = get_industry_service()
             
             if target_type == "stock" and symbol:
-                # 个股资金流（返回 List[Dict]）
+                # 个股资金流（返回 List[Dict]，已按日期降序排列）
                 flow_data = capital_flow_service.get_stock_fund_flow(symbol)
-                
+
                 if not flow_data:
                     return {"error": f"未找到股票 {symbol} 的资金流数据，AKShare 接口可能暂不可用"}
-                
-                # 安全获取数据
-                latest = flow_data[0] if len(flow_data) > 0 else None
-                if latest is None:
-                    return {"error": f"股票 {symbol} 资金流数据为空"}
-                
+
+                # 取近 5 个交易日用于趋势分析
+                recent = flow_data[:5]
+                latest = recent[0]
+
+                def _get_flow(record: dict, key: str) -> float:
+                    # AKShare 列名可能带空格/连字符，兼容两种格式
+                    for k in [key, key.replace(" ", ""), f"{key}-净额", f"{key} - 净额"]:
+                        v = record.get(k)
+                        if v is not None:
+                            try:
+                                return float(v)
+                            except (ValueError, TypeError):
+                                pass
+                    return 0.0
+
+                daily = [
+                    {
+                        "date": str(r.get("日期", "")),
+                        "main_force_net": _get_flow(r, "主力净流入"),
+                        "super_large_net": _get_flow(r, "超大单净流入"),
+                        "large_net": _get_flow(r, "大单净流入"),
+                    }
+                    for r in recent
+                ]
+
+                super_large_vals = [d["super_large_net"] for d in daily]
+                consecutive_outflow = (
+                    len(super_large_vals) >= 3
+                    and all(v < 0 for v in super_large_vals[:3])
+                )
+                consecutive_inflow = (
+                    len(super_large_vals) >= 3
+                    and all(v > 0 for v in super_large_vals[:3])
+                )
+
                 result = {
                     "target_type": "stock",
                     "symbol": symbol,
-                    "main_force_net_inflow": float(latest.get("主力净流入", 0)),
-                    "super_large_net_inflow": float(latest.get("超大单净流入", 0)),
-                    "large_net_inflow": float(latest.get("大单净流入", 0)),
+                    "latest": {
+                        "main_force_net_inflow": _get_flow(latest, "主力净流入"),
+                        "super_large_net_inflow": _get_flow(latest, "超大单净流入"),
+                        "large_net_inflow": _get_flow(latest, "大单净流入"),
+                    },
+                    "trend": {
+                        "days": len(daily),
+                        "daily": daily,
+                        "consecutive_outflow_3d": consecutive_outflow,
+                        "consecutive_inflow_3d": consecutive_inflow,
+                    },
                 }
             
             elif target_type == "industry":
@@ -689,3 +701,124 @@ class MarketDataTool(BaseTool):
         except Exception as e:
             logger.error(f"获取全球股指和大宗商品失败：{e}")
             return {"error": str(e)}
+
+    def get_margin_data(self, symbol: str) -> Dict[str, Any]:
+        """
+        获取个股融资融券数据（近5个交易日）
+
+        根据股票代码前缀自动判断交易所：
+        - 6xx / 5xx → 上交所 (stock_margin_detail_sse)
+        - 0xx / 3xx / 其他 → 深交所 (stock_margin_detail_szse)
+
+        Args:
+            symbol: 股票代码
+
+        Returns:
+            融资融券数据字典，含近5日趋势和融资占流通市值比
+        """
+        try:
+            import akshare as ak
+            from datetime import datetime, timedelta
+
+            # 判断交易所
+            is_sse = symbol.startswith("6") or symbol.startswith("5")
+
+            # 尝试获取近期交易日数据（最多往前找10个自然日以覆盖5个交易日）
+            records = []
+            check_date = datetime.now()
+            attempts = 0
+            while len(records) < 5 and attempts < 12:
+                date_str = check_date.strftime("%Y%m%d")
+                try:
+                    if is_sse:
+                        df = ak.stock_margin_detail_sse(date=date_str)
+                        code_col = "标的证券代码"
+                        balance_col = "融资余额"
+                        buy_col = "融资买入额"
+                        short_col = "融券余量"
+                    else:
+                        df = ak.stock_margin_detail_szse(date=date_str)
+                        code_col = "证券代码"
+                        balance_col = "融资余额"
+                        buy_col = "融资买入额"
+                        short_col = "融券余量"
+
+                    if df is not None and not df.empty:
+                        row = df[df[code_col].astype(str).str.strip() == symbol]
+                        if not row.empty:
+                            r = row.iloc[0]
+                            records.append({
+                                "date": date_str,
+                                "margin_balance": float(r.get(balance_col, 0) or 0),
+                                "margin_buy": float(r.get(buy_col, 0) or 0),
+                                "short_volume": float(r.get(short_col, 0) or 0),
+                            })
+                except Exception:
+                    pass  # 非交易日或接口无数据，跳过
+
+                check_date -= timedelta(days=1)
+                attempts += 1
+
+            if not records:
+                return {
+                    "symbol": symbol,
+                    "error": "未找到融资融券数据，该股票可能不在两融标的范围内"
+                }
+
+            latest = records[0]
+            margin_balance = latest["margin_balance"]
+
+            # 计算融资占流通市值比（需要流通市值）
+            margin_ratio = None
+            risk_level = "未知"
+            try:
+                stock = Stock(symbol, self.market_data)
+                info = stock.info(use_cache=True)
+                quote = stock.quote(use_cache=True)
+                circ_shares = getattr(info, "circulating_shares", 0) or 0
+                price = getattr(quote, "current_price", 0) or 0
+                if circ_shares > 0 and price > 0:
+                    circ_market_cap = circ_shares * price
+                    margin_ratio = round(margin_balance / circ_market_cap * 100, 2)
+                    if margin_ratio > 8:
+                        risk_level = "高杠杆风险（>8%）"
+                    elif margin_ratio > 4:
+                        risk_level = "中等"
+                    else:
+                        risk_level = "低"
+            except Exception:
+                pass
+
+            # 近5日融资余额趋势
+            balances = [r["margin_balance"] for r in records]
+            if len(balances) >= 2:
+                consecutive_up = all(balances[i] > balances[i + 1] for i in range(min(3, len(balances) - 1)))
+                consecutive_down = all(balances[i] < balances[i + 1] for i in range(min(3, len(balances) - 1)))
+                if consecutive_up:
+                    trend_desc = "连续上升（看多信号）"
+                elif consecutive_down:
+                    trend_desc = "连续下降（去杠杆信号）"
+                else:
+                    trend_desc = "震荡"
+            else:
+                trend_desc = "数据不足"
+
+            result = {
+                "symbol": symbol,
+                "exchange": "SSE" if is_sse else "SZSE",
+                "latest": latest,
+                "trend": {
+                    "days": len(records),
+                    "balances": [{"date": r["date"], "margin_balance": r["margin_balance"]} for r in records],
+                    "description": trend_desc,
+                },
+                "margin_ratio": margin_ratio,
+                "risk_level": risk_level,
+            }
+
+            logger.info(f"股票 {symbol} 融资融券数据获取成功：余额={margin_balance:.0f}, 占比={margin_ratio}%")
+            return result
+
+        except Exception as e:
+            logger.error(f"获取融资融券数据失败：{e}")
+            return {"error": str(e), "symbol": symbol}

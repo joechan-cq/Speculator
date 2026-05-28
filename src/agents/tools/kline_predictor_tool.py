@@ -5,7 +5,7 @@ K 线预测工具 - 基于 Kronos 模型预测股票未来走势
 基于 src.predictor 模块封装
 """
 
-from typing import Any, Dict, Callable
+from typing import Any, Dict
 import pandas as pd
 
 from ..base_tool import BaseTool
@@ -100,13 +100,7 @@ class KlinePredictorTool(BaseTool):
         """初始化工具（不加载模型，改为懒加载）"""
         logger.info(f"KlinePredictorTool 初始化完成（模型懒加载），模型：{self.model_name}")
     
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "predict": self.predict,
-            "quick_predict": self.quick_predict,
-        }
-    
+
     def predict(
         self,
         symbol: str,

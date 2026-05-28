@@ -5,7 +5,7 @@ News API Tool
 基于 src.collector 模块封装
 """
 
-from typing import Any, Dict, Callable
+from typing import Any, Dict
 import logging
 
 from ..base_tool import BaseTool
@@ -41,8 +41,8 @@ class NewsAPITool(BaseTool):
             "sector_news",
             "获取板块最新新闻",
             "get_sector_news",
-            {"symbol": "板块代码或名称", "limit": "返回数量限制"},
-            {"symbol": "板块代码", "count": "新闻数量", "news": "新闻列表"}
+            {"symbol": "板块名称（如 '新能源'）", "limit": "返回数量限制"},
+            {"sector": "板块名称", "count": "新闻数量", "news": "新闻列表"}
         ),
         (
             "market_news",
@@ -69,15 +69,7 @@ class NewsAPITool(BaseTool):
         """初始化工具"""
         logger.info("NewsAPITool 初始化完成")
     
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "get_stock_news": self.get_stock_news,
-            "get_sector_news": self.get_sector_news,
-            "get_market_news": self.get_market_news,
-            "get_latest_news": self.get_latest_news,
-        }
-    
+
     def get_stock_news(
         self,
         symbol: str,

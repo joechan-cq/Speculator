@@ -102,23 +102,28 @@ class DailyReportTask(BaseTask):
             # 初始化日报 Agent
             agent = DailyReportAgent(
                 llm_client=llm_client,
-                max_iterations=20,
+                max_iterations=30,
                 enable_cache=True
             )
-            
-            # 生成日报（在线程池中执行，避免阻塞事件循环）
-            daily_report_task_logger.info(f"开始生成日报，关注板块：{self.sectors}，关注股票：{self.stocks}")
-            
-            # 构建任务描述
-            task = f"生成 {datetime.now().strftime('%Y-%m-%d')} 的 A 股市场日报"
-            
-            # 使用 execute_sync 方法（同步执行，避免阻塞事件循环）
-            import asyncio
-            result = await asyncio.to_thread(
-                agent.execute_sync,
-                user_input=task,
-                system_prompt=agent.system_prompt
+
+            # 构建任务描述，传入用户配置的关注板块和股票
+            today = datetime.now().strftime('%Y-%m-%d')
+            sectors_str = "、".join(self.sectors) if self.sectors else "沪深 A 股"
+            stocks_str = "、".join(self.stocks) if self.stocks else "无"
+            task = (
+                f"生成 {today} 的 A 股市场日报。\n"
+                f"用户重点关注板块：{sectors_str}\n"
+                f"用户自选股票：{stocks_str}\n"
+                f"K 线预测周期：{self.kline_period}，预测天数：{self.kline_pred_len} 天\n"
+                f"请对用户关注的板块和股票进行深度分析，其余章节覆盖市场全局视角。"
             )
+
+            daily_report_task_logger.info(
+                f"开始生成日报，关注板块：{sectors_str}，关注股票：{stocks_str}"
+            )
+
+            # 直接 await（task.execute 本身就是 async，无需线程包装）
+            result = await agent.run_async(task=task)
             
             # 检查是否被取消
             if self.is_cancelled():

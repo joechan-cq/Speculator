@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class AIStockAnalystAgent(BaseAnalystAgent):
     """
     AI 股票分析 Agent
-    
+
     基于 ReAct 模式的智能股票分析，支持：
     - 个股深度分析
     - 财务指标分析
@@ -26,14 +26,14 @@ class AIStockAnalystAgent(BaseAnalystAgent):
     - 新闻情绪分析
     - 投资策略建议
     """
-    
+
     name = "ai_stock_analyst_agent"
     description = "AI 股票分析 Agent - 基于 ReAct 模式的智能股票分析"
     system_prompt = AI_STOCK_ANALYST_PROMPT
-    
+
     # 股票分析默认迭代次数
-    max_iterations_default = 10
-    
+    max_iterations_default = 15
+
     def __init__(
         self,
         llm_client: Optional[LLMClient] = None,
@@ -42,20 +42,9 @@ class AIStockAnalystAgent(BaseAnalystAgent):
         enable_mcp: Optional[bool] = None,
         mcp_servers: Optional[List[str]] = None,
     ):
-        """
-        初始化 AI 股票分析 Agent
-        
-        Args:
-            llm_client: LLM 客户端
-            max_iterations: 最大迭代次数（默认 10）
-            enable_cache: 是否启用缓存
-            enable_mcp: 是否启用 MCP 工具
-            mcp_servers: MCP Server 配置列表
-        """
-        # 如果没有指定 max_iterations，使用默认值
         if max_iterations is None:
             max_iterations = self.max_iterations_default
-        
+
         super().__init__(
             llm_client=llm_client,
             max_iterations=max_iterations,
@@ -63,49 +52,74 @@ class AIStockAnalystAgent(BaseAnalystAgent):
             enable_mcp=enable_mcp,
             mcp_servers=mcp_servers,
         )
-    
-    async def _run_async(self, task: str, system_message: str, **kwargs) -> Any:
+
+    def _build_task(self, symbol: str, days: int = 60) -> str:
+        """构建任务描述：指定标的 + 工具调用顺序（框架和格式由 system prompt 定义）"""
+        return f"""对股票 {symbol} 进行完整的五维深度分析，使用最近 {days} 天数据。
+
+请依次调用以下工具，全部完成后再生成报告：
+1. get_stock_quote    — 实时行情（价格/PE/PB/市值）
+2. get_financial_report — 近 4 季度财务数据（营收/净利润/ROE）
+3. get_valuation      — PE/PB 历史分位
+4. get_kline          — 最近 {days} 日 K 线
+5. predict_kline      — Kronos 模型预测未来 30 日走势
+6. get_money_flow     — 主力资金净流向（超大单+大单）
+7. get_margin_data    — 融资融券数据
+8. get_stock_news     — 近期新闻和情绪分析
+
+所有工具调用完成后，按系统提示词中的格式生成完整分析报告。"""
+
+    async def analyze_async(
+        self,
+        symbol: str,
+        days: int = 60
+    ) -> Any:
         """
-        异步运行股票分析任务
-        
+        异步分析股票（推荐在异步环境中调用）
+
         Args:
-            task: 任务描述（如 "分析贵州茅台 600519"）
-            system_message: 系统提示词
-            **kwargs: 其他参数
-        
+            symbol: 股票代码
+            days: K 线天数
+
         Returns:
-            执行结果
+            AgentResult
         """
-        logger.info(f"开始股票分析任务：{task[:100]}...")
-        
-        # 可以在这里添加股票分析特定的预处理逻辑
-        # 例如：提取股票代码、验证股票是否存在等
-        
-        # 调用父类执行
-        result = await super()._run_async(task, system_message, **kwargs)
-        
-        logger.info("股票分析任务完成")
-        return result
-    
+        task = self._build_task(symbol, days)
+        return await self.run_async(task)
+
     def analyze(
+        self,
+        symbol: str,
+        days: int = 60
+    ) -> Any:
+        """分析股票（同步方法，内部使用 _build_task 构建丰富任务描述）"""
+        task = self._build_task(symbol, days)
+        return self.run(task)
+
+    async def analyze_stream(
         self,
         symbol: str,
         analysis_type: str = "ai",
         days: int = 60
-    ) -> Any:
+    ):
         """
-        分析股票（同步方法）
-        
-        Args:
-            symbol: 股票代码
-            analysis_type: 分析类型 (basic/kline/full/ai)
-            days: K 线天数
-        
-        Returns:
-            AgentResult: 分析结果
+        流式分析股票（真正的逐步流式输出）
+
+        Yields:
+            事件字典（type: start/thinking/tool_call/tool_result/thought/end/error）
         """
-        # 构建任务描述
-        task = f"分析股票 {symbol}，分析类型：{analysis_type}，使用最近 {days} 天的数据"
-        
-        # 使用父类的 run 方法执行
-        return self.run(task)
+        task = self._build_task(symbol, days)
+        system_message = self._build_system_message()
+
+        try:
+            async for event in self.execute_stream(task, system_prompt=system_message):
+                yield event
+        except Exception as e:
+            logger.error(f"流式分析失败：{e}")
+            yield {
+                "type": "end",
+                "success": False,
+                "content": "",
+                "errors": [str(e)],
+                "message": f"分析失败：{str(e)}"
+            }

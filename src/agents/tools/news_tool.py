@@ -5,7 +5,7 @@ News Tool（重构版 - SQLAlchemy ORM）
 基于 src.storage 模块封装
 """
 
-from typing import Any, Dict, Optional, Callable
+from typing import Any, Dict, Optional
 from datetime import datetime, timedelta
 
 from ..base_tool import BaseTool
@@ -87,17 +87,7 @@ class NewsTool(BaseTool):
         """初始化工具"""
         logger.info("NewsTool 初始化完成")
     
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "get_list": self.get_list,
-            "get_detail": self.get_detail,
-            "get_sentiment": self.get_sentiment,
-            "search_keyword": self.search_keyword,
-            "get_recent": self.get_recent,
-            "get_summary": self.get_summary,
-        }
-    
+
     def get_list(
         self,
         news_type: Optional[str] = None,
@@ -140,7 +130,14 @@ class NewsTool(BaseTool):
                 
                 if hours and hours > 0:
                     cutoff_time = datetime.now() - timedelta(hours=hours)
-                    conditions.append(News.created_at >= cutoff_time)
+                    # 优先按发布时间过滤，publish_time 为空时回退到入库时间
+                    from sqlalchemy import or_
+                    conditions.append(
+                        or_(
+                            News.publish_time >= cutoff_time,
+                            (News.publish_time.is_(None)) & (News.created_at >= cutoff_time),
+                        )
+                    )
                 
                 # 执行查询
                 query = session.query(News)
@@ -353,10 +350,14 @@ class NewsTool(BaseTool):
             
             with db.session_scope() as session:
                 cutoff_time = datetime.now() - timedelta(hours=hours)
-                
-                # 查询最近 N 小时的新闻
+
+                from sqlalchemy import or_
+                # 查询最近 N 小时的新闻（优先 publish_time，回退到 created_at）
                 news_items = session.query(News).filter(
-                    News.created_at >= cutoff_time
+                    or_(
+                        News.publish_time >= cutoff_time,
+                        (News.publish_time.is_(None)) & (News.created_at >= cutoff_time),
+                    )
                 ).order_by(
                     News.created_at.desc()
                 ).limit(limit).all()

@@ -47,13 +47,13 @@ async def analyze_stock(request: AnalysisRequest):
     """
     try:
         service = get_agent_service()
-        
-        result = service.analyze_stock(
+
+        result = await service.analyze_stock_async(
             symbol=request.symbol,
             analysis_type=request.analysis_type,
             days=request.days
         )
-        
+
         # 总是返回 200，让前端接收结果（即使有部分错误）
         # 前端可以根据 result.success 和 result.errors 判断
         return {
@@ -61,7 +61,7 @@ async def analyze_stock(request: AnalysisRequest):
             "message": "分析完成",
             "data": result
         }
-            
+
     except Exception as e:
         logger.error(f"分析股票失败：{e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -161,9 +161,6 @@ async def get_llm_config():
         配置信息
     """
     try:
-        service = get_agent_service()
-        status = service.get_status()
-        
         # 从配置服务获取配置
         from services.services.config_service import get_config_service
         config_service = get_config_service()

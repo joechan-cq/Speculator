@@ -5,7 +5,7 @@ Valuation Tool
 基于 src.market_data.valuation_data 模块封装
 """
 
-from typing import Any, Dict, List, Optional, Callable
+from typing import Any, Dict, List, Optional
 import pandas as pd
 import logging
 
@@ -35,31 +35,31 @@ class ValuationTool(BaseTool):
     tools = [
         (
             "metrics",
-            "获取股票综合估值指标",
+            "获取股票综合估值指标（PE/PB/PS/PEG）",
             "get_metrics",
             {"symbol": "股票代码"},
-            {"symbol": "股票代码", "pe": "市盈率", "pe_ttm": "市盈率 TTM", "pb": "市净率", "ps": "市销率", "peg": "PEG"}
+            {"symbol": "股票代码", "data": "估值数据（pe/pe_ttm/pb/ps/peg/pcf）"}
         ),
         (
             "pe_percentile",
-            "计算当前 PE 在历史中的分位点",
+            "计算当前 PE 在历史中的分位点（默认 36 个月/3 年，返回汇总数值，不含原始列表）",
             "get_pe_percentile",
-            {"symbol": "股票代码", "months": "历史月数（默认 1 个月）"},
-            {"symbol": "股票代码", "current_pe": "当前 PE", "percentile": "历史分位点", "pe_min": "历史最低 PE", "pe_max": "历史最高 PE", "pe_median": "历史中位数 PE"}
+            {"symbol": "股票代码", "months": "历史月数（默认 36 个月即 3 年，建议不低于 24）"},
+            {"symbol": "股票代码", "months": "实际月数", "data": "分位点数据（current_pe/percentile/pe_min/pe_max/pe_median）", "analysis": "评级结论（valuation_level/suggestion）"}
         ),
         (
             "pe_history",
-            "获取历史 PE 数据",
+            "获取历史 PE 原始列表（默认 3 个月，数据量较大）",
             "get_pe_history",
-            {"symbol": "股票代码", "months": "历史月数（默认 1 个月）"},
-            {"symbol": "股票代码", "count": "数据条数", "data": "历史 PE 数据列表"}
+            {"symbol": "股票代码", "months": "历史月数（默认 3 个月）"},
+            {"symbol": "股票代码", "months": "实际月数", "count": "数据条数", "data": "历史 PE 列表（数据日期/市盈率 TTM/市盈率）"}
         ),
         (
             "valuation_range",
-            "获取估值区间与评级",
+            "获取估值区间与评级（默认 36 个月历史，返回汇总结论，不含原始列表）",
             "get_pe_valuation_range",
-            {"symbol": "股票代码", "months": "历史月数（默认 1 个月）"},
-            {"symbol": "股票代码", "current_pe": "当前 PE", "percentile": "历史分位点", "valuation_level": "估值水平", "suggestion": "操作建议"}
+            {"symbol": "股票代码", "months": "历史月数（默认 36 个月即 3 年）"},
+            {"symbol": "股票代码", "months": "实际月数", "data": "估值结论（current_pe/percentile/valuation_level/suggestion/pe_range）"}
         ),
     ]
     
@@ -72,15 +72,7 @@ class ValuationTool(BaseTool):
         """初始化工具"""
         logger.info("ValuationTool 初始化完成")
     
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "get_metrics": self.get_metrics,
-            "get_pe_percentile": self.get_pe_percentile,
-            "get_pe_history": self.get_pe_history,
-            "get_pe_valuation_range": self.get_pe_valuation_range,
-        }
-    
+
     def get_metrics(self, symbol: str) -> Dict[str, Any]:
         """
         获取股票综合估值指标
@@ -112,7 +104,7 @@ class ValuationTool(BaseTool):
             logger.error(f"获取股票 {symbol} 估值指标失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_pe_percentile(self, symbol: str, months: int = 1) -> Dict[str, Any]:
+    def get_pe_percentile(self, symbol: str, months: int = 36) -> Dict[str, Any]:
         """
         计算当前 PE 在历史中的分位点
         
@@ -146,7 +138,7 @@ class ValuationTool(BaseTool):
             logger.error(f"计算股票 {symbol} PE 分位点失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_pe_history(self, symbol: str, months: int = 1) -> Dict[str, Any]:
+    def get_pe_history(self, symbol: str, months: int = 3) -> Dict[str, Any]:
         """
         获取历史 PE 数据
         
@@ -180,7 +172,7 @@ class ValuationTool(BaseTool):
             logger.error(f"获取股票 {symbol} 历史 PE 失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
-    def get_pe_valuation_range(self, symbol: str, months: int = 1) -> Dict[str, Any]:
+    def get_pe_valuation_range(self, symbol: str, months: int = 36) -> Dict[str, Any]:
         """
         获取估值区间与评级
         
@@ -237,37 +229,29 @@ class ValuationTool(BaseTool):
             logger.error(f"DataFrame 转换失败：{e}")
             return []
     
-    def _analyze_pe_percentile(self, percentile: Dict[str, float]) -> Dict[str, str]:
-        """
-        分析 PE 分位点，给出简单评价
-        
-        Args:
-            percentile: PE 分位点字典
-        
-        Returns:
-            分析评价
-        """
-        analysis = {}
-        
-        pe_percentile = percentile.get("percentile", 0)
-        
-        if pe_percentile < 20:
-            analysis["valuation_level"] = "极度低估"
-            analysis["suggestion"] = "强烈关注"
-        elif pe_percentile < 40:
-            analysis["valuation_level"] = "低估"
-            analysis["suggestion"] = "关注"
-        elif pe_percentile < 60:
-            analysis["valuation_level"] = "合理"
-            analysis["suggestion"] = "持有"
-        elif pe_percentile < 80:
-            analysis["valuation_level"] = "高估"
-            analysis["suggestion"] = "谨慎"
+    def _analyze_pe_percentile(self, percentile: Dict[str, Any]) -> Dict[str, str]:
+        """分析 PE 分位点，给出简单评价"""
+        # PE ≤ 0（亏损股）或数据异常时，直接返回提示
+        if percentile.get("pe_invalid") or percentile.get("percentile") is None:
+            return {
+                "valuation_level": "PE 不适用",
+                "suggestion": percentile.get("reason", "PE ≤ 0，请改用 PB 或 PS 指标评估估值"),
+            }
+
+        pe_pct = float(percentile.get("percentile", 0))
+
+        if pe_pct < 20:
+            level, suggestion = "极度低估", "强烈关注"
+        elif pe_pct < 40:
+            level, suggestion = "低估", "关注"
+        elif pe_pct < 60:
+            level, suggestion = "合理", "持有"
+        elif pe_pct < 80:
+            level, suggestion = "高估", "谨慎"
         else:
-            analysis["valuation_level"] = "极度高估"
-            analysis["suggestion"] = "风险较高"
-        
-        return analysis
+            level, suggestion = "极度高估", "风险较高"
+
+        return {"valuation_level": level, "suggestion": suggestion}
     
     def _analyze_valuation_comparison(self, comparison: Dict[str, Any]) -> Dict[str, str]:
         """

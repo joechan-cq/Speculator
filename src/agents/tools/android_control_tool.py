@@ -5,7 +5,7 @@ Android 设备控制工具 - 提供屏幕截图、点击、输入、滑动等操
 基于 src.executor.mobile_control 模块封装
 """
 
-from typing import Any, Dict, Optional, Callable
+from typing import Any, Dict, Optional
 import logging
 import time
 import base64
@@ -126,19 +126,7 @@ class AndroidControlTool(BaseTool):
         logger.info("AndroidControlTool 初始化完成")
         logger.info(f"设备序列号：{self.device_serial or '自动检测'}")
     
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "screenshot": self.screenshot,
-            "tap": self.tap,
-            "input_text": self.input_text,
-            "swipe": self.swipe,
-            "press_key": self.press_key,
-            "wait": self.wait,
-            "connect": self.connect,
-            "disconnect": self.disconnect,
-        }
-    
+
     def _ensure_connected(self) -> bool:
         """
         确保设备已连接

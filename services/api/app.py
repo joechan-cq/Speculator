@@ -100,7 +100,10 @@ async def startup_event():
     
     # 初始化数据库和任务
     SystemInitializer.initialize_all()
-    
+
+    # 连接 MCP 客户端（必须在 async 环境中执行，进程已由 initialize_all 启动）
+    await SystemInitializer.init_mcp_clients()
+
     # 初始化任务注册表，加载所有任务
     from src.tasks.registry import task_registry
     task_registry.load_tasks_from_db()
