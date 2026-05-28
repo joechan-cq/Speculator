@@ -3,6 +3,7 @@ Agent Service
 Agent 服务层 - 封装 Agent 调用逻辑
 """
 
+import asyncio
 from typing import Any, Dict, Optional
 
 from src.agents.stock_analyst_agent import AIStockAnalystAgent
@@ -29,10 +30,11 @@ class AgentService:
         """
         self.llm_config = llm_config or self._load_llm_config()
         self._agent: Optional[AIStockAnalystAgent] = None
-        
+        self._analyze_lock = asyncio.Lock()
+
         # 初始化 LLM 客户端
         self.llm_client = self._create_llm_client()
-        
+
         logger.info("AgentService 初始化完成")
     
     def _load_llm_config(self) -> Dict[str, Any]:
@@ -62,11 +64,10 @@ class AgentService:
     def _get_agent(self) -> AIStockAnalystAgent:
         """获取 Agent 实例"""
         if self._agent is None:
-            # 使用真正的 AI Agent（ReAct 模式）
             self._agent = AIStockAnalystAgent(
                 llm_client=self.llm_client,
-                max_iterations=10,  # 最多 10 轮工具调用
-                enable_cache=False  # 禁用缓存，实时获取数据
+                max_iterations=15,
+                enable_cache=False
             )
         return self._agent
     
@@ -118,7 +119,7 @@ class AgentService:
             
             logger.info(f"股票 {symbol} AI 分析完成，工具调用数：{len(result.tool_calls)}")
             return response
-            
+
         except Exception as e:
             logger.error(f"分析股票 {symbol} 失败：{e}")
             return {
@@ -126,7 +127,58 @@ class AgentService:
                 "symbol": symbol,
                 "error": str(e)
             }
-    
+
+    async def analyze_stock_async(
+        self,
+        symbol: str,
+        analysis_type: str = "ai",
+        days: int = 60
+    ) -> Dict[str, Any]:
+        """
+        异步分析股票（避免阻塞事件循环；asyncio.Lock 防止并发重入）
+
+        Args:
+            symbol: 股票代码
+            analysis_type: 分析类型
+            days: K 线天数
+
+        Returns:
+            分析结果字典
+        """
+        try:
+            logger.info(f"异步分析股票：{symbol}, 类型：{analysis_type}")
+
+            agent = self._get_agent()
+
+            async with self._analyze_lock:
+                result = await agent.analyze_async(symbol=symbol, days=days)
+
+            has_report = bool(result.content) and len(result.content.strip()) > 0
+
+            response = {
+                "success": has_report,
+                "symbol": symbol,
+                "analysis_type": analysis_type,
+                "report": result.content,
+                "data": {
+                    "tool_calls": result.tool_calls,
+                    "ai_generated": analysis_type == "ai"
+                },
+                "errors": result.errors,
+                "ai_generated": analysis_type == "ai"
+            }
+
+            logger.info(f"股票 {symbol} AI 分析完成，工具调用数：{len(result.tool_calls)}")
+            return response
+
+        except Exception as e:
+            logger.error(f"异步分析股票 {symbol} 失败：{e}")
+            return {
+                "success": False,
+                "symbol": symbol,
+                "error": str(e)
+            }
+
     def update_llm_config(self, llm_config: Dict[str, Any]):
         """
         更新 AI Agent LLM 配置（独立配置）

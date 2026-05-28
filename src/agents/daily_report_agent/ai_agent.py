@@ -31,8 +31,8 @@ class DailyReportAgent(BaseAnalystAgent):
     description = "A 股市场日报生成 Agent"
     system_prompt = DAILY_REPORT_PROMPT
     
-    # 日报需要更多工具调用
-    max_iterations_default = 20
+    # 日报需要更多工具调用（多维度分析，工具调用次数较多）
+    max_iterations_default = 30
     
     def __init__(
         self,

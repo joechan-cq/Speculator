@@ -121,7 +121,7 @@ class ValuationDataService:
     def get_pe_history(
         self,
         symbol: str,
-        months: int = 1
+        months: int = 3
     ) -> List[Dict[str, Any]]:
         """
         获取历史 PE 数据
@@ -184,8 +184,8 @@ class ValuationDataService:
     def calculate_pe_percentile(
         self,
         symbol: str,
-        months: int = 1
-    ) -> Dict[str, float]:
+        months: int = 36
+    ) -> Dict[str, Any]:
         """
         计算当前 PE 在历史中的分位点
         
@@ -202,10 +202,16 @@ class ValuationDataService:
             if not pe_history:
                 return {}
             
-            current_pe = float(pe_history[0].get("市盈率", 0))
-            
+            current_pe = float(pe_history[0].get("市盈率", 0) or 0)
+
             if current_pe <= 0:
-                return {}
+                # 亏损股 PE 无意义，返回说明而非空字典
+                return {
+                    "current_pe": current_pe,
+                    "percentile": None,
+                    "pe_invalid": True,
+                    "reason": "PE ≤ 0（公司亏损或数据异常），请改用 PB 或 PS 指标",
+                }
             
             # 计算分位点
             historical_pe = [record.get("市盈率", 0) for record in pe_history if record.get("市盈率") is not None]
@@ -235,7 +241,7 @@ class ValuationDataService:
     def get_pe_valuation_range(
         self,
         symbol: str,
-        months: int = 1
+        months: int = 36
     ) -> Dict[str, float]:
         """
         获取pe估值区间（基于历史分位点）

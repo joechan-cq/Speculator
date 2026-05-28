@@ -269,6 +269,74 @@ class SystemInitializer:
             return False
     
     @staticmethod
+    async def init_mcp_clients():
+        """
+        连接所有 MCP 服务器并预载工具（异步，FastAPI startup 专用）。
+
+        在进程已启动之后，将每个 enabled 的 MCP Server 连接并注入
+        global_tool_loader，此后每个新建 Agent 都能直接读到工具列表。
+        """
+        services_logger.info("连接 MCP 客户端...")
+
+        try:
+            if not (hasattr(config, 'mcp') and config.mcp.enabled):
+                services_logger.info("ℹ️  MCP 功能未启用，跳过连接")
+                return True
+
+            servers = getattr(config.mcp, 'servers', {})
+            if not servers:
+                services_logger.info("ℹ️  没有配置 MCP Server")
+                return True
+
+            from src.agents.mcp.tool_loader import global_tool_loader
+            from src.agents.mcp.mcp_tool import MCPToolConfig
+
+            connected = 0
+            for server_name, server_config in servers.items():
+                if not getattr(server_config, 'enabled', False):
+                    services_logger.info(f"⏭️  MCP Server '{server_name}' 未启用，跳过")
+                    continue
+
+                port = getattr(server_config, 'port', None)
+                command = getattr(server_config, 'command', None)
+
+                if port:
+                    connection_type = "sse"
+                    connection_params = {"url": f"http://localhost:{port}/sse"}
+                elif command:
+                    connection_type = "stdio"
+                    connection_params = {
+                        "command": command,
+                        "args": getattr(server_config, 'args', []),
+                    }
+                else:
+                    services_logger.error(f"MCP Server '{server_name}' 缺少 port/command 配置")
+                    continue
+
+                mcp_config = MCPToolConfig(
+                    name=server_name,
+                    description=f"MCP Server: {server_name}",
+                    connection_type=connection_type,
+                    connection_params=connection_params,
+                )
+
+                tool_infos = await global_tool_loader.load_from_server(server_name, mcp_config)
+                if tool_infos:
+                    connected += 1
+                    services_logger.info(
+                        f"✅ MCP Server '{server_name}' 已连接，加载 {len(tool_infos)} 个工具"
+                    )
+
+            services_logger.info(f"✅ MCP 客户端初始化完成，连接 {connected} 个 Server")
+            return True
+
+        except Exception as e:
+            services_logger.error(f"MCP 客户端初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+
+    @staticmethod
     def cleanup_mcp_servers():
         """
         清理 MCP Server 资源

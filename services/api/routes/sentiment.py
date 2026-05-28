@@ -1,6 +1,7 @@
 """
 情绪分析 API 路由（重构版 - SQLAlchemy ORM）
 """
+import asyncio
 from fastapi import APIRouter, HTTPException, Query
 from typing import List, Optional
 from pydantic import BaseModel, Field
@@ -49,10 +50,11 @@ async def analyze_sentiment(request: SentimentAnalyzeRequest):
     services_logger.info(f"收到情绪分析请求：{len(request.news_ids)} 条新闻")
     
     try:
-        result = execute_sentiment_analysis_core(
-            task_name='API 手动分析',
-            news_ids=request.news_ids,
-            batch_size=request.batch_size
+        result = await asyncio.to_thread(
+            execute_sentiment_analysis_core,
+            'API 手动分析',
+            request.news_ids,
+            request.batch_size
         )
         
         return {
@@ -82,10 +84,10 @@ async def analyze_latest_sentiment(request: SentimentAnalyzeLatestRequest):
     services_logger.info(f"收到分析最新新闻请求：最近 {request.hours} 小时")
     
     try:
-        # 查询待分析的新闻
+        # 查询待分析的新闻（DB 查询，扔到线程池避免阻塞事件循环）
         from src.sentiment.sentiment_task_scheduler import query_news_ids_for_analysis
-        news_ids = query_news_ids_for_analysis(time_range_hours=request.hours)
-        
+        news_ids = await asyncio.to_thread(query_news_ids_for_analysis, request.hours)
+
         if not news_ids:
             return {
                 'success': True,
@@ -95,11 +97,12 @@ async def analyze_latest_sentiment(request: SentimentAnalyzeLatestRequest):
                 'analyzed': 0,
                 'failed': 0
             }
-        
-        result = execute_sentiment_analysis_core(
-            task_name='分析最新新闻',
-            news_ids=news_ids,
-            batch_size=request.batch_size
+
+        result = await asyncio.to_thread(
+            execute_sentiment_analysis_core,
+            '分析最新新闻',
+            news_ids,
+            request.batch_size
         )
         
         return {

@@ -10,7 +10,10 @@ import json
 import logging
 from abc import ABC
 
+import asyncio
+
 from .base_agent import BaseTool
+from .base_tool import ToolDef
 from .llm_client import LLMClient, get_llm_client
 from ..monitor.logger import get_agent_logger
 
@@ -196,34 +199,41 @@ class ReActAgent(ABC):
         # 获取工具方法字典
         tool_methods = base_tool.get_tool_methods()
         
-        # 遍历 tools 列表
-        for tool_name, tool_desc, method_name, param_desc, return_desc in base_tool.tools:
+        # 遍历 tools 列表（兼容 ToolDef 和旧格式 5-tuple）
+        for entry in base_tool.tools:
+            if isinstance(entry, ToolDef):
+                tool_name = entry.name
+                tool_desc = entry.description
+                method_name = entry.method_name
+                param_desc = entry.params
+                return_desc = entry.returns
+            else:
+                tool_name, tool_desc, method_name, param_desc, return_desc = entry
+
             # 获取方法对象
             method = tool_methods.get(method_name)
             if not method:
                 logger.warning(f"工具 {tool_name_prefix}.{tool_name} 的方法 {method_name} 未找到")
                 continue
-            
-            # 构建工具名称：tool_name + _ + tool_name
+
+            # 构建工具名称：prefix_toolname
             full_tool_name = f"{tool_name_prefix}_{tool_name}"
-            
+
             # 获取方法签名
             sig = inspect.signature(method)
-            
-            # 构建参数 schema（使用元组中的参数说明）
+
+            # 构建参数 schema
             parameters = {
                 "type": "object",
                 "properties": {},
                 "required": []
             }
-            
+
             for param_name, param in sig.parameters.items():
-                # 跳过 self
                 if param_name == 'self':
                     continue
-                
-                # 获取参数类型和默认值
-                param_type = "string"  # 默认类型
+
+                param_type = "string"
                 if param.annotation != inspect.Parameter.empty:
                     type_map = {
                         str: "string",
@@ -234,18 +244,15 @@ class ReActAgent(ABC):
                         dict: "object"
                     }
                     param_type = type_map.get(param.annotation, "string")
-                
-                # 判断是否必填（没有默认值或默认值为空）
+
                 is_required = param.default == inspect.Parameter.empty
-                
-                # 使用元组中的参数说明，如果没有则使用默认值
                 description = param_desc.get(param_name, f"{param_name} 参数")
-                
+
                 parameters["properties"][param_name] = {
                     "type": param_type,
                     "description": description
                 }
-                
+
                 if is_required:
                     parameters["required"].append(param_name)
             
@@ -527,25 +534,22 @@ class ReActAgent(ABC):
         iteration = 0
         tool_calls_history = []
         errors = []
-        has_tool_call = False  # 标记是否已经调用过工具
-        
+
         while iteration < self.max_iterations:
             iteration += 1
             logger.info(f"ReAct 迭代 {iteration}/{self.max_iterations}")
             agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 开始第 {iteration} 轮推理")
-            
-            # 调用 LLM
-            # 如果已经有工具调用过，第二轮不再传递 tools，让 LLM 直接生成最终结果
-            tools_to_use = self.get_available_tools() if not has_tool_call else []
-            
+
             agent_logger.debug(f"[SESSION {session_id}] [ITERATION {iteration}] 调用 LLM...")
-            response = await self._call_llm(tools=tools_to_use if tools_to_use else None)
-            
+            response = await self._call_llm()
+
             # 检查是否有工具调用
             if response.tool_calls:
-                has_tool_call = True
                 agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 决定调用 {len(response.tool_calls)} 个工具")
-                
+
+                # 将 assistant 消息（含 tool_calls）追加到历史，保持对话格式完整
+                self._messages.append(response)
+
                 # 执行工具调用
                 for tool_call in response.tool_calls:
                     tool_name = tool_call["function"]["name"]
@@ -560,8 +564,11 @@ class ReActAgent(ABC):
                             raise ValueError(f"未知工具：{tool_name}")
                         
                         tool = self._tools[tool_name]
-                        result = tool.func(**arguments)
-                        
+                        if asyncio.iscoroutinefunction(tool.func):
+                            result = await tool.func(**arguments)
+                        else:
+                            result = await asyncio.to_thread(tool.func, **arguments)
+
                         # 记录工具调用
                         tool_calls_history.append({
                             "tool": tool_name,
@@ -733,32 +740,29 @@ class ReActAgent(ABC):
         tool_calls_history = []
         errors = []
         final_content = ""
-        has_tool_call = False  # 标记是否已经调用过工具
-        
+
         while iteration < self.max_iterations:
             iteration += 1
             logger.info(f"ReAct 迭代 {iteration}/{self.max_iterations}")
             agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 开始第 {iteration} 轮推理")
-            
+
             # 发送思考事件
             yield {
                 "type": "thinking",
                 "iteration": iteration,
                 "message": f"开始第 {iteration} 轮推理..."
             }
-            
-            # 调用 LLM
-            # 如果已经有工具调用过，第二轮不再传递 tools，让 LLM 直接生成最终结果
-            tools_to_use = self.get_available_tools() if not has_tool_call else []
-            
+
             agent_logger.debug(f"[SESSION {session_id}] [ITERATION {iteration}] 调用 LLM...")
-            response = await self._call_llm(tools=tools_to_use if tools_to_use else None)
-            
+            response = await self._call_llm()
+
             # 检查是否有工具调用
             if response.tool_calls:
-                has_tool_call = True
                 agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 决定调用 {len(response.tool_calls)} 个工具")
-                
+
+                # 将 assistant 消息（含 tool_calls）追加到历史，保持对话格式完整
+                self._messages.append(response)
+
                 # 发送工具调用事件
                 for tool_call in response.tool_calls:
                     tool_name = tool_call["function"]["name"]
@@ -781,7 +785,10 @@ class ReActAgent(ABC):
                             raise ValueError(f"未知工具：{tool_name}")
                         
                         tool = self._tools[tool_name]
-                        result = tool.func(**arguments)
+                        if asyncio.iscoroutinefunction(tool.func):
+                            result = await tool.func(**arguments)
+                        else:
+                            result = await asyncio.to_thread(tool.func, **arguments)
                         result_str = json.dumps(result, ensure_ascii=False)
                         
                         # 发送工具结果事件

@@ -20,8 +20,9 @@ from .tools import (
     CommonTool,
     KlinePredictorTool,
 )
-from .mcp import MCPTool, global_mcp_registry
+from .mcp.tool_loader import global_tool_loader
 from .llm_client import LLMClient
+from .skills import A_SHARE_KNOWLEDGE
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,9 @@ class BaseAnalystAgent(ReActAgent):
     enable_traditional_tools = True
     enable_mcp = True
     mcp_servers_config: Optional[List[str]] = None
+
+    # 是否将 A 股知识手册注入 system prompt（子类可覆盖为 False 关闭）
+    enable_financial_skill = True
     
     def __init__(
         self,
@@ -169,21 +173,20 @@ class BaseAnalystAgent(ReActAgent):
         logger.info(f"✅ 已注册传统工具：{', '.join(tools_registered)}")
     
     def _register_mcp_tools(self):
-        """注册 MCP 工具"""
+        """从全局加载器注册 MCP 工具（由 startup 预先填充）"""
         try:
-            # 使用全局 MCP 注册表
-            mcp_tools = global_mcp_registry.get_all_tools()
-            
-            if mcp_tools:
-                for _, mcp_tool in mcp_tools.items():
-                    # 将 MCP 工具注册到 Agent（MCPTool 继承自 BaseTool）
-                    if isinstance(mcp_tool, MCPTool):
-                        self.register_tool_from_base_tool(mcp_tool)
-                
-                logger.info(f"✅ 已注册 MCP 工具：{list(mcp_tools.keys())}")
+            tool_infos = global_tool_loader.get_all_tools()
+            if tool_infos:
+                for tool_info in tool_infos:
+                    self.register_mcp_tool(
+                        name=tool_info.name,
+                        description=tool_info.description,
+                        input_schema=tool_info.input_schema,
+                        func=tool_info.call_method,
+                    )
+                logger.info(f"✅ 已注册 MCP 工具：{[t.name for t in tool_infos]}")
             else:
-                logger.info("ℹ️ 没有可用的 MCP 工具")
-                
+                logger.info("ℹ️ 没有可用的 MCP 工具（startup 尚未连接或无配置）")
         except Exception as e:
             logger.warning(f"注册 MCP 工具失败：{e}")
     
@@ -201,21 +204,28 @@ class BaseAnalystAgent(ReActAgent):
         except Exception as e:
             logger.warning(f"注册自定义工具失败：{e}")
     
+    def _build_system_message(self) -> str:
+        """构建最终的 system message（基础 prompt + 可选金融技能）"""
+        msg = self.system_prompt.strip()
+        if self.enable_financial_skill:
+            msg = f"{msg}\n\n{A_SHARE_KNOWLEDGE}"
+        return msg
+
     def run(self, task: str, **kwargs) -> AgentResult:
         """
         运行 Agent（统一执行流程）
-        
+
         Args:
             task: 任务描述
             **kwargs: 其他参数
-        
+
         Returns:
             AgentResult: 执行结果
         """
         logger.info(f"{self.name} 开始执行任务：{task[:100]}...")
-        
-        # 构建系统提示词
-        system_message = self.system_prompt.strip()
+
+        # 构建系统提示词（含金融技能）
+        system_message = self._build_system_message()
         
         # 检测是否已经在事件循环中
         import asyncio
@@ -247,18 +257,18 @@ class BaseAnalystAgent(ReActAgent):
     async def run_async(self, task: str, **kwargs) -> AgentResult:
         """
         异步运行 Agent（推荐在异步环境中使用）
-        
+
         Args:
             task: 任务描述
             **kwargs: 其他参数
-        
+
         Returns:
             AgentResult: 执行结果
         """
         logger.info(f"{self.name} 开始执行任务：{task[:100]}...")
-        
-        # 构建系统提示词
-        system_message = self.system_prompt.strip()
+
+        # 构建系统提示词（含金融技能）
+        system_message = self._build_system_message()
         
         # 执行
         result = await self._run_async(task, system_message=system_message, **kwargs)
@@ -309,10 +319,8 @@ class BaseAnalystAgent(ReActAgent):
             }
             
             # 执行分析
-            result = self.run(task)
-            
-            # 发送结束事件（使用 'end' 类型以匹配前端）
-            # AgentResult 使用 content 字段而不是 answer
+            result = await self.run_async(task)
+
             yield {
                 "type": "end",
                 "success": result.success if hasattr(result, 'success') else True,

@@ -39,7 +39,7 @@ class RiskValidator:
         self,
         action: str,
         stock_code: str,
-        current_position: Optional[Dict[str, Any]] = None,
+        position_data: Optional[Dict[str, Any]] = None,
         today_trades: int = 0,
         decision_id: Optional[str] = None
     ) -> Dict[str, Any]:
@@ -49,7 +49,7 @@ class RiskValidator:
         Args:
             action: 操作类型（BUY/SELL/HOLD）
             stock_code: 股票代码
-            current_position: 当前持仓信息
+            position_data: 持仓数据（由 LLM 通过截图获取并解析）
             today_trades: 今日交易次数
             decision_id: 决策 ID
             
@@ -67,8 +67,8 @@ class RiskValidator:
         }
         
         # 止损检查
-        if current_position:
-            stop_loss_result = self.check_stop_loss(action, current_position)
+        if position_data:
+            stop_loss_result = self.check_stop_loss(action, position_data)
             result['stop_loss_check'] = stop_loss_result['passed']
             if not stop_loss_result['passed']:
                 result['passed'] = False
@@ -76,16 +76,16 @@ class RiskValidator:
                 result['forced_action'] = 'SELL'  # 强制卖出
         
         # 仓位检查（仅买入时需要）
-        if action == 'BUY' and current_position:
-            position_result = self.check_position(current_position)
+        if action == 'BUY' and position_data:
+            position_result = self.check_position(position_data)
             result['position_check'] = position_result['passed']
             if not position_result['passed']:
                 result['passed'] = False
                 result['reject_reason'] = position_result['reason']
         
         # 现金检查（仅买入时需要）
-        if action == 'BUY' and current_position:
-            cash_result = self.check_cash(current_position)
+        if action == 'BUY' and position_data:
+            cash_result = self.check_cash(position_data)
             result['cash_check'] = cash_result['passed']
             if not cash_result['passed']:
                 result['passed'] = False

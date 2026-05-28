@@ -5,7 +5,7 @@ Industry Tool
 基于 src.market_data.industry_data 模块封装
 """
 
-from typing import Any, Dict, Callable
+from typing import Any, Dict
 import logging
 
 from ..base_tool import BaseTool
@@ -80,16 +80,7 @@ class IndustryTool(BaseTool):
         """初始化工具"""
         logger.info("IndustryTool 初始化完成")
     
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "get_list": self.get_list,
-            "get_quote": self.get_quote,
-            "get_fund_flow": self.get_fund_flow,
-            "get_rank": self.get_rank,
-            "get_stock_industry": self.get_stock_industry,
-        }
-    
+
     def get_list(self) -> Dict[str, Any]:
         """
         获取行业板块列表

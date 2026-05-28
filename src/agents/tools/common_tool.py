@@ -3,7 +3,7 @@ Common Tool
 通用工具 - 提供基础功能，如日期时间查询、数学计算等
 """
 
-from typing import Any, Dict, Callable
+from typing import Any, Dict
 import logging
 from datetime import datetime
 import re
@@ -67,17 +67,7 @@ class CommonTool(BaseTool):
         """初始化工具"""
         logger.info("CommonTool 初始化完成")
     
-    def get_tool_methods(self) -> Dict[str, Callable]:
-        """获取工具方法字典"""
-        return {
-            "get_current_date": self.get_current_date,
-            "get_current_time": self.get_current_time,
-            "get_current_datetime": self.get_current_datetime,
-            "calculate_expression": self.calculate_expression,
-        }
-    
-    # ========== 日期时间功能 ==========
-    
+
     def get_current_date(self) -> Dict[str, Any]:
         """
         获取当前日期
