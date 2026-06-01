@@ -201,35 +201,38 @@ class AndroidControlTool(BaseTool):
             delay: 截图前等待时间（秒），用于等待动画完成（默认 2 秒）
         
         Returns:
-            截图数据（包含 base64 编码，压缩到 720p）
+            截图数据（包含 base64 编码，压缩到 540p JPEG）
         """
         try:
             if not self._ensure_connected():
                 return {"error": "设备未连接，请先调用 connect 方法"}
-            
+
             assert self.controller is not None, "设备控制器未初始化"
-            
+
             if delay > 0:
                 logger.info(f"等待 {delay} 秒后截图...")
                 time.sleep(delay)
-            
+
             logger.info("正在截取屏幕...")
-            
+
             screenshot = self.controller.get_screenshot()
             if screenshot is None:
                 return {"error": "截图失败"}
-            
-            # 压缩到 720p 以节省 token
-            target_width = 720
+
+            # 压缩到 540p 以节省 token
+            target_width = 540
+            orig_size = f"{screenshot.width}x{screenshot.height}"
             if screenshot.width > target_width:
                 ratio = target_width / screenshot.width
                 target_height = int(screenshot.height * ratio)
                 screenshot = screenshot.resize((target_width, target_height))
-                logger.info(f"截图已压缩: {screenshot.width}x{screenshot.height} -> {target_width}x{target_height}")
-            
-            # 转换为 base64
+                logger.info(f"截图已压缩: {orig_size} -> {screenshot.width}x{screenshot.height} JPEG")
+
+            # 转换为 JPEG base64
+            if screenshot.mode in ("RGBA", "P"):
+                screenshot = screenshot.convert("RGB")
             buffered = io.BytesIO()
-            screenshot.save(buffered, format="PNG")
+            screenshot.save(buffered, format="JPEG", quality=85)
             screenshot_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
             
             result = {

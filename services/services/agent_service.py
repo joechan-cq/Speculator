@@ -96,7 +96,6 @@ class AgentService:
             # 使用真正的 AI Agent 进行分析
             result = agent.analyze(
                 symbol=symbol,
-                analysis_type=analysis_type,
                 days=days
             )
             

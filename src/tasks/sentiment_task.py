@@ -346,6 +346,17 @@ class SentimentAnalysisTask(BaseTask):
         if self.cron_expression:
             self.next_run = self.calculate_next_run_time()
             
-            # 使用统一的同步方法
-            from src.tasks.registry import task_registry
-            task_registry.sync_task_to_db(self, 'sentiment')
+            # 同步到数据库
+            db = get_database(config.database.path)
+            from src.storage.task import SentimentTaskConfig
+            with db.session_scope() as session:
+                db_task = session.query(SentimentTaskConfig).filter(
+                    SentimentTaskConfig.id == self.task_id
+                ).first()
+                if db_task is not None:
+                    db_task.next_run = self.next_run  # type: ignore[assignment]
+                    db_task.last_run = self.last_run_time  # type: ignore[assignment]
+                    db_task.total_runs = self.total_runs  # type: ignore[assignment]
+                    db_task.success_runs = self.success_runs  # type: ignore[assignment]
+                    db_task.failed_runs = self.failed_runs  # type: ignore[assignment]
+                    db_task.total_analyzed = self.total_analyzed if hasattr(self, 'total_analyzed') else 0  # type: ignore[assignment]

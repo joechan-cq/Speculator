@@ -11,7 +11,7 @@ sys.path.insert(0, str(project_root))
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
 
 
-def init_database(db_path: str = "data/trading_logs.sqlite") -> bool:
+def init_database(db_path: str = "data/trading_agent.sqlite") -> bool:
     """
     初始化数据库表结构
     
@@ -38,8 +38,11 @@ def init_database(db_path: str = "data/trading_logs.sqlite") -> bool:
         print("创建的数据表:")
         print("  - decisions (交易决策表)")
         print("  - risk_validations (风控校验表)")
-        print("  - positions_snapshots (持仓快照表)")
+        print("  - order_statuses (订单状态表)")
+        print("  - pnl_snapshots (盈亏快照表)")
+        print("  - pnl_positions (持仓盈亏明细表)")
         print("  - key_events (关键事件表)")
+        print("  - wakeup_tasks (唤醒任务表)")
         
         return True
     except Exception as e:

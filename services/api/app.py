@@ -104,14 +104,14 @@ async def startup_event():
     # 连接 MCP 客户端（必须在 async 环境中执行，进程已由 initialize_all 启动）
     await SystemInitializer.init_mcp_clients()
 
-    # 初始化任务注册表，加载所有任务
-    from src.tasks.registry import task_registry
-    task_registry.load_tasks_from_db()
-    services_logger.info(f"已加载 {len(task_registry.get_all_tasks())} 个任务到注册表")
-    
     # 启动任务调度器
     from src.tasks.scheduler import scheduler
     await scheduler.start()
+
+    # 启动交易 Agent 唤醒服务
+    from src.agents.trading_agent.wakeup_service import wakeup_service
+    wakeup_service.start()
+    services_logger.info("交易 Agent 唤醒服务已启动")
     
     # 注册 API 服务心跳
     from datetime import datetime
@@ -153,6 +153,10 @@ async def shutdown_event():
     # 停止任务调度器
     from src.tasks.scheduler import scheduler
     await scheduler.stop()
+
+    # 停止交易 Agent 唤醒服务
+    from src.agents.trading_agent.wakeup_service import wakeup_service
+    await wakeup_service.stop()
     
     # 清理 MCP Server 资源
     from src.system_init import SystemInitializer
