@@ -11,7 +11,7 @@ from typing import Optional
 from croniter import croniter
 
 from src.storage.sqlalchemy_db import get_database
-from src.storage.task import SentimentTaskConfig, CollectorTaskConfig
+from src.storage.task import SentimentTaskConfig, CollectorTaskConfig, DailyReportConfig
 from src.storage.redis_client import get_redis_client
 from src.monitor.logger import services_logger
 from config import get_config
@@ -36,8 +36,48 @@ class SimpleTaskScheduler:
 
     async def start(self):
         self.running = True
+        await self._reset_overdue_tasks()
         self._task = asyncio.create_task(self._run())
         services_logger.info(f"任务调度器已启动（检查间隔：{self.check_interval}秒）")
+
+    async def _reset_overdue_tasks(self):
+        """系统重启时将所有过期的 next_run 重置为下一个调度时间，避免启动即触发"""
+        now = datetime.now()
+        cfg = get_config()
+        db = get_database(cfg.database.path)
+        reset_count = 0
+        with db.session_scope() as session:
+            for task in session.query(SentimentTaskConfig).filter(
+                SentimentTaskConfig.enabled == True,  # noqa: E712
+                (SentimentTaskConfig.is_deleted == False) | (SentimentTaskConfig.is_deleted == None),  # noqa: E711,E712
+                SentimentTaskConfig.cron_expression != None,  # noqa: E711
+                SentimentTaskConfig.next_run != None,  # noqa: E711
+                SentimentTaskConfig.next_run <= now,
+            ).all():
+                task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+                reset_count += 1
+
+            for task in session.query(CollectorTaskConfig).filter(
+                CollectorTaskConfig.enabled == True,  # noqa: E712
+                (CollectorTaskConfig.is_deleted == False) | (CollectorTaskConfig.is_deleted == None),  # noqa: E711,E712
+                CollectorTaskConfig.cron_expression != None,  # noqa: E711
+                CollectorTaskConfig.next_run != None,  # noqa: E711
+                CollectorTaskConfig.next_run <= now,
+            ).all():
+                task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+                reset_count += 1
+
+            for task in session.query(DailyReportConfig).filter(
+                DailyReportConfig.enabled == True,  # noqa: E712
+                DailyReportConfig.cron_expression != None,  # noqa: E711
+                DailyReportConfig.next_run != None,  # noqa: E711
+                DailyReportConfig.next_run <= now,
+            ).all():
+                task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+                reset_count += 1
+
+        if reset_count:
+            services_logger.info(f"调度器启动：已重置 {reset_count} 个过期任务的下次执行时间")
 
     async def stop(self):
         self.running = False
@@ -104,6 +144,20 @@ class SimpleTaskScheduler:
                 self._submit_collector(task)
                 task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
 
+            # 日报任务
+            due_daily = session.query(DailyReportConfig).filter(
+                DailyReportConfig.enabled == True,  # noqa: E712
+                DailyReportConfig.cron_expression != None,  # noqa: E711
+                DailyReportConfig.next_run != None,  # noqa: E711
+                DailyReportConfig.next_run <= now,
+            ).all()
+
+            for task in due_daily:
+                if self._is_task_running(task.id):  # type: ignore[arg-type]
+                    continue
+                self._submit_daily_report(task)
+                task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+
     def _submit_sentiment(self, task: SentimentTaskConfig) -> None:
         try:
             from typing import cast
@@ -125,6 +179,37 @@ class SimpleTaskScheduler:
             services_logger.info(f"调度器提交采集任务：{task.name} (ID: {task.id})")
         except Exception as e:
             services_logger.error(f"提交采集任务失败：{task.name} - {e}")
+
+    def _submit_daily_report(self, task: DailyReportConfig) -> None:
+        try:
+            import json as _json
+            from src.tasks.daily_report_task import DailyReportTask
+
+            sectors = []
+            stocks = []
+            if task.sectors:
+                try:
+                    sectors = _json.loads(task.sectors) if isinstance(task.sectors, str) else task.sectors  # type: ignore[arg-type]
+                except Exception:
+                    pass
+            if task.stocks:
+                try:
+                    stocks = _json.loads(task.stocks) if isinstance(task.stocks, str) else task.stocks  # type: ignore[arg-type]
+                except Exception:
+                    pass
+
+            config_data = {
+                'cron_expression': task.cron_expression,
+                'sectors': sectors,
+                'stocks': stocks,
+                'kline_period': task.kline_period,
+                'kline_pred_len': task.kline_pred_len,
+            }
+            task_instance = DailyReportTask(int(task.id), "daily_report", config_data, True)  # type: ignore[arg-type]
+            asyncio.create_task(task_instance.execute())
+            services_logger.info(f"调度器提交日报任务 (ID: {task.id})")
+        except Exception as e:
+            services_logger.error(f"提交日报任务失败：{e}")
 
 
 # 全局调度器实例
