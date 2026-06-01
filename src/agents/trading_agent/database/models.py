@@ -11,46 +11,42 @@ from src.storage.base import Base
 
 class Decision(Base):
     """交易决策模型"""
-    
+
     __tablename__ = 'decisions'
-    
+
     # 基本信息
     decision_id = Column(String, primary_key=True, comment='决策唯一 ID')
     timestamp = Column(DateTime, nullable=False, comment='决策时间')
     stock_code = Column(String, nullable=False, comment='股票代码')
     stock_name = Column(String, nullable=False, comment='股票名称')
-    action = Column(String, nullable=False, comment='操作类型：BUY/SELL/HOLD')
-    
+    action = Column(String, nullable=False, comment='操作类型：BUY/SELL')
+
     # 决策详情
     reason = Column(Text, nullable=False, comment='决策理由')
-    confidence = Column(Float, nullable=False, comment='置信度 (0.5-0.9)')
     target_price = Column(Float, comment='目标价格')
     volume = Column(Integer, comment='交易数量')
     stop_loss = Column(Float, comment='止损价')
     take_profit = Column(Float, comment='止盈价')
-    
+
     # 上下文数据（JSON 字符串）
     market_snapshot = Column(Text, comment='决策时市场快照')
     signals = Column(Text, comment='各策略信号')
-    
+
     # 执行状态
     execution_status = Column(String, nullable=False, comment='执行状态')
     executed_price = Column(Float, comment='实际成交价')
     executed_time = Column(DateTime, comment='实际执行时间')
-    profit_loss = Column(Float, comment='盈亏比例（平仓后）')
-    profit_loss_amount = Column(Float, comment='盈亏金额')
     notes = Column(Text, comment='备注')
-    
+
     # 审计字段
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), comment='创建时间')
     updated_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), comment='更新时间')
-    
+
     # 关联关系
     validations = relationship("RiskValidation", back_populates="decision", cascade="all, delete-orphan")
-    snapshots = relationship("PositionSnapshot", back_populates="decision", cascade="all, delete-orphan")
     events = relationship("KeyEvent", back_populates="decision", cascade="all, delete-orphan")
     order_statuses = relationship("OrderStatus", back_populates="decision", cascade="all, delete-orphan")
-    
+
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
         import json
@@ -61,7 +57,6 @@ class Decision(Base):
             'stock_name': self.stock_name,
             'action': self.action,
             'reason': self.reason,
-            'confidence': self.confidence,
             'target_price': self.target_price,
             'volume': self.volume,
             'stop_loss': self.stop_loss,
@@ -71,13 +66,11 @@ class Decision(Base):
             'execution_status': self.execution_status,
             'executed_price': self.executed_price,
             'executed_time': self.executed_time.isoformat() if self.executed_time is not None else None,
-            'profit_loss': self.profit_loss,
-            'profit_loss_amount': self.profit_loss_amount,
             'notes': self.notes,
             'created_at': self.created_at.isoformat() if self.created_at is not None else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at is not None else None,
         }
-    
+
     def __repr__(self):
         return f"<Decision(id={self.decision_id}, stock={self.stock_name}, action={self.action})>"
 
@@ -135,55 +128,72 @@ class RiskValidation(Base):
         return f"<RiskValidation(id={self.validation_id}, passed={self.passed})>"
 
 
-class PositionSnapshot(Base):
-    """持仓快照模型"""
-    
-    __tablename__ = 'positions_snapshots'
-    
-    # 基本信息
+class PnlSnapshot(Base):
+    """盈亏快照（LLM 定期截图后写入，与具体决策无关）"""
+
+    __tablename__ = 'pnl_snapshots'
+
     snapshot_id = Column(String, primary_key=True, comment='快照唯一 ID')
     timestamp = Column(DateTime, nullable=False, comment='快照时间')
-    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False, comment='关联决策 ID')
-    stock_code = Column(String, nullable=False, comment='股票代码')
-    stock_name = Column(String, nullable=False, comment='股票名称')
-    
-    # 持仓数据
-    volume = Column(Integer, nullable=False, comment='持仓数量')
-    cost_price = Column(Float, nullable=False, comment='成本价')
-    current_price = Column(Float, nullable=False, comment='当前价')
-    market_value = Column(Float, nullable=False, comment='市值')
-    profit_loss = Column(Float, nullable=False, comment='盈亏比例')
-    profit_loss_amount = Column(Float, nullable=False, comment='盈亏金额')
-    
-    # 资金数据
-    cash_available = Column(Float, nullable=False, comment='可用资金')
-    total_assets = Column(Float, nullable=False, comment='总资产')
-    position_ratio = Column(Float, nullable=False, comment='仓位占比')
-    
-    # 关联关系
-    decision = relationship("Decision", back_populates="snapshots")
-    
+
+    # 全局盈亏
+    total_pnl_pct = Column(Float, comment='总浮盈比例')
+    total_pnl_amount = Column(Float, comment='总浮盈金额')
+    total_market_value = Column(Float, comment='持仓总市值')
+    cash_available = Column(Float, comment='可用资金')
+    total_assets = Column(Float, comment='总资产')
+
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), comment='创建时间')
+
+    positions = relationship("PnlPosition", back_populates="snapshot", cascade="all, delete-orphan")
+
     def to_dict(self) -> Dict[str, Any]:
-        """转换为字典"""
         return {
             'snapshot_id': self.snapshot_id,
             'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
-            'decision_id': self.decision_id,
+            'total_pnl_pct': self.total_pnl_pct,
+            'total_pnl_amount': self.total_pnl_amount,
+            'total_market_value': self.total_market_value,
+            'cash_available': self.cash_available,
+            'total_assets': self.total_assets,
+        }
+
+    def __repr__(self):
+        return f"<PnlSnapshot(id={self.snapshot_id}, total_pnl={self.total_pnl_pct})>"
+
+
+class PnlPosition(Base):
+    """盈亏快照中每个持仓的明细"""
+
+    __tablename__ = 'pnl_positions'
+
+    id = Column(String, primary_key=True, comment='明细唯一 ID')
+    snapshot_id = Column(String, ForeignKey('pnl_snapshots.snapshot_id'), nullable=False, comment='所属快照 ID')
+    stock_code = Column(String, nullable=False, comment='股票代码')
+    stock_name = Column(String, comment='股票名称')
+    volume = Column(Integer, comment='持仓数量')
+    cost_price = Column(Float, comment='成本价')
+    current_price = Column(Float, comment='当前价')
+    market_value = Column(Float, comment='市值')
+    pnl_pct = Column(Float, comment='浮盈比例')
+    pnl_amount = Column(Float, comment='浮盈金额')
+
+    snapshot = relationship("PnlSnapshot", back_populates="positions")
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
             'stock_code': self.stock_code,
             'stock_name': self.stock_name,
             'volume': self.volume,
             'cost_price': self.cost_price,
             'current_price': self.current_price,
             'market_value': self.market_value,
-            'profit_loss': self.profit_loss,
-            'profit_loss_amount': self.profit_loss_amount,
-            'cash_available': self.cash_available,
-            'total_assets': self.total_assets,
-            'position_ratio': self.position_ratio,
+            'pnl_pct': self.pnl_pct,
+            'pnl_amount': self.pnl_amount,
         }
-    
+
     def __repr__(self):
-        return f"<PositionSnapshot(id={self.snapshot_id}, stock={self.stock_name})>"
+        return f"<PnlPosition(stock={self.stock_code}, pnl={self.pnl_pct})>"
 
 
 class KeyEvent(Base):

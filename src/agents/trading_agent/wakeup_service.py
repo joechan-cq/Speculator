@@ -1,0 +1,167 @@
+"""
+wakeup_service.py — 交易 Agent 唤醒后台服务
+随系统启动常驻，定期轮询 wakeup_tasks 表，到期时驱动 TradingAgent 执行。
+
+集成方式：
+    app.py startup  → wakeup_service.start()
+    app.py shutdown → await wakeup_service.stop()
+"""
+import asyncio
+import logging
+from datetime import datetime
+from typing import Any, Optional
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from .database.schedule_models import WakeupTask
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_DB_URL = "sqlite:///data/trading_agent.sqlite"
+DEFAULT_POLL_INTERVAL = 30  # 秒，无需更短——唤醒时间精度是分钟级
+
+
+class WakeupService:
+    """
+    唤醒服务
+
+    职责：
+    - 定期（默认 30s）轮询 wakeup_tasks 表
+    - 发现到期的 pending 任务 → 原子标记为 running → 异步执行
+    - 执行完成 → 标记为 executed；失败 → 标记为 failed
+
+    由 app.py 在系统启动时创建单例并 start()，关闭时 stop()。
+    """
+
+    def __init__(
+        self,
+        db_url: str = DEFAULT_DB_URL,
+        poll_interval: int = DEFAULT_POLL_INTERVAL,
+        llm_client: Optional[Any] = None,
+    ):
+        self.db_url = db_url
+        self.poll_interval = poll_interval
+        self.llm_client = llm_client
+        self.engine = create_engine(db_url)
+        self.SessionLocal = sessionmaker(bind=self.engine)
+        self._task: Optional[asyncio.Task] = None
+        self._running = False
+
+    # ------------------------------------------------------------------
+    # 生命周期
+    # ------------------------------------------------------------------
+
+    def start(self) -> None:
+        """启动后台轮询（必须在 asyncio 事件循环中调用）"""
+        if self._running:
+            logger.warning("WakeupService 已在运行中，跳过重复启动")
+            return
+        self._running = True
+        self._task = asyncio.create_task(self._poll_loop())
+        logger.info(f"WakeupService 已启动（轮询间隔 {self.poll_interval}s）")
+
+    async def stop(self) -> None:
+        """优雅停止服务"""
+        self._running = False
+        if self._task:
+            self._task.cancel()
+            try:
+                await self._task
+            except asyncio.CancelledError:
+                pass
+        logger.info("WakeupService 已停止")
+
+    # ------------------------------------------------------------------
+    # 轮询主循环
+    # ------------------------------------------------------------------
+
+    async def _poll_loop(self) -> None:
+        while self._running:
+            try:
+                await self._check_and_execute()
+            except asyncio.CancelledError:
+                break
+            except Exception as e:
+                logger.error(f"WakeupService 轮询异常: {e}")
+            await asyncio.sleep(self.poll_interval)
+
+    async def _check_and_execute(self) -> None:
+        """
+        查询到期任务并原子 claim，防止重复执行。
+
+        SQLite 在同一个事务内串行写入，read-then-update 是安全的
+        （单进程场景）。
+        """
+        now = datetime.now()
+
+        with self.SessionLocal() as session:
+            due_tasks = (
+                session.query(WakeupTask)
+                .filter(
+                    WakeupTask.status == "pending",
+                    WakeupTask.scheduled_time <= now,
+                )
+                .all()
+            )
+
+            if not due_tasks:
+                return
+
+            # 在同一事务内标记为 running，防止下轮重复领取
+            tasks_to_run = []
+            for task in due_tasks:
+                task.status = "running"  # type: ignore[assignment]
+                tasks_to_run.append({
+                    "task_id": task.task_id,
+                    "symbol": task.symbol,
+                    "wake_reason": task.wake_reason or "",
+                    "market_condition": task.market_condition or "",
+                    "action_plan": task.action_plan or "",
+                })
+            session.commit()
+
+        logger.info(f"WakeupService: 发现 {len(tasks_to_run)} 个到期任务")
+        for task_info in tasks_to_run:
+            asyncio.create_task(self._execute_task(task_info))
+
+    # ------------------------------------------------------------------
+    # 任务执行
+    # ------------------------------------------------------------------
+
+    async def _execute_task(self, task_info: dict) -> None:
+        """执行单个唤醒任务，将完整 wakeup 上下文传入 agent"""
+        task_id = task_info["task_id"]
+        symbol = task_info["symbol"]
+        logger.info(f"WakeupService: 执行任务 {task_id}，标的 {symbol}")
+        try:
+            from .trading_agent import TradingAgent
+            agent = TradingAgent(llm_client=self.llm_client)
+            async for event in agent.analyze_and_trade(
+                symbol=symbol,
+                wakeup_context=task_info,
+            ):
+                if event.get("type") not in ("iteration", "thinking"):
+                    logger.debug(f"[{task_id}] {event}")
+
+            self._set_status(task_id, "executed")
+            logger.info(f"WakeupService: 任务 {task_id} 执行完成")
+
+        except Exception as e:
+            logger.error(f"WakeupService: 任务 {task_id} 执行失败: {e}")
+            self._set_status(task_id, "failed")
+
+    def _set_status(self, task_id: str, status: str) -> None:
+        try:
+            with self.SessionLocal() as session:
+                task = session.query(WakeupTask).filter(WakeupTask.task_id == task_id).first()
+                if task:
+                    task.status = status  # type: ignore[assignment]
+                    task.executed_at = datetime.now()  # type: ignore[assignment]
+                    session.commit()
+        except Exception as e:
+            logger.error(f"WakeupService: 更新任务状态失败 {task_id} → {status}: {e}")
+
+
+# 全局单例，由 app.py 初始化
+wakeup_service = WakeupService()

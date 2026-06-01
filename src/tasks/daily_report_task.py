@@ -282,6 +282,16 @@ class DailyReportTask(BaseTask):
         if self.cron_expression:
             self.next_run = self.calculate_next_run_time()
             
-            # 使用统一的同步方法
-            from src.tasks.registry import task_registry
-            task_registry.sync_task_to_db(self, 'daily_report')
+            # 同步到数据库
+            db = get_database(config.database.path)
+            from src.storage.task import DailyReportConfig
+            with db.session_scope() as session:
+                db_task = session.query(DailyReportConfig).filter(
+                    DailyReportConfig.id == self.task_id
+                ).first()
+                if db_task is not None:
+                    db_task.next_run = self.next_run  # type: ignore[assignment]
+                    db_task.last_run = self.last_run_time  # type: ignore[assignment]
+                    db_task.total_runs = self.total_runs  # type: ignore[assignment]
+                    db_task.success_runs = self.success_runs  # type: ignore[assignment]
+                    db_task.failed_runs = self.failed_runs  # type: ignore[assignment]

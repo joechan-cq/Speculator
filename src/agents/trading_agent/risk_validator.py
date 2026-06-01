@@ -110,76 +110,87 @@ class RiskValidator:
     def check_stop_loss(self, action: str, position: Dict[str, Any]) -> Dict[str, Any]:
         """
         止损检查
-        
+
         Args:
             action: 操作类型
             position: 持仓信息
-            
+
         Returns:
             Dict: 检查结果
         """
         # 只有持有仓位时才需要检查止损
         if not position:
             return {'passed': True}
-        
-        profit_loss = position.get('profit_loss', 0)
-        
+
+        if 'profit_loss' not in position:
+            logger.warning("止损检查：position_data 缺少 profit_loss 字段（截图识别失败），跳过检查")
+            return {'passed': True}
+
+        profit_loss = float(position['profit_loss'])
+
         # 如果亏损超过阈值，强制卖出
         if profit_loss < self.STOP_LOSS_THRESHOLD:
             return {
                 'passed': False,
                 'reason': f'亏损 {profit_loss:.2%} 超过止损线 {self.STOP_LOSS_THRESHOLD:.2%}，必须卖出',
             }
-        
+
         return {'passed': True}
     
     def check_position(self, position: Dict[str, Any]) -> Dict[str, Any]:
         """
         仓位检查
-        
+
         Args:
             position: 持仓信息
-            
+
         Returns:
             Dict: 检查结果
         """
-        position_ratio = position.get('position_ratio', 0)
-        
+        if 'position_ratio' not in position:
+            logger.warning("仓位检查：position_data 缺少 position_ratio 字段（截图识别失败），跳过检查")
+            return {'passed': True}
+
+        position_ratio = float(position['position_ratio'])
+
         # 如果仓位已超过阈值，禁止买入
         if position_ratio >= self.MAX_POSITION_RATIO:
             return {
                 'passed': False,
                 'reason': f'仓位 {position_ratio:.2%} 已达到上限 {self.MAX_POSITION_RATIO:.2%}，禁止买入',
             }
-        
+
         return {'passed': True}
     
     def check_cash(self, position: Dict[str, Any]) -> Dict[str, Any]:
         """
         现金检查
-        
+
         Args:
             position: 持仓信息
-            
+
         Returns:
             Dict: 检查结果
         """
-        # 计算现金比例
-        cash_available = position.get('cash_available', 0)
-        total_assets = position.get('total_assets', 0)
-        
+        if 'cash_available' not in position or 'total_assets' not in position:
+            logger.warning("现金检查：position_data 缺少 cash_available/total_assets 字段（截图识别失败），跳过检查")
+            return {'passed': True}
+
+        cash_available = float(position['cash_available'])
+        total_assets = float(position['total_assets'])
+
         if total_assets == 0:
             return {'passed': True}
-        
+
         cash_ratio = cash_available / total_assets
-        
+
         # 如果现金低于阈值，禁止买入
         if cash_ratio < self.MIN_CASH_RATIO:
             return {
                 'passed': False,
                 'reason': f'现金比例 {cash_ratio:.2%} 低于下限 {self.MIN_CASH_RATIO:.2%}，禁止买入',
             }
-        
+
         return {'passed': True}
     
     def check_frequency(self, today_trades: int) -> Dict[str, Any]:

@@ -1,299 +1,152 @@
-# 自动化交易 Agent 架构设计
+# 自动化交易 Agent 架构
 
-## 一、核心理念
+## 核心理念
 
-**单次对话，完整流程**
-
-- 一次 `run_async()` 调用，LLM 有完整记忆
-- 代码只负责：风控校验 + 数据库操作 + 系统反馈注入
-- LLM 负责：感知 → 决策 → 执行 → 记录
+单次对话，完整流程。一次 `analyze_and_trade()` 调用保持完整对话记忆，LLM 自主决策——代码只做三件事：风控拦截、数据库写入、系统反馈注入。
 
 ---
 
-## 二、初始化阶段
-
-```
-1. 读取历史决策记录（从数据库）
-2. 构建初始 prompt = 系统提示词（prompt.md） + 历史决策上下文
-3. 开始对话
-```
-
-**初始 prompt 示例：**
-```
-你是专业的交易 Agent，具备以下能力：
-1. 股票分析（行情、财务、新闻、估值等）
-2. Android 设备控制（截图、点击、输入、滑动）
-3. 交易决策（BUY/SELL/CANCEL/HOLD/DONE）
-4. 数据库操作（通过 TradeHistoryTool 保存/更新记录）
-
-工作流程：
-1. 启动时获取当前持仓和订单状态
-2. 制定交易策略（根据市场情况决定）
-3. 生成决策（BUY/SELL/WAKEUP）
-4. 等待系统风控校验
-5. 风控通过后，通过 AndroidControlTool 执行交易
-6. 通过 TradeHistoryTool 保存结果到数据库
-7. 或者决定暂停操作，设置下次唤醒时间
-
-历史决策：
-- 20260525_1: BUY 600519 100股 (状态：executed)
-- 20260525_2: SELL 600519 50股 (状态：executed)
-- ...
-
-请开始你的工作。
-```
-
----
-
-## 三、对话循环
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│ 对话循环（LLM 有完整记忆）                                    │
-├─────────────────────────────────────────────────────────────┤
-│                                                              │
-│  LLM 推理                                                    │
-│    ↓                                                         │
-│  ┌──────────────────────────────────────────────────────┐   │
-│  │ LLM 输出类型判断                                      │   │
-│  ├──────────────────────────────────────────────────────┤   │
-│  │                                                       │   │
-│  │ ① 工具调用（行情/Android 控制等）                     │   │
-│  │    → 正常执行工具                                     │   │
-│  │    → 工具结果自动注入对话                             │   │
-│  │    → 继续循环                                         │   │
-│  │                                                       │   │
-│  │ ② 决策输出（BUY/SELL）                                │   │
-│  │    → 代码拦截 JSON                                    │   │
-│  │    → 执行风控校验                                     │   │
-│  │    → 将风控结果作为"用户消息"注入对话                  │   │
-│  │    → 继续循环                                         │   │
-│  │                                                       │   │
-│  │ ③ 决策输出（CANCEL）                                  │   │
-│  │    → 直接允许（不执行风控）                           │   │
-│  │    → 将允许结果作为"用户消息"注入对话                  │   │
-│  │    → 继续循环                                         │   │
-│  │                                                       │   │
-│  │ ④ 终止决策（DONE）                                    │   │
-│  │    → 退出循环                                         │   │
-│  │                                                       │   │
-│  └──────────────────────────────────────────────────────┘   │
-│                                                              │
-└─────────────────────────────────────────────────────────────┘
-```
-
-**重要约束：**
-- CANCEL 撤单操作不计入交易次数限制
-- 如果需要执行多个交易，请分多次对话进行
-
----
-
-## 四、系统反馈注入机制
-
-**当 LLM 输出决策后，代码拦截并注入反馈：**
-
-```
-LLM 输出：{"action": "BUY", "stock_code": "600519", "volume": 100, ...}
-          ↓
-代码执行风控校验
-          ↓
-代码注入消息到对话：
-
-【风控通过】
-{
-  role: "user",
-  content: "系统反馈：\n- 决策类型：BUY\n- 风控结果：通过\n- decision_id：600519.SH_20260525093000_1\n- 请通过 AndroidControlTool 执行交易，然后使用 TradeHistoryTool 保存结果"
-}
-
-【风控拒绝】
-{
-  role: "user",
-  content: "系统反馈：\n- 决策类型：BUY\n- 风控结果：拒绝\n- 拒绝原因：单股仓位超过 30%\n- 建议：减少买入数量至 50 股以内"
-}
-          ↓
-LLM 看到反馈，继续对话（有完整上下文）
-```
-
----
-
-## 五、TradeHistoryTool 设计
-
-**LLM 可调用的数据库操作工具：**
-
-```
-TradeHistoryTool
-├── insert_decision(decision_id, stock_code, action, volume, price, order_status)
-│   → 插入决策记录到数据库
-│   → 返回：{"success": true, "decision_id": "xxx"}
-│
-├── update_order(decision_id, order_status, executed_volume, executed_price, cancel_reason)
-│   → 更新订单状态
-│   → 返回：{"success": true, "message": "订单状态已更新"}
-│
-└── query_history(stock_code, limit)
-    → 查询历史决策
-    → 返回：历史决策列表
-```
-
-**LLM 使用示例：**
-```
-LLM: (通过 AndroidControlTool 执行交易)
-LLM: (截图确认订单已提交)
-LLM: 调用 TradeHistoryTool.insert_decision(
-       decision_id="600519.SH_20260525093000_1",
-       stock_code="600519",
-       action="BUY",
-       volume=100,
-       price=1800.00,
-       order_status="submitted"
-     )
-系统：{"success": true, "decision_id": "600519.SH_20260525093000_1"}
-LLM: {"action": "DONE", "reason": "已完成建仓"}
-```
-
----
-
-## 六、风控校验流程
-
-```
-LLM 输出 BUY/SELL 决策
-          ↓
-代码解析 JSON
-          ↓
-代码执行风控校验（RiskValidator）
-          ↓
-┌─────────────────────────────────────────┐
-│ 风控通过：                               │
-│ - 生成 decision_id                       │
-│ - 注入反馈到对话                         │
-│                                          │
-│ 风控拒绝：                               │
-│ - 注入反馈到对话（包含拒绝原因和建议）    │
-└─────────────────────────────────────────┘
-          ↓
-LLM 看到反馈，决定下一步
-```
-
-**注意：**
-- 代码**不主动保存**任何决策记录
-- 所有记录由 LLM 在交易完成后通过 TradeHistoryTool 保存
-- 代码只负责风控拦截和工具执行
-
----
-
-## 七、终止条件
-
-1. **LLM 输出 DONE** - 正常终止
-2. **达到最大迭代次数** - 防止无限循环（建议 50 次）
-3. **连续 N 次工具调用失败** - 异常终止
-
----
-
-## 八、文件结构
+## 文件结构
 
 ```
 trading_agent/
-├── trading_agent.py          # 重写：自定义 execute，保持对话记忆
-├── prompt.md                 # 更新：说明单次对话完整流程
-├── risk_validator.py         # 保持不变
-├── trade_history_tool.py     # 新增：LLM 可调用的数据库操作工具
-└── database/                 # 保持不变
-    ├── db_manager.py
-    ├── history_query.py
-    └── models.py
+├── trading_agent.py       # 主 Agent：对话循环 + 决策拦截
+├── risk_validator.py      # 风控校验（仓位/止损/频率/资金）
+├── trade_history_tool.py  # LLM 可调用的数据库工具
+├── scheduler.py           # WakeupScheduler：写入唤醒任务到 DB
+├── wakeup_service.py      # WakeupService：轮询 DB，到期执行唤醒
+├── prompt.md              # 系统提示词
+└── database/
+    ├── models.py          # ORM 模型
+    ├── schedule_models.py # WakeupTask 模型
+    ├── db_manager.py      # 写操作
+    ├── history_query.py   # 读操作
+    └── init_db.py         # 建表（trading_agent.sqlite）
+```
+
+数据库文件：`data/trading_agent.sqlite`（独立于系统主库）
+
+---
+
+## 启动流程
+
+```
+app.py startup
+    ↓
+wakeup_service.start()          # 后台轮询，每 30s 检查到期唤醒任务
+    ↓
+（等待用户/系统触发交易）
+    ↓
+agent.analyze_and_trade(symbol, wakeup_context)
+    ↓
+_build_initial_prompt()         # 读取历史记录，构建初始 prompt
+    ↓
+进入对话循环
 ```
 
 ---
 
-## 九、关键代码逻辑（伪代码）
+## 对话循环
 
-```python
-class TradingAgent(BaseAnalystAgent):
-    
-    async def analyze_and_trade(self, **kwargs):
-        """入口方法"""
-        # 1. 读取历史
-        history = db.get_recent_decisions(limit=30)
-        
-        # 2. 构建初始 prompt
-        initial_prompt = self._build_initial_prompt(history)
-        
-        # 3. 调用自定义 execute（保持对话记忆）
-        result = await self._execute_trading_loop(initial_prompt)
-        
-        return result
-    
-    async def _execute_trading_loop(self, initial_prompt):
-        """自定义执行循环"""
-        # 初始化对话（只初始化一次）
-        self._messages = [
-            AgentMessage(role="system", content=self.system_prompt),
-            AgentMessage(role="user", content=initial_prompt)
-        ]
-        
-        max_iterations = 50
-        iteration = 0
-        
-        while iteration < max_iterations:
-            iteration += 1
-            
-            # LLM 推理（可能调用工具）
-            response = await self._call_llm()
-            
-            # 处理响应
-            if response.tool_calls:
-                # 正常执行工具（行情、Android 控制、TradeHistoryTool）
-                await self._execute_tools(response.tool_calls)
-                continue
-            
-            if response.content:
-                # 尝试解析决策
-                parsed = parse_llm_output(response.content)
-                
-                if parsed['action'] == 'DONE':
-                    break
-                
-                elif parsed['action'] in ['BUY', 'SELL']:
-                    # 执行风控
-                    risk_result = self._validate_risk(parsed)
-                    
-                    # 注入系统反馈到对话
-                    self._messages.append(
-                        AgentMessage(role="user", content=risk_result)
-                    )
-                    continue
-                
-                elif parsed['action'] == 'CANCEL':
-                    # 直接允许
-                    self._messages.append(
-                        AgentMessage(role="user", content="系统反馈：CANCEL 决策已允许，请执行撤单操作")
-                    )
-                    continue
-                
-                elif parsed['action'] in ['INSERT', 'UPDATE']:
-                    # 执行数据库操作
-                    db_result = self._handle_db_operation(parsed)
-                    
-                    # 注入数据库操作结果
-                    self._messages.append(
-                        AgentMessage(role="user", content=db_result)
-                    )
-                    continue
-        
-        return self._build_final_result()
+```
+构建初始 prompt（历史决策 + 当前任务）
+    ↓
+┌─────────────────────────────────────────────┐
+│  LLM 推理                                    │
+│    ↓                                         │
+│  ① 工具调用                                  │
+│     → 执行工具，结果注入对话，继续            │
+│                                              │
+│  ② BUY / SELL 决策                           │
+│     → 风控校验（RiskValidator）              │
+│     → 通过：_auto_save_decision() 写库       │
+│             注入"风控通过 + decision_id"反馈  │
+│     → 拒绝：注入拒绝原因和建议，继续         │
+│                                              │
+│  ③ WAKEUP 决策                               │
+│     → WakeupScheduler 写入 wakeup_tasks 表   │
+│     → 注入"唤醒任务已安排"反馈，继续         │
+│                                              │
+│  ④ CANCEL / HOLD                             │
+│     → 直接注入允许反馈，继续                 │
+│                                              │
+│  ⑤ DONE                                      │
+│     → 退出循环                               │
+└─────────────────────────────────────────────┘
 ```
 
 ---
 
-## 十、与现有架构的对比
+## 数据库模型
 
-| 维度 | 旧架构 | 新架构 |
-|------|--------|--------|
-| 对话次数 | 多次（每轮全新对话） | 单次（保持完整记忆） |
-| LLM 记忆 | 无（每轮失忆） | 有（完整上下文） |
-| 风控反馈 | 通过 context 传递（易丢失） | 通过对话消息注入（可靠） |
-| decision_id 传递 | 断裂 | 连贯（在对话中） |
-| 数据库操作 | 代码代劳 | LLM 调用 TradeHistoryTool |
-| 流程控制 | 代码外部循环 | 代码拦截 + 对话继续 |
-| 初始化 | 需要指定任务 | 只需要历史决策 |
-| 决策记录 | 代码主动保存 | LLM 交易后保存 |
+| 表 | 模型 | 说明 |
+|----|------|------|
+| decisions | Decision | 交易决策主表（action/reason/stock_code/volume...） |
+| order_statuses | OrderStatus | 订单状态（submitted/filled/cancelled...） |
+| risk_validations | RiskValidation | 风控校验记录 |
+| key_events | KeyEvent | 重要事件（关联 decision） |
+| pnl_snapshots | PnlSnapshot | 持仓盈亏快照（与决策无关，时间序列） |
+| pnl_positions | PnlPosition | 快照中每个持仓的明细 |
+| wakeup_tasks | WakeupTask | 唤醒任务队列 |
+
+### Decision 写入时机
+
+风控通过时，系统自动调用 `_auto_save_decision()` 写入 Decision + OrderStatus（status=pending），LLM 交易完成后通过 `TradeHistoryTool.update_order()` 更新状态。**LLM 不需要调用 insert_decision。**
+
+### PnlSnapshot
+
+LLM 通过 `TradeHistoryTool.record_pnl_snapshot()` 在截图识别持仓页面后写入，与具体决策无关，用于盈亏趋势分析。
+
+---
+
+## TradeHistoryTool（LLM 可调用）
+
+| 方法 | 说明 |
+|------|------|
+| `insert_decision` | 补录决策（通常不需要，系统自动写入） |
+| `update_order` | 更新订单状态（交易确认后调用） |
+| `record_pnl_snapshot` | 记录持仓盈亏快照（截图后调用） |
+| `query_history` | 查询历史决策（mode: recent/today_summary/full） |
+| `query_pnl_trend` | 查询盈亏趋势（按标的或全局） |
+
+---
+
+## 唤醒机制
+
+```
+LLM 输出 WAKEUP 决策
+    ↓
+WakeupScheduler.schedule_wakeup() 写入 wakeup_tasks 表
+    ↓
+（等待到期）
+    ↓
+WakeupService（后台轮询，30s 间隔）发现到期任务
+    ↓
+原子标记为 running，异步执行 TradingAgent.analyze_and_trade()
+    ↓
+执行完成 → 标记 executed；失败 → 标记 failed
+```
+
+---
+
+## 历史记录读取
+
+`history_query.load_history_for_llm()` 返回以下内容，注入初始 prompt：
+
+| 字段 | 内容 |
+|------|------|
+| pending_orders | 未完成订单（submitted/partial_filled） |
+| recent_decisions | 最近 N 条决策（含 reason） |
+| today_summary | 今日交易汇总 |
+| pnl_trend | 最近 N 条盈亏快照 |
+| key_events | 近期关键事件 |
+
+---
+
+## 风控规则（RiskValidator）
+
+- 单笔买入仓位不超过总资产的 30%
+- 单股持仓不超过总资产的 50%
+- 止损价不得低于成本价的 85%
+- 同一标的当日交易频率限制
+- 可用资金充足性检查

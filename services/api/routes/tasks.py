@@ -430,19 +430,19 @@ async def get_task_stats():
 @router.post("/init")
 async def init_tasks():
     """
-    手动触发任务初始化（用于调试）
-    
+    手动触发任务初始化（从数据库重新同步已启用任务到 Redis 队列）
+
     Returns:
         Dict: 初始化结果
     """
     try:
-        from src.tasks.registry import task_registry
-        # 重新加载所有任务
-        task_registry.load_tasks_from_db()
+        from src.storage.redis_task_queue import redis_task_queue
+        result = redis_task_queue.sync_from_configs()
+        total = sum(v['added'] for v in result.values())
         return {
             'success': True,
-            'message': '任务重新加载完成',
-            'task_count': len(task_registry.get_all_tasks())
+            'message': f'任务队列已重新同步，共 {total} 个任务',
+            'details': result
         }
     except Exception as e:
         return {

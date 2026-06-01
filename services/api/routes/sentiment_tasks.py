@@ -48,8 +48,7 @@ async def get_task_configs(
     """获取情绪分析任务配置列表"""
     try:
         import json
-        from src.tasks.registry import task_registry
-        
+
         result = task_service.get_task_configs(
             enabled=enabled,
             task_type=task_type,
@@ -78,14 +77,6 @@ async def get_task_configs(
                 config['is_running'] = False
                 config['status'] = 'pending'
             
-            # 从任务注册表获取最新的 next_run 和 last_run
-            task_instance = task_registry.get_task(config['id'], 'sentiment')
-            if task_instance:
-                config['next_run'] = task_instance.next_run.isoformat() if task_instance.next_run else None
-                config['last_run'] = task_instance.last_run_time.isoformat() if task_instance.last_run_time else None
-                config['is_running'] = False
-                config['status'] = 'pending'
-        
         return {
             'success': True,
             'data': configs,

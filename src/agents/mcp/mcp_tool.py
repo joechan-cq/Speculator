@@ -54,8 +54,7 @@ class MCPTool(BaseTool):
     description = "MCP 工具集 - 动态加载外部 MCP Server 提供的工具"
     
     # 工具方法列表会在初始化时动态生成
-    tools: List[tuple] = []
-    parameters: Dict[str, Any] = {}
+    tools: List[Any] = []
     
     def __init__(self, config: MCPToolConfig):
         """
@@ -67,7 +66,8 @@ class MCPTool(BaseTool):
         self.config = config
         self.mcp_client = MCPClient()
         self._connected = False
-        self._mcp_tools = []  # MCP Server 提供的原始工具列表
+        self._mcp_tools: List[Dict[str, Any]] = []
+        self._tool_methods: Dict[str, Callable] = {}
         
         super().__init__()
     

@@ -1,14 +1,9 @@
 """
 Trade History Tool
 交易历史工具 - LLM 可调用的数据库操作工具
-
-用于：
-- 插入决策记录
-- 更新订单状态
-- 查询历史决策
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 import logging
 from datetime import datetime
 
@@ -20,17 +15,18 @@ logger = logging.getLogger(__name__)
 class TradeHistoryTool(BaseTool):
     """
     交易历史工具
-    
+
     提供以下功能：
-    - insert_decision: 插入决策记录到数据库
+    - insert_decision: 插入决策记录
     - update_order: 更新订单状态
+    - record_pnl_snapshot: 记录当前持仓盈亏快照
     - query_history: 查询历史决策
+    - query_pnl_trend: 查询盈亏趋势
     """
-    
+
     name = "trade_history"
-    description = "交易历史工具，用于保存和查询交易决策记录"
-    
-    # 工具方法列表：(工具名，功能描述，实现方法名，参数说明，返回说明)
+    description = "交易历史工具，用于保存和查询交易决策记录及盈亏数据"
+
     tools = [
         (
             "insert_decision",
@@ -61,32 +57,48 @@ class TradeHistoryTool(BaseTool):
             {"success": "是否成功", "message": "结果消息"}
         ),
         (
+            "record_pnl_snapshot",
+            "记录当前持仓盈亏快照（截图识别持仓页面后调用）",
+            "record_pnl_snapshot",
+            {
+                "total_pnl_pct": "总浮盈比例（如 0.05 表示 +5%）",
+                "total_pnl_amount": "总浮盈金额",
+                "total_market_value": "持仓总市值",
+                "cash_available": "可用资金",
+                "total_assets": "总资产",
+                "positions": "各持仓明细列表，每项包含 stock_code/stock_name/volume/cost_price/current_price/pnl_pct/pnl_amount"
+            },
+            {"success": "是否成功", "snapshot_id": "快照 ID", "message": "结果消息"}
+        ),
+        (
             "query_history",
             "查询历史决策记录",
             "query_history",
             {
                 "stock_code": "股票代码（可选，不传则查询所有）",
                 "limit": "返回数量限制（默认 10）",
-                "mode": "查询模式（recent/today_summary/historical_stats/full）"
+                "mode": "查询模式（recent/today_summary/full）"
             },
-            {"decisions": "历史决策列表", "count": "返回数量", "summary": "今日统计", "stats": "历史统计"}
+            {"decisions": "历史决策列表", "count": "返回数量", "summary": "今日统计"}
+        ),
+        (
+            "query_pnl_trend",
+            "查询盈亏变化趋势（可按标的或全局查询）",
+            "query_pnl_trend",
+            {
+                "stock_code": "股票代码（可选，不传则查询全局趋势）",
+                "limit": "返回最近 N 条快照（默认 10）"
+            },
+            {"trend": "盈亏趋势列表，按时间倒序", "count": "返回数量"}
         ),
     ]
-    
+
     def __init__(self, db_manager=None, history_query=None):
-        """
-        初始化工具
-        
-        Args:
-            db_manager: 数据库管理器实例
-            history_query: 历史记录查询实例
-        """
         self.db_manager = db_manager
         self.history_query = history_query
-        self._initialize()
-    
+        super().__init__()
+
     def _initialize(self):
-        """初始化工具"""
         if self.db_manager is None:
             try:
                 from .database import TradingDBManager
@@ -94,7 +106,7 @@ class TradeHistoryTool(BaseTool):
                 logger.info("TradeHistoryTool: 已初始化数据库管理器")
             except Exception as e:
                 logger.warning(f"TradeHistoryTool: 初始化数据库管理器失败：{e}")
-        
+
         if self.history_query is None:
             try:
                 from .database import HistoryQuery
@@ -102,9 +114,8 @@ class TradeHistoryTool(BaseTool):
                 logger.info("TradeHistoryTool: 已初始化历史记录查询")
             except Exception as e:
                 logger.warning(f"TradeHistoryTool: 初始化历史记录查询失败：{e}")
-        
+
         logger.info("TradeHistoryTool 初始化完成")
-    
 
     def insert_decision(
         self,
@@ -118,31 +129,10 @@ class TradeHistoryTool(BaseTool):
         reason: str = "",
         **kwargs
     ) -> Dict[str, Any]:
-        """
-        插入决策记录到数据库
-        
-        Args:
-            decision_id: 决策 ID（风控通过后系统提供）
-            stock_code: 股票代码
-            action: 操作类型（BUY/SELL）
-            volume: 交易数量
-            order_status: 订单状态（submitted/partial_filled/filled）
-            price: 成交价（可选）
-            stock_name: 股票名称（可选）
-            reason: 交易理由（可选）
-            **kwargs: 其他参数（target_price, stop_loss, take_profit 等）
-        
-        Returns:
-            包含操作结果的字典
-        """
         if self.db_manager is None:
-            return {
-                "success": False,
-                "message": "数据库管理器未初始化"
-            }
-        
+            return {"success": False, "message": "数据库管理器未初始化"}
+
         try:
-            # 构建决策数据
             decision_data = {
                 'decision_id': decision_id,
                 'timestamp': datetime.now().isoformat(),
@@ -150,7 +140,6 @@ class TradeHistoryTool(BaseTool):
                 'stock_name': stock_name,
                 'action': action,
                 'reason': reason or f"{action} {stock_code} {volume}股",
-                'confidence': kwargs.get('confidence', 0.7),
                 'target_price': kwargs.get('target_price', price),
                 'volume': volume,
                 'stop_loss': kwargs.get('stop_loss'),
@@ -159,12 +148,10 @@ class TradeHistoryTool(BaseTool):
                 'signals': {},
                 'execution_status': 'executed'
             }
-            
-            # 插入决策记录
+
             success = self.db_manager.insert_decision(decision_data)
-            
+
             if success:
-                # 创建订单状态记录
                 order_data = {
                     'order_id': decision_id,
                     'decision_id': decision_id,
@@ -177,27 +164,15 @@ class TradeHistoryTool(BaseTool):
                     'order_status': order_status
                 }
                 self.db_manager.insert_order_status(order_data)
-                
                 logger.info(f"TradeHistoryTool: 决策记录已保存 - {decision_id}")
-                
-                return {
-                    "success": True,
-                    "decision_id": decision_id,
-                    "message": f"决策记录已保存：{decision_id}"
-                }
+                return {"success": True, "decision_id": decision_id, "message": f"决策记录已保存：{decision_id}"}
             else:
-                return {
-                    "success": False,
-                    "message": "插入决策记录失败"
-                }
-        
+                return {"success": False, "message": "插入决策记录失败"}
+
         except Exception as e:
             logger.error(f"TradeHistoryTool: 插入决策记录失败：{e}")
-            return {
-                "success": False,
-                "message": f"插入失败：{str(e)}"
-            }
-    
+            return {"success": False, "message": f"插入失败：{str(e)}"}
+
     def update_order(
         self,
         decision_id: str,
@@ -206,31 +181,11 @@ class TradeHistoryTool(BaseTool):
         executed_price: Optional[float] = None,
         cancel_reason: Optional[str] = None,
         reason: str = "",
-        **kwargs
     ) -> Dict[str, Any]:
-        """
-        更新订单状态
-        
-        Args:
-            decision_id: 要更新的决策 ID
-            order_status: 新订单状态（submitted/partial_filled/filled/cancelled/rejected）
-            executed_volume: 已成交数量（可选）
-            executed_price: 成交均价（可选）
-            cancel_reason: 撤单原因（可选）
-            reason: 更新理由（可选）
-            **kwargs: 其他参数
-        
-        Returns:
-            包含操作结果的字典
-        """
         if self.db_manager is None:
-            return {
-                "success": False,
-                "message": "数据库管理器未初始化"
-            }
-        
+            return {"success": False, "message": "数据库管理器未初始化"}
+
         try:
-            # 更新订单状态
             success = self.db_manager.update_order_status(
                 order_id=decision_id,
                 order_status=order_status,
@@ -238,9 +193,8 @@ class TradeHistoryTool(BaseTool):
                 executed_price=executed_price,
                 cancel_reason=cancel_reason
             )
-            
+
             if success:
-                # 同时更新决策执行状态
                 execution_status_map = {
                     'submitted': 'executed',
                     'partial_filled': 'partial_filled',
@@ -248,34 +202,59 @@ class TradeHistoryTool(BaseTool):
                     'cancelled': 'cancelled',
                     'rejected': 'rejected'
                 }
-                execution_status = execution_status_map.get(order_status, order_status)
-                
                 self.db_manager.update_decision_status(
                     decision_id=decision_id,
-                    execution_status=execution_status,
+                    execution_status=execution_status_map.get(order_status, order_status),
                     executed_price=executed_price,
                     notes=reason
                 )
-                
                 logger.info(f"TradeHistoryTool: 订单状态已更新 - {decision_id} -> {order_status}")
-                
-                return {
-                    "success": True,
-                    "message": f"订单状态已更新：{order_status}"
-                }
+                return {"success": True, "message": f"订单状态已更新：{order_status}"}
             else:
-                return {
-                    "success": False,
-                    "message": f"未找到订单：{decision_id}"
-                }
-        
+                return {"success": False, "message": f"未找到订单：{decision_id}"}
+
         except Exception as e:
             logger.error(f"TradeHistoryTool: 更新订单状态失败：{e}")
-            return {
-                "success": False,
-                "message": f"更新失败：{str(e)}"
-            }
-    
+            return {"success": False, "message": f"更新失败：{str(e)}"}
+
+    def record_pnl_snapshot(
+        self,
+        total_pnl_pct: Optional[float] = None,
+        total_pnl_amount: Optional[float] = None,
+        total_market_value: Optional[float] = None,
+        cash_available: Optional[float] = None,
+        total_assets: Optional[float] = None,
+        positions: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """记录持仓盈亏快照（截图识别后调用）"""
+        if self.db_manager is None:
+            return {"success": False, "message": "数据库管理器未初始化"}
+
+        try:
+            now = datetime.now()
+            snapshot_id = f"pnl_{now.strftime('%Y%m%d%H%M%S')}{now.microsecond // 1000:03d}"
+
+            success = self.db_manager.insert_pnl_snapshot(
+                snapshot_id=snapshot_id,
+                timestamp=now,
+                total_pnl_pct=total_pnl_pct,
+                total_pnl_amount=total_pnl_amount,
+                total_market_value=total_market_value,
+                cash_available=cash_available,
+                total_assets=total_assets,
+                positions=positions or [],
+            )
+
+            if success:
+                logger.info(f"TradeHistoryTool: 盈亏快照已保存 - {snapshot_id}")
+                return {"success": True, "snapshot_id": snapshot_id, "message": "盈亏快照已保存"}
+            else:
+                return {"success": False, "message": "保存盈亏快照失败"}
+
+        except Exception as e:
+            logger.error(f"TradeHistoryTool: 保存盈亏快照失败：{e}")
+            return {"success": False, "message": f"保存失败：{str(e)}"}
+
     def query_history(
         self,
         stock_code: Optional[str] = None,
@@ -283,67 +262,45 @@ class TradeHistoryTool(BaseTool):
         mode: str = "recent",
         **kwargs
     ) -> Dict[str, Any]:
-        """
-        查询历史决策记录
-        
-        Args:
-            stock_code: 股票代码（可选，不传则查询所有）
-            limit: 返回数量限制（默认 10）
-            mode: 查询模式（recent/today_summary/historical_stats/full）
-            **kwargs: 其他参数
-        
-        Returns:
-            包含历史决策列表的字典
-        """
         if self.history_query is None:
-            return {
-                "decisions": [],
-                "count": 0,
-                "message": "历史记录查询未初始化"
-            }
-        
+            return {"decisions": [], "count": 0, "message": "历史记录查询未初始化"}
+
         try:
             if mode == "recent":
                 if stock_code:
                     decisions = self.history_query.get_decisions_by_stock(stock_code, limit)
                 else:
                     decisions = self.history_query.get_recent_decisions(limit)
-                
-                return {
-                    "decisions": decisions,
-                    "count": len(decisions)
-                }
-            
+                return {"decisions": decisions, "count": len(decisions)}
+
             elif mode == "today_summary":
-                summary = self.history_query.get_today_summary()
-                return {
-                    "summary": summary
-                }
-            
-            elif mode == "historical_stats":
-                stats = self.history_query.get_historical_stats()
-                return {
-                    "stats": stats
-                }
-            
+                return {"summary": self.history_query.get_today_summary()}
+
             elif mode == "full":
-                full_history = self.history_query.load_history_for_llm(
+                return self.history_query.load_history_for_llm(
                     recent_limit=limit,
                     events_limit=kwargs.get('events_limit', 5)
                 )
-                return full_history
-            
+
             else:
-                return {
-                    "message": f"不支持的查询模式：{mode}"
-                }
-        
+                return {"message": f"不支持的查询模式：{mode}"}
+
         except Exception as e:
             logger.error(f"TradeHistoryTool: 查询历史决策失败：{e}")
-            return {
-                "decisions": [],
-                "count": 0,
-                "message": f"查询失败：{str(e)}"
-            }
-    
+            return {"decisions": [], "count": 0, "message": f"查询失败：{str(e)}"}
 
+    def query_pnl_trend(
+        self,
+        stock_code: str = "",
+        limit: int = 10,
+    ) -> Dict[str, Any]:
+        """查询盈亏变化趋势"""
+        if self.history_query is None:
+            return {"trend": [], "count": 0, "message": "历史记录查询未初始化"}
+
+        try:
+            trend = self.history_query.get_pnl_trend(stock_code=stock_code, limit=limit)
+            return {"trend": trend, "count": len(trend)}
+        except Exception as e:
+            logger.error(f"TradeHistoryTool: 查询盈亏趋势失败：{e}")
+            return {"trend": [], "count": 0, "message": f"查询失败：{str(e)}"}
