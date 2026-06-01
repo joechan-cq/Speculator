@@ -130,6 +130,22 @@ class SystemInitializer:
             return False
     
     @staticmethod
+    def init_trading_agent_database():
+        """初始化交易 Agent 数据库（data/trading_agent.sqlite）"""
+        services_logger.info("初始化交易 Agent 数据库...")
+        try:
+            from src.agents.trading_agent.database.init_db import init_database
+            success = init_database()
+            if success:
+                services_logger.info("✓ 交易 Agent 数据库初始化完成")
+            return success
+        except Exception as e:
+            services_logger.error(f"交易 Agent 数据库初始化失败：{e}")
+            import traceback
+            traceback.print_exc()
+            return False
+
+    @staticmethod
     def init_mcp_servers():
         """
         初始化并启动 MCP Server
@@ -291,6 +307,8 @@ class SystemInitializer:
             from src.agents.mcp.tool_loader import global_tool_loader
             from src.agents.mcp.mcp_tool import MCPToolConfig
 
+            import asyncio as _asyncio
+
             connected = 0
             for server_name, server_config in servers.items():
                 if not getattr(server_config, 'enabled', False):
@@ -320,12 +338,27 @@ class SystemInitializer:
                     connection_params=connection_params,
                 )
 
-                tool_infos = await global_tool_loader.load_from_server(server_name, mcp_config)
+                # 等待进程就绪后再连接，最多重试 3 次
+                await _asyncio.sleep(3)
+                tool_infos = None
+                for attempt in range(3):
+                    tool_infos = await global_tool_loader.load_from_server(server_name, mcp_config)
+                    if tool_infos:
+                        break
+                    if attempt < 2:
+                        wait = 3 * (attempt + 1)
+                        services_logger.info(
+                            f"MCP Server '{server_name}' 连接失败，{wait}s 后重试（{attempt+2}/3）..."
+                        )
+                        await _asyncio.sleep(wait)
+
                 if tool_infos:
                     connected += 1
                     services_logger.info(
                         f"✅ MCP Server '{server_name}' 已连接，加载 {len(tool_infos)} 个工具"
                     )
+                else:
+                    services_logger.error(f"❌ MCP Server '{server_name}' 连接失败，已跳过")
 
             services_logger.info(f"✅ MCP 客户端初始化完成，连接 {connected} 个 Server")
             return True
@@ -392,11 +425,15 @@ class SystemInitializer:
         if not cls.init_data_sources():
             services_logger.error("数据源管理器初始化失败，但系统可以继续运行")
         
-        # 步骤 5: 初始化 MCP Server
+        # 步骤 5: 初始化交易 Agent 数据库
+        if not cls.init_trading_agent_database():
+            services_logger.error("交易 Agent 数据库初始化失败，但系统可以继续运行")
+
+        # 步骤 6: 初始化 MCP Server
         if not cls.init_mcp_servers():
             services_logger.error("MCP Server 初始化失败，但系统可以继续运行")
         
-        # 步骤 6: 同步已启用任务到 task_registry
+        # 步骤 7: 同步已启用任务到 task_registry
         if not cls.sync_task_registry():
             services_logger.error("任务注册表同步失败，但系统可以继续运行")
         
