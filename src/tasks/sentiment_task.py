@@ -174,14 +174,14 @@ class SentimentAnalysisTask(BaseTask):
                 )
             ]
             
-            # 时间范围
+            # 时间范围（按新闻发布时间，而非入库时间）
             if self.time_range_hours and self.time_range_hours > 0:
                 cutoff_time = datetime.now() - timedelta(hours=self.time_range_hours)
-                conditions.append(News.created_at >= cutoff_time)
-            
+                conditions.append(News.publish_time >= cutoff_time)
+
             # 执行查询
             query = session.query(News.id).filter(and_(*conditions)).order_by(
-                News.created_at.desc()
+                News.publish_time.desc()
             )
             
             results = query.all()
@@ -337,7 +337,7 @@ class SentimentAnalysisTask(BaseTask):
                 news.sentiment_label = result.sentiment_label
                 news.sentiment_score = round(result.sentiment_score, 4)
                 news.importance_score = round(result.importance_score, 4)
-                news.keywords = ','.join(result.keywords) if result.keywords else None  # type: ignore[assignment]
+                news.keywords = ','.join(result.keywords) if result.keywords else ''  # type: ignore[assignment]
                 news.updated_at = datetime.now()  # type: ignore[assignment]
                 session.flush()
     
