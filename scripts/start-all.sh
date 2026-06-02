@@ -104,6 +104,13 @@ echo "👷 启动 Celery Worker..."
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$PROJECT_DIR"
+
+# 清空 Celery broker 队列中的历史积压消息，防止启动时批量重跑
+echo "🧹 清空 Celery 历史积压队列..."
+REDIS_PORT=$(python3 -c "from config import get_config; print(get_config().ports.redis)" 2>/dev/null || echo 6379)
+redis-cli -p "$REDIS_PORT" del collector sentiment predictor > /dev/null 2>&1 && echo "✅ 队列已清空" || echo "⚠️  队列清空失败（Redis 未连接？）"
+echo ""
+
 celery -A services.celery_config worker --loglevel=info --concurrency=4 -Q collector,sentiment,predictor &
 WORKER_PID=$!
 echo "✅ Worker 已启动 (PID: $WORKER_PID, 并发数：4, 队列：collector,sentiment,predictor)"
@@ -114,6 +121,13 @@ sleep 2
 
 # 启动 FastAPI
 echo "🌐 启动 FastAPI 服务..."
+# 清理占用端口的残留进程
+STALE_PID=$(lsof -ti :8188 2>/dev/null)
+if [[ -n $STALE_PID ]]; then
+    echo "⚠️  端口 8188 被残留进程占用 (PID: $STALE_PID)，正在清理..."
+    kill -9 $STALE_PID 2>/dev/null
+    sleep 1
+fi
 python -m uvicorn services.api.app:app --reload --host 0.0.0.0 --port 8188 &
 API_PID=$!
 echo "✅ API 服务已启动 (PID: $API_PID)"

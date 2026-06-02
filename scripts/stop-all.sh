@@ -86,23 +86,15 @@ if [[ $CONFIRM =~ ^[Yy]$ ]]; then
         fi
     fi
     
-    # 3. 停止 Worker（快速撤销任务 + 强制停止）
+    # 3. 停止 Worker（先清 broker 队列，再停进程）
     if [[ -n $WORKER_PID ]]; then
         echo "⏹️  停止 Celery Worker..."
-        
-        # 后台快速撤销任务（不阻塞）
-        (
-            cd "$PROJECT_DIR"
-            python3 -c "
-from services.celery_config import celery_app
-try:
-    celery_app.control.purge()
-    print('   已清空 pending 任务', flush=True)
-except Exception as e:
-    print(f'   撤销任务失败：{e}', flush=True)
-" 2>/dev/null &
-        )
-        
+
+        # 直接删除 Redis broker 队列中的积压消息（control.purge 只影响 prefetch，不清 broker）
+        REDIS_PORT=$(python3 -c "from config import get_config; print(get_config().ports.redis)" 2>/dev/null || echo 6379)
+        redis-cli -p "$REDIS_PORT" del collector sentiment predictor > /dev/null 2>&1 && \
+            echo "   已清空 broker 队列" || true
+
         # 发送 SIGTERM，等待 3 秒
         kill -TERM $WORKER_PID 2>/dev/null
         sleep 3
@@ -114,11 +106,14 @@ except Exception as e:
         fi
     fi
     
-    # 4. 清理残留进程
+    # 4. 清理残留进程（包括 uvicorn --reload 的子进程）
     echo "🧹 清理残留进程..."
     pkill -9 -f "uvicorn.*services.api.app" 2>/dev/null
     pkill -9 -f "vite.*frontend" 2>/dev/null
     pkill -9 -f "celery.*worker" 2>/dev/null
+    # 清理所有仍占用 8188 端口的进程（uvicorn reload worker 会继承端口）
+    STALE=$(lsof -ti :8188 2>/dev/null)
+    [[ -n $STALE ]] && kill -9 $STALE 2>/dev/null || true
     
     echo ""
     echo "✅ 所有服务已停止"

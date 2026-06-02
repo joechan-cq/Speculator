@@ -86,6 +86,28 @@ class WakeupService:
                 logger.error(f"WakeupService 轮询异常: {e}")
             await asyncio.sleep(self.poll_interval)
 
+    def _ensure_daily_summary_scheduled(self) -> None:
+        """每天收盘后 (15:05) 注入一次盘后总结任务，幂等，跳过周末。"""
+        now = datetime.now()
+        if now.weekday() >= 5:
+            return
+        target = now.replace(hour=15, minute=5, second=0, microsecond=0)
+        if now >= target:
+            return
+        task_id = f"daily_summary_{now.strftime('%Y%m%d')}"
+        with self.SessionLocal() as session:
+            exists = session.query(WakeupTask).filter(WakeupTask.task_id == task_id).first()
+            if not exists:
+                session.add(WakeupTask(
+                    task_id=task_id,
+                    symbol="",
+                    scheduled_time=target,
+                    wake_reason="post_market_summary",
+                    status="pending",
+                ))
+                session.commit()
+                logger.info(f"已注入今日盘后总结任务: {target}")
+
     async def _check_and_execute(self) -> None:
         """
         查询到期任务并原子 claim，防止重复执行。
@@ -93,6 +115,7 @@ class WakeupService:
         SQLite 在同一个事务内串行写入，read-then-update 是安全的
         （单进程场景）。
         """
+        self._ensure_daily_summary_scheduled()
         now = datetime.now()
 
         with self.SessionLocal() as session:
