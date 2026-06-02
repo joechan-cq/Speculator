@@ -3,6 +3,7 @@
 """
 from datetime import datetime
 from typing import List, Optional, Dict, Any
+import hashlib
 import json
 
 
@@ -64,6 +65,12 @@ class NewsItem:
         self.sentiment_label = sentiment_label
         self.importance_score = importance_score
         self.raw_data = raw_data or {}
+        # 用 url（唯一性强）或 title+publish_time 计算去重指纹
+        if not checksum:
+            key = self.url.strip() if self.url and self.url.strip() else (
+                f"{self.title}|{self.publish_time.strftime('%Y%m%d%H%M%S') if self.publish_time else ''}"
+            )
+            checksum = hashlib.md5(key.encode('utf-8')).hexdigest()
         self.checksum = checksum
     
     @classmethod

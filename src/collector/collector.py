@@ -4,7 +4,7 @@
 支持采集以下类型的新闻：
 - 个股新闻（支持东方财富数据源）
 - 板块新闻（行业/概念板块）
-- 市场新闻（财新、百度经济、CCTV、期货等）
+- 市场新闻（财新、东方财富、CCTV、期货资讯）
 
 提供批量采集、去重存储、采集日志等功能
 """
@@ -216,7 +216,7 @@ class NewsCollector:
         从指定数据源采集市场新闻
         
         Args:
-            source: 数据源（caixin/eastmoney_all/baidu_economic/cctv/futures）
+            source: 数据源（caixin/eastmoney_all/cctv/futures）
             
         Returns:
             dict: 采集结果统计
@@ -226,23 +226,23 @@ class NewsCollector:
                 df = ak.stock_news_main_cx()
             elif source == 'eastmoney_all':
                 df = ak.stock_news_em(symbol='全部')
-            elif source == 'baidu_economic':
-                df = ak.news_economic_baidu()
             elif source == 'cctv':
                 df = ak.news_cctv()
             elif source == 'futures':
                 df = ak.futures_news_shmet()
             else:
                 raise ValueError(f"不支持的市场新闻数据源：{source}")
-            
+
             if df.empty:
                 logger.warning(f"数据源 {source} 未获取到市场新闻")
                 return {'total': 0, 'inserted': 0, 'duplicate': 0}
-            
-            # 转换为 NewsItem 列表
+
+            # 转换为 NewsItem 列表（各数据源字段适配）
             if source == 'caixin':
                 news_list = self._parse_market_dataframe(df, source)
-            elif source in ['baidu_economic', 'cctv', 'futures']:
+            elif source == 'futures':
+                news_list = self._parse_futures_dataframe(df)
+            elif source == 'cctv':
                 news_list = self._parse_general_news_dataframe(df, source)
             else:
                 news_list = self._parse_dataframe(df, 'market', 'all', '市场', source)
@@ -390,9 +390,42 @@ class NewsCollector:
         
         return news_list
     
+    def _parse_futures_dataframe(self, df: pd.DataFrame) -> List[NewsItem]:
+        """
+        解析期货资讯 DataFrame（ak.futures_news_shmet）
+        列：['发布时间', '内容']
+        """
+        news_list = []
+        for _, row in df.iterrows():
+            try:
+                content = str(row.get('内容') or '').strip()
+                if not content:
+                    continue
+                publish_time = datetime.now()
+                raw_time = row.get('发布时间')
+                if raw_time is not None:
+                    try:
+                        publish_time = pd.Timestamp(raw_time).to_pydatetime().replace(tzinfo=None)
+                    except Exception:
+                        pass
+                news_list.append(NewsItem(
+                    title=content[:100],
+                    content=content,
+                    source='futures',
+                    url='',
+                    publish_time=publish_time,
+                    news_type='market',
+                    target_code='all',
+                    target_name='市场',
+                    keywords=[],
+                ))
+            except Exception as e:
+                logger.warning(f"解析期货资讯失败：{e}")
+        return news_list
+
     def _parse_general_news_dataframe(self, df: pd.DataFrame, source: str) -> List[NewsItem]:
         """
-        解析通用新闻 DataFrame（百度经济、CCTV、期货等）
+        解析通用新闻 DataFrame（CCTV 等）
         
         Args:
             df: AKShare 返回的 DataFrame
