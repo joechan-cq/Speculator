@@ -21,7 +21,8 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': {
           target: apiBaseUrl,
-          changeOrigin: true
+          changeOrigin: true,
+          ws: true
         },
         '/ws': {
           target: wsBaseUrl,
