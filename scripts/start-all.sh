@@ -41,33 +41,27 @@ cleanup() {
         wait $API_PID 2>/dev/null
     fi
     
-    # 3. 停止 Celery Worker（先撤销任务，再停止进程）
+    # 3. 停止 Celery Worker（必须先等进程退出，再清 broker 队列）
     if [[ -n $WORKER_PID ]]; then
         echo "⏹️  停止 Celery Worker (PID: $WORKER_PID)..."
-        
-        # 快速撤销任务（后台执行，不阻塞）
-        (
-            cd "$PROJECT_DIR"
-            python3 -c "
-from services.celery_config import celery_app
-try:
-    celery_app.control.purge()
-    print('   已清空 pending 任务', flush=True)
-except:
-    pass
-" 2>/dev/null &
-        )
-        
-        # 发送 SIGTERM，等待 3 秒
         kill -TERM $WORKER_PID 2>/dev/null
-        sleep 3
-        
-        # 如果还在运行，强制杀死
+
+        for i in {1..8}; do
+            kill -0 $WORKER_PID 2>/dev/null || break
+            sleep 1
+        done
+
         if kill -0 $WORKER_PID 2>/dev/null; then
             echo "⚠️  Worker 未响应 SIGTERM，强制停止..."
             kill -9 $WORKER_PID 2>/dev/null
+            sleep 1
         fi
         wait $WORKER_PID 2>/dev/null
+
+        # Worker 完全退出后再清队列（含 re-queued in-flight 消息）
+        REDIS_PORT=$(python3 -c "from config import get_config; print(get_config().ports.redis)" 2>/dev/null || echo 6379)
+        redis-cli -p "$REDIS_PORT" del collector sentiment predictor > /dev/null 2>&1 && \
+            echo "   已清空 broker 队列" || true
     fi
     
     # 4. 清理可能残留的 uvicorn 子进程
