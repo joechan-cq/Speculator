@@ -99,9 +99,12 @@ class SimpleTaskScheduler:
 
     def _is_task_running(self, task_id: int) -> bool:
         try:
-            data = redis_client.get(f"task:config:status:{task_id}")
-            if data:
-                return json.loads(str(data)).get('status') == 'running'
+            # Celery-based tasks (collector/sentiment) write task:config:status:{id}
+            # BaseTask subclasses (DailyReportTask) write task:status:{id}
+            for key in (f"task:config:status:{task_id}", f"task:status:{task_id}"):
+                data = redis_client.get(key)
+                if data and json.loads(str(data)).get('status') == 'running':
+                    return True
         except Exception:
             pass
         return False

@@ -86,24 +86,28 @@ if [[ $CONFIRM =~ ^[Yy]$ ]]; then
         fi
     fi
     
-    # 3. 停止 Worker（先清 broker 队列，再停进程）
+    # 3. 停止 Worker（必须先等进程退出，再清 broker 队列）
+    # task_acks_late=True 会在进程退出时把 in-flight 消息放回队列；
+    # 如果先 del 再 kill，re-queue 发生在 del 之后，消息仍会残留。
     if [[ -n $WORKER_PID ]]; then
         echo "⏹️  停止 Celery Worker..."
-
-        # 直接删除 Redis broker 队列中的积压消息（control.purge 只影响 prefetch，不清 broker）
-        REDIS_PORT=$(python3 -c "from config import get_config; print(get_config().ports.redis)" 2>/dev/null || echo 6379)
-        redis-cli -p "$REDIS_PORT" del collector sentiment predictor > /dev/null 2>&1 && \
-            echo "   已清空 broker 队列" || true
-
-        # 发送 SIGTERM，等待 3 秒
         kill -TERM $WORKER_PID 2>/dev/null
-        sleep 3
-        
-        # 如果还在运行，强制杀死
+
+        for i in {1..8}; do
+            kill -0 $WORKER_PID 2>/dev/null || break
+            sleep 1
+        done
+
         if kill -0 $WORKER_PID 2>/dev/null; then
             echo "⚠️  Worker 未响应，强制停止..."
             kill -9 $WORKER_PID 2>/dev/null
+            sleep 1
         fi
+
+        # Worker 完全退出后再清队列（含 re-queued in-flight 消息）
+        REDIS_PORT=$(python3 -c "from config import get_config; print(get_config().ports.redis)" 2>/dev/null || echo 6379)
+        redis-cli -p "$REDIS_PORT" del collector sentiment predictor > /dev/null 2>&1 && \
+            echo "   已清空 broker 队列" || true
     fi
     
     # 4. 清理残留进程（包括 uvicorn --reload 的子进程）

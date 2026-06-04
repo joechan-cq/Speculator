@@ -36,13 +36,31 @@ function Cleanup {
         $script:ApiProcess | Wait-Process -ErrorAction SilentlyContinue
     }
     
-    # 停止 Celery Worker
+    # 停止 Celery Worker（必须先等进程退出，再清 broker 队列）
     if ($script:WorkerProcess) {
         Write-Host "⏹️  停止 Celery Worker (PID: $($script:WorkerProcess.Id))..." -ForegroundColor Yellow
-        Stop-Process -Id $script:WorkerProcess.Id -Force -ErrorAction SilentlyContinue
-        $script:WorkerProcess | Wait-Process -ErrorAction SilentlyContinue
+        Stop-Process -Id $script:WorkerProcess.Id -ErrorAction SilentlyContinue
+
+        $waited = 0
+        while ($waited -lt 8) {
+            if ($script:WorkerProcess.HasExited) { break }
+            Start-Sleep -Seconds 1
+            $waited++
+        }
+
+        if (-not $script:WorkerProcess.HasExited) {
+            Write-Host "⚠️  Worker 未响应 SIGTERM，强制停止..." -ForegroundColor Yellow
+            Stop-Process -Id $script:WorkerProcess.Id -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+        }
+
+        # Worker 完全退出后再清队列（含 re-queued in-flight 消息）
+        $RedisPort = python3 -c "from config import get_config; print(get_config().ports.redis)" 2>$null
+        if (-not $RedisPort) { $RedisPort = "6379" }
+        redis-cli -p $RedisPort del collector sentiment predictor | Out-Null
+        Write-Host "   已清空 broker 队列" -ForegroundColor Gray
     }
-    
+
     Write-Host ""
     Write-Host "✅ 所有服务已停止" -ForegroundColor Green
     Write-Host "👋 再见！" -ForegroundColor Green
