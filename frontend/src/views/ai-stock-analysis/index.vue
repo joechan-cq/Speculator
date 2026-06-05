@@ -62,7 +62,6 @@
               <Button v-if="JSON.stringify(event.arguments).length > 100" size="sm" variant="outline" @click="showDetail('tool-args', JSON.stringify(event.arguments, null, 2), '工具调用参数')" class="h-6 text-xs">查看详情</Button>
             </div>
             <div v-if="event.type === 'tool_result'" class="text-xs">
-              <div :class="['font-medium mb-1', event.success ? 'text-green-600' : 'text-red-600']">{{ event.success ? '工具执行成功' : '工具执行失败' }}</div>
               <pre v-if="event.success" class="bg-muted/50 rounded p-2 overflow-x-auto max-h-32">{{ formatPreview(event.result) }}</pre>
               <div v-else class="text-red-500">{{ event.error }}</div>
               <Button v-if="event.success && event.result && event.result.length > 200" size="sm" variant="outline" @click="showDetail('tool-result', event.result, '工具执行结果')" class="h-6 text-xs mt-1">查看详情</Button>
@@ -110,7 +109,7 @@
         <DialogHeader>
           <DialogTitle>{{ detailDialog.title }}</DialogTitle>
         </DialogHeader>
-        <div class="overflow-y-auto flex-1">
+        <div class="overflow-y-auto flex-1 min-h-0">
           <pre v-if="detailDialog.type === 'code'" class="bg-muted p-4 rounded text-xs overflow-x-auto whitespace-pre-wrap">{{ detailDialog.content }}</pre>
           <div v-else class="markdown-content" v-html="formatReport(detailDialog.content)" />
         </div>
@@ -134,7 +133,7 @@ const { toast } = useToast()
 const md = new MarkdownIt({ html: true, linkify: true, typographer: true, breaks: true })
 const API_BASE = '/api'
 
-const form = reactive({ symbol: '', days: 60 })
+const form = reactive({ symbol: '', days: 30 })
 const expandedCards = ref({})
 const detailDialog = reactive({ visible: false, type: 'code', content: '', title: '' })
 const analyzing = ref(false)
