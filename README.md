@@ -1,82 +1,65 @@
-# Speculator - AI 股市量化交易平台
+# Speculator
 
-一个基于 AI 和自动化技术的股市量化交易平台，整合新闻情绪分析、K 线预测和自动化交易功能。
+基于 AI 的 A 股量化交易平台，整合新闻情绪分析、K 线预测与 Android 设备自动化交易。
 
-## 🚀 快速开始
-
-**完整安装和运行指南，请参考：[QUICKSTART.md](QUICKSTART.md)**
-
-### 简要步骤
+## 快速开始
 
 ```bash
-# 1. 克隆项目
-git clone <项目地址>
-cd Speculator
-
-# 2. 安装依赖
+# 安装 Python 依赖
 pip install -r requirements.txt
 
-# 3. 克隆 Kronos 模型（可选，用于 K 线预测）
-git clone https://github.com/shiyu-coder/Kronos.git
+# 安装前端依赖
+cd frontend && npm install && cd ..
 
-# 4. 启动 Web 管理界面（需要 Redis）
-brew services start redis  # macOS
-
-# 方式 1：一键启动所有服务（推荐）
+# 启动所有服务（需要 Redis 已运行）
 ./scripts/start-all.sh
 ```
 
-访问：
-- **前端**: http://localhost:3088
-- **API 文档**: http://localhost:8188/docs
+访问地址：
+- **前端管理界面**：http://localhost:3088
+- **API 文档**：http://localhost:8188/docs
 
-**详细步骤**：包括 Redis 安装、各服务启动、前端配置等，请查看 [QUICKSTART.md](QUICKSTART.md)
+详细安装步骤见 [QUICKSTART.md](QUICKSTART.md)
 
-## 📋 核心功能
+---
 
-1. **新闻采集与分析** - 定时收集经济金融新闻，使用大模型进行情绪分析
-2. **K 线预测** - 基于 Kronos 模型的价格趋势预测
-3. **市场数据服务** - 统一的股市数据获取接口
-4. **自动化交易** - 通过 Android 设备控制实现交易操作
-5. **系统监控** - 实时监控系统状态和日志
-6. **Web 管理界面** - 可视化的系统管理和监控界面
-7. **系统配置管理** - 通过前端界面动态配置大模型等系统参数
+## 功能模块
 
-### 功能演示
+| 模块 | 说明 |
+|------|------|
+| 新闻采集 | 定时采集个股/板块/市场新闻，支持任务配置管理 |
+| 情绪分析 | 调用 LLM 对新闻打情绪标签（正面/中性/负面）和评分 |
+| 市场数据 | 统一封装 AKShare，支持 K 线/财报/行业/资金流等数据 |
+| K 线预测 | 基于 Kronos 时序模型预测未来价格走势 |
+| AI 智能体 | ReAct 框架，支持日报生成、个股分析、自动交易三种 Agent |
+| 自动交易 | 通过 ADB 控制 Android 设备实现可视化交易操作 |
+| 系统监控 | 实时监控服务状态、任务队列、CPU/内存/磁盘 |
+| Web 管理 | Vue 3 前端，管理所有模块的启停、配置与数据查看 |
 
-- ✅ **新闻采集管理** - 启动/停止采集、配置股票列表、查看实时状态
-- ✅ **WebSocket 实时推送** - 服务状态自动更新
-- ✅ **任务监控** - 查看任务执行进度和结果
-- ✅ **系统配置** - 大模型 API 配置、热更新支持
-- 🚧 **系统监控** - CPU、内存、任务队列监控（开发中）
-- 🚧 **日志查看** - 实时日志流（开发中）
+---
 
-**使用方式**：启动服务后访问 http://localhost:3088
+## 文档目录
 
-## � 第三方资源
+所有文档统一维护于 [`docs/`](docs/)：
 
-- **MYScrcpy** - Android 设备控制：https://github.com/me2sy/MYScrcpy
-- **AKShare** - 中国金融市场数据：https://github.com/akfamily/akshare
-- **Kronos** - K 线预测模型：https://www.zdoc.app/zh/shiyu-coder/Kronos
-- **DuckDuckGo MCP Server** - 网页搜索：https://github.com/nickclyde/duckduckgo-mcp-server
+- [系统架构](docs/architecture.md) — 模块结构、技术栈、数据流
+- [AI 智能体](docs/agents.md) — Agent 框架、工具列表、交易 Agent 详解
+- [API 参考](docs/api.md) — REST 接口与 WebSocket 事件
+- [开发指南](docs/development.md) — 前后端开发环境配置
+- [配置参考](config/README.md) — config.yaml 所有配置项说明
 
-## 📚 模块文档
+---
 
-- [市场数据模块](src/market_data/README.md)
-- [K 线预测模块](src/predictor/README.md)
-- [新闻采集模块](src/collector/README.md)
-- [系统监控模块](src/monitor/README.md)
-- [移动控制模块](src/executor/mobile_control/README.md)
-- [服务层模块](src/services/README.md)
-- [前端管理界面](frontend/README.md)
-- [项目结构说明](Struct.md)
+## 技术栈
 
-## ⚠️ 免责声明
+**后端**：Python 3.10 · FastAPI · Celery · Redis · SQLAlchemy · SQLite
 
-1. **投资风险**: 本项目仅供学习和研究使用，不构成任何投资建议。股市有风险，投资需谨慎。
+**前端**：Vue 3 · Vite · Tailwind CSS v4 · Radix Vue
 
-2. **技术风险**: 
-   - Android 设备控制存在一定风险，请确保了解相关风险
-   - 自动化交易可能导致资金损失，请在模拟盘充分测试
+**AI/ML**：OpenAI-compatible LLM API · Kronos 时序模型 · AKShare
 
-3. **数据使用**: 请遵守数据源的使用条款和法律法规
+---
+
+## 免责声明
+
+本项目仅供学习研究，不构成任何投资建议。自动化交易存在资金损失风险，请在模拟盘充分测试后使用。请遵守 AKShare 等数据源的使用条款。
