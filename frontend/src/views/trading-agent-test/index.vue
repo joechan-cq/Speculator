@@ -1,154 +1,151 @@
 <template>
-  <div class="trading-page">
+  <div class="p-4 flex flex-col gap-3 overflow-hidden text-[13px]" style="height: calc(100vh - 56px)">
 
-    <!-- Top bar: service control -->
-    <div class="top-bar">
-      <div class="top-bar-left">
-        <span class="top-title">交易服务</span>
-        <el-tag :type="statusTag" size="small" style="margin-left:8px">{{ statusLabel }}</el-tag>
+    <!-- Top bar -->
+    <div class="flex items-center gap-4 px-4 py-2.5 rounded-xl border border-border bg-card flex-shrink-0">
+      <div class="flex items-center min-w-[120px]">
+        <span class="text-sm font-semibold">交易服务</span>
+        <Badge :variant="statusTag" class="ml-2">{{ statusLabel }}</Badge>
       </div>
-      <div class="top-bar-center">
-        <el-button type="success" size="default" :disabled="serviceRunning" @click="startTrading" style="width:120px">
-          启动
-        </el-button>
-        <el-button type="danger" size="default" :disabled="!serviceRunning" @click="stopTrading" style="width:120px">
-          停止
-        </el-button>
+      <div class="flex gap-2 flex-1 justify-center">
+        <Button variant="success" :disabled="serviceRunning" @click="startTrading" class="w-[120px]">启动</Button>
+        <Button variant="destructive" :disabled="!serviceRunning" @click="stopTrading" class="w-[120px]">停止</Button>
       </div>
-      <div class="top-bar-right">
-        <el-button size="small" @click="clearData('logs')">清除日志</el-button>
-        <el-button size="small" type="warning" plain @click="clearData('decisions')">清除决策</el-button>
-        <el-button size="small" type="danger" plain @click="clearData('all')">清除全部</el-button>
+      <div class="flex gap-1.5">
+        <Button size="sm" variant="outline" @click="clearData('logs')">清除日志</Button>
+        <Button size="sm" variant="outline" @click="clearData('decisions')">清除决策</Button>
+        <Button size="sm" variant="outline" @click="clearData('all')">清除全部</Button>
       </div>
     </div>
 
     <!-- Main content -->
-    <div class="main-content">
+    <div class="flex flex-1 overflow-hidden rounded-xl border border-border">
 
-    <!-- Left: Device + Video -->
-    <div class="panel panel-device">
-      <div class="panel-header">
-        <span class="panel-title">设备</span>
-        <el-button size="small" :loading="loadingDevices" @click="refreshDevices">刷新</el-button>
-      </div>
-
-      <!-- Device list -->
-      <div class="device-list">
-        <div
-          v-for="d in devices"
-          :key="d.serial"
-          :class="['device-item', { selected: selectedSerial === d.serial }]"
-          @click="selectedSerial = d.serial"
-        >
-          <el-icon><Monitor /></el-icon>
-          <span class="device-serial">{{ d.serial }}</span>
-          <el-tag size="small" type="info" style="margin-left:auto">{{ d.state }}</el-tag>
+      <!-- Left: Device + Video -->
+      <div class="flex flex-col overflow-hidden w-[300px] min-w-[240px] border-r border-border bg-background">
+        <div class="flex items-center justify-between px-3 py-2 border-b border-border bg-muted/30 flex-shrink-0">
+          <span class="text-[13px] font-semibold">设备</span>
+          <Button size="sm" variant="outline" :loading="loadingDevices" @click="refreshDevices">刷新</Button>
         </div>
-        <div v-if="!loadingDevices && devices.length === 0" class="hint-text">未检测到 ADB 设备</div>
-      </div>
 
-      <!-- Connect / disconnect bar -->
-      <div class="device-actions">
-        <template v-if="!deviceConnected">
-          <el-button type="primary" size="small" :disabled="!selectedSerial" :loading="connecting" @click="connectDevice" style="width:100%">
-            连接设备
-          </el-button>
-        </template>
-        <template v-else>
-          <div style="display:flex;align-items:center;gap:8px;width:100%">
-            <el-tag type="success" size="small" class="serial-tag">{{ connectedSerial }}</el-tag>
-            <el-button size="small" type="danger" plain @click="disconnectDevice" style="margin-left:auto">断开</el-button>
+        <!-- Device list -->
+        <div class="flex-shrink-0 max-h-[120px] overflow-y-auto border-b border-border">
+          <div
+            v-for="d in devices"
+            :key="d.serial"
+            :class="['flex items-center gap-2 px-3 py-1.5 cursor-pointer transition-colors', selectedSerial === d.serial ? 'bg-primary/10' : 'hover:bg-muted/50']"
+            @click="selectedSerial = d.serial"
+          >
+            <Monitor class="w-3.5 h-3.5 text-muted-foreground flex-shrink-0" />
+            <span class="font-mono text-xs flex-1">{{ d.serial }}</span>
+            <Badge variant="secondary" class="text-xs">{{ d.state }}</Badge>
           </div>
-        </template>
-      </div>
+          <div v-if="!loadingDevices && devices.length === 0" class="text-center text-muted-foreground text-xs py-4">未检测到 ADB 设备</div>
+        </div>
 
-      <!-- Video -->
-      <div class="video-wrap">
-        <canvas ref="videoCanvas" class="video-canvas" :class="{ visible: videoReady }" />
-        <div v-if="!videoReady" class="video-overlay">
-          <template v-if="videoActive">
-            <el-icon :size="32" color="#409eff" class="spin"><Loading /></el-icon>
-            <span>等待视频流...</span>
+        <!-- Connect / disconnect bar -->
+        <div class="px-3 py-2 border-b border-border flex-shrink-0">
+          <template v-if="!deviceConnected">
+            <Button variant="default" size="sm" :disabled="!selectedSerial" :loading="connecting" @click="connectDevice" class="w-full">连接设备</Button>
           </template>
           <template v-else>
-            <el-icon :size="32" color="#c0c4cc"><VideoPlay /></el-icon>
-            <span>连接设备后可查看屏幕</span>
+            <div class="flex items-center gap-2 w-full">
+              <Badge variant="success" class="font-mono text-xs max-w-[130px] overflow-hidden text-ellipsis whitespace-nowrap">{{ connectedSerial }}</Badge>
+              <Button size="sm" variant="destructive" class="ml-auto" @click="disconnectDevice">断开</Button>
+            </div>
           </template>
         </div>
-        <div v-if="!webCodecsSupported" class="no-webcodecs">
-          浏览器不支持 WebCodecs（需 Chrome 94+）
-        </div>
-      </div>
-    </div>
 
-    <!-- Middle: Logs -->
-    <div class="panel panel-logs">
-      <div class="panel-header">
-        <span class="panel-title">运行日志</span>
-        <div style="display:flex;align-items:center;gap:8px">
-          <el-switch v-model="autoScroll" size="small" active-text="自动滚动" />
-          <el-button size="small" @click="scrollToBottom">底部</el-button>
-        </div>
-      </div>
-
-      <!-- Filter tabs -->
-      <div class="filter-bar">
-        <span
-          v-for="f in logFilters"
-          :key="f.key"
-          :class="['filter-chip', `chip-${f.key}`, { active: activeFilters.has(f.key) }]"
-          @click="toggleFilter(f.key)"
-        >{{ f.label }}</span>
-      </div>
-
-      <!-- Log entries -->
-      <div class="log-body" ref="logBody">
-        <div
-          v-for="(log, idx) in filteredLogs"
-          :key="idx"
-          :class="['log-row', `row-${log.type}`]"
-        >
-          <span class="log-time">{{ fmtTime(log.time) }}</span>
-          <span :class="['log-type', `type-${log.type}`]">{{ log.type }}</span>
-          <span
-            v-if="log.type === 'thinking'"
-            class="log-msg thinking-msg"
-            :class="{ collapsed: collapsed.has(idx) }"
-            @click="toggleCollapse(idx)"
-          >{{ log.message }}</span>
-          <span v-else class="log-msg">{{ log.message }}</span>
-        </div>
-        <div v-if="filteredLogs.length === 0" class="log-empty">暂无日志</div>
-      </div>
-    </div>
-
-    <!-- Right: Wakeup tasks -->
-    <div class="panel panel-ctrl">
-      <div class="panel-header">
-        <span class="panel-title">唤醒任务</span>
-        <el-tag type="info" size="small">{{ wakeupTasks.length }}</el-tag>
-      </div>
-      <div class="ctrl-body">
-        <div class="wakeup-list">
-          <div v-for="t in wakeupTasks" :key="t.task_id" class="wakeup-row">
-            <span class="wakeup-symbol">{{ t.symbol }}</span>
-            <span class="wakeup-time">{{ fmtWakeup(t.scheduled_time) }}</span>
-            <el-tag size="small" :type="t.status === 'running' ? 'warning' : 'info'">{{ t.status }}</el-tag>
+        <!-- Video -->
+        <div class="flex-1 relative bg-[#111] flex items-center justify-center overflow-hidden min-h-0">
+          <canvas ref="videoCanvas" class="max-w-full max-h-full object-contain" :class="videoReady ? 'block' : 'hidden'" />
+          <div v-if="!videoReady" class="flex flex-col items-center gap-2.5 text-[#888] text-xs">
+            <template v-if="videoActive">
+              <Loader2 class="w-8 h-8 text-blue-500 animate-spin" />
+              <span>等待视频流...</span>
+            </template>
+            <template v-else>
+              <Video class="w-8 h-8 text-[#c0c4cc]" />
+              <span>连接设备后可查看屏幕</span>
+            </template>
           </div>
-          <div v-if="wakeupTasks.length === 0" class="hint-text">无待执行唤醒任务</div>
+          <div v-if="!webCodecsSupported" class="absolute bottom-1.5 left-0 right-0 text-center text-[11px] text-yellow-400 bg-black/50 py-0.5 px-1">
+            浏览器不支持 WebCodecs（需 Chrome 94+）
+          </div>
         </div>
       </div>
-    </div>
 
-    </div><!-- end main-content -->
+      <!-- Middle: Logs -->
+      <div class="flex flex-col flex-1 overflow-hidden border-r border-border bg-background">
+        <div class="flex items-center justify-between px-3 py-2 border-b border-border bg-muted/30 flex-shrink-0">
+          <span class="text-[13px] font-semibold">运行日志</span>
+          <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1.5">
+              <Switch v-model="autoScroll" />
+              <span class="text-xs text-muted-foreground">自动滚动</span>
+            </div>
+            <Button size="sm" variant="outline" @click="scrollToBottom">底部</Button>
+          </div>
+        </div>
+
+        <!-- Filter tabs -->
+        <div class="flex flex-wrap gap-1 px-2.5 py-1.5 border-b border-border bg-muted/20 flex-shrink-0">
+          <span
+            v-for="f in logFilters"
+            :key="f.key"
+            :class="getFilterChipClass(f.key)"
+            @click="toggleFilter(f.key)"
+          >{{ f.label }}</span>
+        </div>
+
+        <!-- Log entries -->
+        <div class="flex-1 overflow-y-auto bg-[#f8f9fb] dark:bg-neutral-900 font-mono text-xs py-0.5" ref="logBody">
+          <div
+            v-for="(log, idx) in filteredLogs"
+            :key="idx"
+            class="flex items-baseline gap-1.5 px-2.5 py-0.5 border-b border-[#eef0f4] dark:border-neutral-800 hover:bg-[#eef2f8] dark:hover:bg-neutral-800 leading-[1.55]"
+          >
+            <span class="flex-shrink-0 text-[#adb5bd] text-[11px] min-w-[88px]">{{ fmtTime(log.time) }}</span>
+            <span :class="getLogTypeClass(log.type)">{{ log.type }}</span>
+            <span
+              v-if="log.type === 'thinking'"
+              :class="['flex-1 text-[#b85c00] break-all whitespace-pre-wrap word-break-all cursor-pointer', collapsed.has(idx) ? 'whitespace-nowrap overflow-hidden text-ellipsis block' : '']"
+              @click="toggleCollapse(idx)"
+            >{{ log.message }}</span>
+            <span v-else class="flex-1 text-[#495057] dark:text-neutral-300 break-all whitespace-pre-wrap">{{ log.message }}</span>
+          </div>
+          <div v-if="filteredLogs.length === 0" class="text-center text-[#adb5bd] text-xs py-10">暂无日志</div>
+        </div>
+      </div>
+
+      <!-- Right: Wakeup tasks -->
+      <div class="flex flex-col overflow-hidden w-[220px] min-w-[180px] bg-background">
+        <div class="flex items-center justify-between px-3 py-2 border-b border-border bg-muted/30 flex-shrink-0">
+          <span class="text-[13px] font-semibold">唤醒任务</span>
+          <Badge variant="secondary">{{ wakeupTasks.length }}</Badge>
+        </div>
+        <div class="flex-1 overflow-y-auto py-1">
+          <div v-for="t in wakeupTasks" :key="t.task_id" class="flex items-center gap-1.5 px-3 py-1.5 border-b border-[#f0f2f5] dark:border-neutral-800">
+            <span class="font-mono font-semibold text-foreground min-w-[64px]">{{ t.symbol }}</span>
+            <span class="flex-1 text-muted-foreground text-[11px]">{{ fmtWakeup(t.scheduled_time) }}</span>
+            <Badge :variant="t.status === 'running' ? 'warning' : 'secondary'" class="text-xs">{{ t.status }}</Badge>
+          </div>
+          <div v-if="wakeupTasks.length === 0" class="text-center text-muted-foreground text-xs py-4">无待执行唤醒任务</div>
+        </div>
+      </div>
+
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, reactive, onMounted, onUnmounted, nextTick, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { Monitor, VideoPlay, Loading } from '@element-plus/icons-vue'
+import { Monitor, Video, Loader2 } from 'lucide-vue-next'
+import { Button, Badge, Switch } from '@/components/ui'
+import { useToast } from '@/components/ui/use-toast.js'
 import request from '@/utils/request'
+
+const { toast } = useToast()
 
 // ---- WebSocket URL ----
 function wsUrl(path) {
@@ -181,12 +178,12 @@ async function connectDevice() {
     if (res.success) {
       deviceConnected.value = true
       connectedSerial.value = selectedSerial.value
-      ElMessage.success('设备已连接')
+      toast({ title: '设备已连接' })
       startVideo()
     } else {
-      ElMessage.error(res.error || '连接失败')
+      toast({ title: res.error || '连接失败', variant: 'destructive' })
     }
-  } catch (e) { ElMessage.error(e.message || '连接失败') }
+  } catch (e) { toast({ title: e.message || '连接失败', variant: 'destructive' }) }
   finally { connecting.value = false }
 }
 
@@ -213,7 +210,7 @@ let _ppsNal = null   // raw PPS bytes (no start code)
 let _frameTs = 0     // monotonic timestamp counter (microseconds)
 
 function startVideo() {
-  if (!webCodecsSupported.value) { ElMessage.warning('需要 Chrome 94+'); return }
+  if (!webCodecsSupported.value) { toast({ title: '需要 Chrome 94+', variant: 'warning' }); return }
   _configured = false
   _videoWidth = 720
   _videoHeight = 1280
@@ -251,7 +248,7 @@ function startVideo() {
     feedFrame(new Uint8Array(ev.data))
   }
   videoWs.onclose = () => { videoActive.value = false; videoReady.value = false }
-  videoWs.onerror = () => ElMessage.error('视频连接失败')
+  videoWs.onerror = () => toast({ title: '视频连接失败', variant: 'destructive' })
   videoActive.value = true
 }
 
@@ -440,7 +437,7 @@ const wakeupTasks = ref([])
 let statusTimer = null
 
 const statusLabel = computed(() => ({ idle:'空闲', running:'运行中', completed:'已完成', error:'异常' }[serviceStatus.value] || serviceStatus.value))
-const statusTag = computed(() => ({ idle:'info', running:'success', completed:'', error:'danger' }[serviceStatus.value] || 'info'))
+const statusTag = computed(() => ({ idle:'secondary', running:'success', completed:'default', error:'destructive' }[serviceStatus.value] || 'secondary'))
 
 async function fetchStatus() {
   try {
@@ -459,23 +456,23 @@ async function fetchStatus() {
 async function startTrading() {
   try {
     const res = await request({ url: '/trading/start', method: 'post', data: {} })
-    if (res.success) { serviceRunning.value = true; serviceStatus.value = 'running'; ElMessage.success('已启动') }
-    else ElMessage.error(res.error || '启动失败')
-  } catch (e) { ElMessage.error(e.message || '启动失败') }
+    if (res.success) { serviceRunning.value = true; serviceStatus.value = 'running'; toast({ title: '已启动' }) }
+    else toast({ title: res.error || '启动失败', variant: 'destructive' })
+  } catch (e) { toast({ title: e.message || '启动失败', variant: 'destructive' }) }
 }
 
 async function stopTrading() {
   await request({ url: '/trading/stop', method: 'post' }).catch(() => {})
   serviceRunning.value = false; serviceStatus.value = 'idle'
-  ElMessage.info('已停止')
+  toast({ title: '已停止' })
 }
 
 async function clearData(scope) {
   const labels = { logs:'日志', decisions:'决策记录', all:'全部数据' }
-  try { await ElMessageBox.confirm(`确认清除${labels[scope]}？`, '提示', { type: 'warning' }) } catch { return }
+  if (!confirm(`确认清除${labels[scope]}？`)) return
   await request({ url: `/trading/history?scope=${scope}`, method: 'delete' }).catch(() => {})
   if (scope !== 'decisions') logs.value = []
-  ElMessage.success('已清除')
+  toast({ title: '已清除' })
 }
 
 function fmtWakeup(iso) {
@@ -483,6 +480,36 @@ function fmtWakeup(iso) {
   const d = new Date(iso)
   return `${(d.getMonth()+1).toString().padStart(2,'0')}-${d.getDate().toString().padStart(2,'0')} ` +
     d.toLocaleTimeString('zh-CN', { hour12:false, hour:'2-digit', minute:'2-digit' })
+}
+
+// ---- Styling helpers ----
+function getFilterChipClass(key) {
+  const isActive = activeFilters.has(key)
+  const base = 'px-2.5 py-0.5 rounded-full cursor-pointer text-[11px] border select-none transition-all'
+  if (!isActive) return `${base} border-border text-muted-foreground bg-background`
+  const activeMap = {
+    all: 'border-border bg-muted/50 text-foreground',
+    thinking: 'border-yellow-400 bg-yellow-50 text-yellow-800 dark:bg-yellow-950/50 dark:text-yellow-300',
+    tool: 'border-blue-400 bg-blue-50 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300',
+    decision: 'border-green-400 bg-green-50 text-green-800 dark:bg-green-950/50 dark:text-green-300',
+    risk: 'border-orange-400 bg-orange-50 text-orange-800 dark:bg-orange-950/50 dark:text-orange-300',
+    error: 'border-red-400 bg-red-50 text-red-800 dark:bg-red-950/50 dark:text-red-300',
+    system: 'border-gray-400 bg-gray-50 text-gray-700 dark:bg-gray-800 dark:text-gray-300',
+  }
+  return `${base} ${activeMap[key] || 'border-border bg-muted text-foreground'}`
+}
+
+function getLogTypeClass(type) {
+  const base = 'flex-shrink-0 w-[50px] text-[10px] text-center rounded px-0.5'
+  const map = {
+    thinking: `${base} text-[#b85c00] bg-[#fdebd0]`,
+    tool: `${base} text-[#1a5fa8] bg-[#d6eaf8]`,
+    decision: `${base} text-[#1a7a4e] bg-[#d5f5e3]`,
+    risk: `${base} text-[#8a6f00] bg-[#fef9e7]`,
+    error: `${base} text-[#c0392b] bg-[#fce4e4]`,
+    system: `${base} text-[#4a6741] bg-[#eafaf1]`,
+  }
+  return map[type] || `${base} text-[#6c757d] bg-[#e9ecef]`
 }
 
 // ---- Lifecycle ----
@@ -502,176 +529,3 @@ onUnmounted(() => {
   stopVideo()
 })
 </script>
-
-<style scoped>
-.trading-page {
-  display: flex;
-  flex-direction: column;
-  height: calc(100vh - 52px);
-  overflow: hidden;
-  font-size: 13px;
-}
-
-/* ---- Top bar ---- */
-.top-bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 10px 16px;
-  background: #fff;
-  border-bottom: 1px solid #e4e7ed;
-  flex-shrink: 0;
-}
-.top-bar-left  { display: flex; align-items: center; min-width: 120px; }
-.top-bar-center { display: flex; gap: 8px; flex: 1; justify-content: center; }
-.top-bar-right { display: flex; gap: 6px; }
-.top-title { font-size: 14px; font-weight: 600; color: #303133; }
-
-/* ---- Main content row ---- */
-.main-content {
-  display: flex;
-  flex: 1;
-  overflow: hidden;
-}
-
-/* ---- Panel base ---- */
-.panel { display: flex; flex-direction: column; overflow: hidden; }
-
-.panel-device { width: 300px; min-width: 240px; border-right: 1px solid #e4e7ed; background: #fff; }
-.panel-logs   { flex: 1; border-right: 1px solid #e4e7ed; background: #fff; }
-.panel-ctrl   { width: 220px; min-width: 180px; background: #fff; }
-
-.panel-header {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 12px;
-  border-bottom: 1px solid #e4e7ed;
-  background: #fafafa;
-  flex-shrink: 0;
-}
-.panel-title { font-size: 13px; font-weight: 600; color: #303133; }
-
-/* ---- Device panel ---- */
-.device-list {
-  flex-shrink: 0;
-  max-height: 120px;
-  overflow-y: auto;
-  border-bottom: 1px solid #f0f2f5;
-}
-.device-item {
-  display: flex; align-items: center; gap: 8px;
-  padding: 7px 12px; cursor: pointer; transition: background .12s;
-}
-.device-item:hover  { background: #f5f7fa; }
-.device-item.selected { background: #ecf5ff; }
-.device-serial { font-family: monospace; font-size: 12px; color: #303133; flex: 1; }
-
-.device-actions {
-  padding: 8px 12px;
-  border-bottom: 1px solid #f0f2f5;
-  flex-shrink: 0;
-}
-.serial-tag { font-family: monospace; font-size: 11px; max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
-
-/* ---- Video ---- */
-.video-wrap {
-  flex: 1;
-  position: relative;
-  background: #111;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  min-height: 0;
-}
-.video-canvas {
-  max-width: 100%; max-height: 100%;
-  object-fit: contain;
-  display: none;
-}
-.video-canvas.visible { display: block; }
-
-.video-overlay {
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  color: #888; font-size: 12px;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-.spin { animation: spin 1s linear infinite; }
-
-.no-webcodecs {
-  position: absolute; bottom: 6px; left: 0; right: 0;
-  text-align: center; font-size: 11px; color: #e6a23c;
-  background: rgba(0,0,0,.5); padding: 3px;
-}
-
-/* ---- Logs panel ---- */
-.filter-bar {
-  display: flex; flex-wrap: wrap; gap: 4px;
-  padding: 7px 10px;
-  border-bottom: 1px solid #e4e7ed;
-  background: #fafafa;
-  flex-shrink: 0;
-}
-.filter-chip {
-  padding: 2px 10px; border-radius: 12px; cursor: pointer;
-  font-size: 11px; border: 1px solid #dcdfe6; color: #909399;
-  background: #fff;
-  transition: all .15s; user-select: none;
-}
-.filter-chip.active            { background: #f0f2f5; color: #303133; border-color: #c0c4cc; }
-.filter-chip.chip-thinking.active { color: #b85c00; border-color: #e6a23c; background: #fdf6ec; }
-.filter-chip.chip-tool.active     { color: #1a5fa8; border-color: #409eff; background: #ecf5ff; }
-.filter-chip.chip-decision.active { color: #1a7a4e; border-color: #67c23a; background: #f0f9eb; }
-.filter-chip.chip-risk.active     { color: #8a6f00; border-color: #e6a23c; background: #fdf6ec; }
-.filter-chip.chip-error.active    { color: #c0392b; border-color: #f56c6c; background: #fef0f0; }
-.filter-chip.chip-system.active   { color: #4a6741; border-color: #909399; background: #f4f4f5; }
-
-.log-body {
-  flex: 1; overflow-y: auto;
-  padding: 2px 0;
-  background: #f8f9fb;
-  font-family: 'SF Mono', 'Fira Code', monospace;
-  font-size: 12px;
-}
-
-.log-row {
-  display: flex; align-items: baseline; gap: 6px;
-  padding: 3px 10px;
-  border-bottom: 1px solid #eef0f4;
-  line-height: 1.55;
-}
-.log-row:hover { background: #eef2f8; }
-
-.log-time {
-  flex-shrink: 0; color: #adb5bd; font-size: 11px; min-width: 88px;
-}
-.log-type {
-  flex-shrink: 0; width: 50px; font-size: 10px; text-align: center;
-  border-radius: 3px; padding: 0 3px;
-  background: #e9ecef; color: #6c757d;
-}
-.type-thinking { color: #b85c00; background: #fdebd0; }
-.type-tool     { color: #1a5fa8; background: #d6eaf8; }
-.type-decision { color: #1a7a4e; background: #d5f5e3; }
-.type-risk     { color: #8a6f00; background: #fef9e7; }
-.type-error    { color: #c0392b; background: #fce4e4; }
-.type-system   { color: #4a6741; background: #eafaf1; }
-
-.log-msg {
-  flex: 1; color: #495057; word-break: break-all; white-space: pre-wrap;
-}
-.thinking-msg { color: #b85c00; cursor: pointer; }
-.thinking-msg.collapsed {
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block;
-}
-.log-empty { color: #adb5bd; text-align: center; padding: 40px; font-size: 12px; }
-
-/* ---- Right panel ---- */
-.ctrl-body { flex: 1; overflow-y: auto; padding: 8px 0; }
-
-.wakeup-list { }
-.wakeup-row  { display: flex; align-items: center; gap: 6px; padding: 7px 12px; border-bottom: 1px solid #f0f2f5; }
-.wakeup-symbol { font-family: monospace; font-weight: 600; color: #303133; min-width: 64px; }
-.wakeup-time { flex: 1; color: #909399; font-size: 11px; }
-
-.hint-text { text-align: center; color: #c0c4cc; font-size: 12px; padding: 16px 0; }
-</style>

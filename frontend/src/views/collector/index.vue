@@ -1,358 +1,160 @@
 <template>
-  <div class="collector-service-container">
-    <el-card class="box-card">
-      <template #header>
-        <div class="card-header">
-          <span class="title">采集服务监控</span>
-          <el-tag :type="status.is_running ? 'success' : 'info'" size="large">
-            <el-icon><component :is="status.is_running ? 'VideoPlay' : 'VideoPause'" /></el-icon>
-            {{ status.is_running ? '自动运行中' : '未运行' }}
-          </el-tag>
-        </div>
-      </template>
-
-      <!-- 服务状态概览 -->
-      <el-row :gutter="20" class="status-cards">
-        <el-col :span="6">
-          <el-statistic title="启用任务数" :value="status.enabled_tasks_count">
-            <template #suffix>
-              <el-icon><Setting /></el-icon>
-            </template>
-          </el-statistic>
-        </el-col>
-        <el-col :span="6">
-          <el-statistic title="运行中任务" :value="status.running_tasks_count">
-            <template #suffix>
-              <el-icon><VideoPlay /></el-icon>
-            </template>
-          </el-statistic>
-        </el-col>
-        <el-col :span="6">
-          <el-statistic title="采集次数" :value="status.total_runs">
-            <template #suffix>
-              <el-icon><Document /></el-icon>
-            </template>
-          </el-statistic>
-        </el-col>
-        <el-col :span="6">
-          <el-statistic title="采集新闻数" :value="status.total_collected">
-            <template #suffix>
-              <el-icon><DataLine /></el-icon>
-            </template>
-          </el-statistic>
-        </el-col>
-      </el-row>
-
-      <!-- 控制按钮 -->
-      <div class="control-panel">
-        <el-button
-          type="primary"
-          size="large"
-          @click="handleCollectNow"
-          :loading="collecting"
-        >
-          <el-icon><Document /></el-icon>
-          {{ collecting ? '采集中...' : '立即采集' }}
-        </el-button>
-
-        <el-button 
-          size="large" 
-          @click="$router.push('/collector-tasks')"
-        >
-          <el-icon><Setting /></el-icon>
-          管理采集任务
-        </el-button>
+  <div class="p-6 space-y-6">
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-semibold">采集服务监控</h1>
+        <p class="text-sm text-muted-foreground mt-0.5">新闻采集服务实时状态</p>
       </div>
+      <Badge :variant="status.is_running ? 'success' : 'secondary'" class="px-2.5 py-1">
+        <span :class="['w-1.5 h-1.5 rounded-full mr-1.5 inline-block', status.is_running ? 'bg-success' : 'bg-muted-foreground']" />
+        {{ status.is_running ? '自动运行中' : '未运行' }}
+      </Badge>
+    </div>
 
-      <!-- 最近采集记录 -->
-      <div class="recent-section">
-        <div class="section-title">
-          <el-icon><List /></el-icon>
-          最近采集记录
-        </div>
+    <!-- Stats -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <Card class="p-4 text-center">
+        <div class="text-2xl font-bold tabular-nums">{{ status.enabled_tasks_count }}</div>
+        <div class="text-xs text-muted-foreground mt-1">启用任务数</div>
+      </Card>
+      <Card class="p-4 text-center">
+        <div class="text-2xl font-bold tabular-nums text-success">{{ status.running_tasks_count }}</div>
+        <div class="text-xs text-muted-foreground mt-1">运行中任务</div>
+      </Card>
+      <Card class="p-4 text-center">
+        <div class="text-2xl font-bold tabular-nums text-primary">{{ status.total_runs }}</div>
+        <div class="text-xs text-muted-foreground mt-1">采集次数</div>
+      </Card>
+      <Card class="p-4 text-center">
+        <div class="text-2xl font-bold tabular-nums text-warning">{{ status.total_collected }}</div>
+        <div class="text-xs text-muted-foreground mt-1">采集新闻数</div>
+      </Card>
+    </div>
 
-        <el-timeline>
-          <el-timeline-item
-            v-for="task in recentTasks"
-            :key="task.task_id"
-            :timestamp="task.updated_at"
-            placement="top"
-            :type="getTaskType(task.status)"
-          >
-            <el-card>
-              <div class="task-item">
-                <span>任务：{{ task.task_name || task.task_id.substring(0, 8) + '...' }}</span>
-                <el-tag :type="getTaskType(task.status)" size="small">
-                  {{ getTaskStatusText(task.status) }}
-                </el-tag>
-              </div>
-              <div v-if="task.news_count" class="task-detail">
-                采集新闻：{{ task.news_count }} 条
-              </div>
-              <div v-if="task.error" class="task-error">
-                错误：{{ task.error }}
-              </div>
-            </el-card>
-          </el-timeline-item>
-        </el-timeline>
+    <!-- Controls -->
+    <div class="flex gap-3">
+      <Button @click="handleCollectNow" :loading="collecting">
+        <FileText class="w-4 h-4 mr-1" />
+        {{ collecting ? '采集中...' : '立即采集' }}
+      </Button>
+      <Button variant="outline" @click="$router.push('/collector-tasks')">
+        <Settings class="w-4 h-4 mr-1" />
+        管理采集任务
+      </Button>
+    </div>
 
-        <el-empty v-if="recentTasks.length === 0" description="暂无采集记录" />
+    <!-- Recent Tasks -->
+    <div class="space-y-2">
+      <h2 class="text-sm font-semibold flex items-center gap-2">
+        <List class="w-4 h-4" />
+        最近采集记录
+      </h2>
+      <div v-if="recentTasks.length === 0" class="text-center py-8 text-muted-foreground">暂无采集记录</div>
+      <div v-else class="space-y-2">
+        <Card v-for="task in recentTasks" :key="task.task_id" class="p-3">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="font-medium text-sm">{{ task.task_name || task.task_id.substring(0, 8) + '...' }}</span>
+              <div v-if="task.news_count" class="text-xs text-muted-foreground mt-0.5">采集新闻：{{ task.news_count }} 条</div>
+              <div v-if="task.error" class="text-xs text-destructive mt-0.5">错误：{{ task.error }}</div>
+            </div>
+            <div class="flex items-center gap-2">
+              <Badge :variant="getTaskVariant(task.status)">{{ getTaskStatusText(task.status) }}</Badge>
+              <span class="text-xs text-muted-foreground">{{ task.updated_at }}</span>
+            </div>
+          </div>
+        </Card>
       </div>
+    </div>
 
-      <!-- 运行中任务 -->
-      <div class="running-section" v-if="runningTasks.length > 0">
-        <div class="section-title">
-          <el-icon><VideoPlay /></el-icon>
-          运行中任务
-        </div>
-
-        <el-table :data="runningTasks" stripe style="width: 100%">
-          <el-table-column prop="name" label="任务名称" min-width="150" />
-          <el-table-column prop="task_type" label="类型" width="100">
-            <template #default="{ row }">
-              <el-tag :type="getTypeTag(row.task_type)" size="small">
-                {{ getTypeLabel(row.task_type) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="target_name" label="目标" min-width="150" />
-          <el-table-column label="开始时间" width="180">
-            <template #default="{ row }">
-              {{ formatDateTime(row.start_time) }}
-            </template>
-          </el-table-column>
-          <el-table-column label="运行时长" width="100">
-            <template #default="{ row }">
-              {{ formatRunningTime(row.start_time) }}
-            </template>
-          </el-table-column>
-        </el-table>
+    <!-- Running Tasks -->
+    <div v-if="runningTasks.length > 0" class="space-y-2">
+      <h2 class="text-sm font-semibold flex items-center gap-2">
+        <Play class="w-4 h-4 text-success" />
+        运行中任务
+      </h2>
+      <div class="rounded-md border border-border overflow-hidden">
+        <table class="w-full text-sm">
+          <thead class="bg-muted/50">
+            <tr>
+              <th class="px-4 py-2 text-left font-medium text-muted-foreground">任务名称</th>
+              <th class="px-4 py-2 text-left font-medium text-muted-foreground w-20">类型</th>
+              <th class="px-4 py-2 text-left font-medium text-muted-foreground">目标</th>
+              <th class="px-4 py-2 text-left font-medium text-muted-foreground w-36">开始时间</th>
+              <th class="px-4 py-2 text-left font-medium text-muted-foreground w-24">运行时长</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in runningTasks" :key="row.id" class="border-t border-border hover:bg-muted/30">
+              <td class="px-4 py-2 font-medium">{{ row.name }}</td>
+              <td class="px-4 py-2"><Badge :variant="getTypeVariant(row.task_type)">{{ getTypeLabel(row.task_type) }}</Badge></td>
+              <td class="px-4 py-2 text-muted-foreground">{{ row.target_name }}</td>
+              <td class="px-4 py-2 text-xs text-muted-foreground">{{ formatDateTime(row.start_time) }}</td>
+              <td class="px-4 py-2 text-xs text-muted-foreground">{{ formatRunningTime(row.start_time) }}</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-    </el-card>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted, onUnmounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { VideoPlay, VideoPause, Timer, Document, DataLine, Warning, List, Setting } from '@element-plus/icons-vue'
+import { useToast } from '@/components/ui/use-toast.js'
+import { FileText, Settings, List, Play } from 'lucide-vue-next'
+import { Button, Badge, Card } from '@/components/ui'
 import axios from 'axios'
 
-// 服务状态
-const status = reactive({
-  is_running: false,
-  enabled_tasks_count: 0,
-  running_tasks_count: 0,
-  total_tasks_count: 0,
-  total_runs: 0,
-  total_collected: 0,
-  success_rate: 0,
-  last_run: null
-})
+const { toast } = useToast()
+const router = { push: (path) => { window.location.href = path } }
 
+const status = reactive({ is_running: false, enabled_tasks_count: 0, running_tasks_count: 0, total_tasks_count: 0, total_runs: 0, total_collected: 0, success_rate: 0, last_run: null })
 const recentTasks = ref([])
 const runningTasks = ref([])
 const collecting = ref(false)
 
-// 加载服务状态
 const loadStatus = async () => {
-  try {
-    const res = await axios.get('/api/collector/status')
-    Object.assign(status, res.data)
-  } catch (error) {
-    console.error('加载状态失败:', error)
-  }
+  try { const res = await axios.get('/api/collector/status'); Object.assign(status, res.data) } catch (e) {}
 }
-
-// 加载最近任务
 const loadRecentTasks = async () => {
-  try {
-    const res = await axios.get('/api/collector-tasks/recent')
-    recentTasks.value = res.data.tasks || []
-  } catch (error) {
-    console.error('加载最近任务失败:', error)
-  }
+  try { const res = await axios.get('/api/collector-tasks/recent'); recentTasks.value = res.data.tasks || [] } catch (e) {}
 }
-
-// 加载运行中任务
 const loadRunningTasks = async () => {
   try {
     const res = await axios.get('/api/tasks/list')
-    runningTasks.value = (res.data.tasks || []).filter(task => task.is_running)
-  } catch (error) {
-    console.error('加载运行中任务失败:', error)
-  }
+    runningTasks.value = (res.data.tasks || []).filter(t => t.is_running)
+  } catch (e) {}
 }
 
-// 立即采集
 const handleCollectNow = async () => {
+  collecting.value = true
   try {
-    collecting.value = true
     const res = await axios.post('/api/collector/collect-now')
-    ElMessage.success(res.data.message || '采集完成')
-    await loadStatus()
-    await loadRecentTasks()
+    toast({ title: res.data.message || '采集完成' })
+    await loadStatus(); await loadRecentTasks()
   } catch (error) {
-    ElMessage.error('采集失败：' + error.response?.data?.detail || error.message)
-  } finally {
-    collecting.value = false
-  }
+    toast({ title: '采集失败', variant: 'destructive' })
+  } finally { collecting.value = false }
 }
 
-// 获取任务状态文本
-const getTaskStatusText = (status) => {
-  const map = {
-    'pending': '等待中',
-    'running': '运行中',
-    'success': '成功',
-    'failed': '失败'
-  }
-  return map[status] || status
-}
-
-// 获取任务类型
-const getTaskType = (status) => {
-  const map = {
-    'pending': 'info',
-    'running': 'warning',
-    'success': 'success',
-    'failed': 'danger'
-  }
-  return map[status] || 'info'
-}
-
-// 获取类型标签
-const getTypeTag = (type) => {
-  const map = {
-    'stock': '',
-    'sector': 'warning',
-    'market': 'success'
-  }
-  return map[type] || ''
-}
-
-// 获取类型文本
-const getTypeLabel = (type) => {
-  const map = {
-    'stock': '个股',
-    'sector': '板块',
-    'market': '市场'
-  }
-  return map[type] || type
-}
-
-// 格式化日期时间
-const formatDateTime = (dateTime) => {
-  if (!dateTime) return '-'
-  const date = new Date(dateTime)
-  return date.toLocaleString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit'
-  })
-}
-
-// 格式化运行时间
+const getTaskStatusText = (s) => ({ pending: '等待中', running: '运行中', success: '成功', failed: '失败' }[s] || s)
+const getTaskVariant = (s) => ({ pending: 'secondary', running: 'warning', success: 'success', failed: 'destructive' }[s] || 'secondary')
+const getTypeVariant = (t) => ({ stock: 'default', sector: 'warning', market: 'success' }[t] || 'secondary')
+const getTypeLabel = (t) => ({ stock: '个股', sector: '板块', market: '市场' }[t] || t)
+const formatDateTime = (dt) => { if (!dt) return '-'; return new Date(dt).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) }
 const formatRunningTime = (startTime) => {
   if (!startTime) return '-'
-  const start = new Date(startTime)
-  const now = new Date()
-  const diff = Math.floor((now - start) / 1000) // 秒数
-  
+  const diff = Math.floor((Date.now() - new Date(startTime)) / 1000)
   if (diff < 60) return `${diff}秒`
   if (diff < 3600) return `${Math.floor(diff / 60)}分钟`
   return `${Math.floor(diff / 3600)}小时${Math.floor((diff % 3600) / 60)}分钟`
 }
 
-// 定时刷新
 let refreshInterval = null
 onMounted(() => {
-  loadStatus()
-  loadRecentTasks()
-  loadRunningTasks()
-  
-  // 每 10 秒刷新一次状态
-  refreshInterval = setInterval(() => {
-    loadStatus()
-    loadRunningTasks()
-  }, 10000)
+  loadStatus(); loadRecentTasks(); loadRunningTasks()
+  refreshInterval = setInterval(() => { loadStatus(); loadRunningTasks() }, 10000)
 })
-
-onUnmounted(() => {
-  if (refreshInterval) {
-    clearInterval(refreshInterval)
-  }
-})
+onUnmounted(() => { if (refreshInterval) clearInterval(refreshInterval) })
 </script>
-
-<style scoped lang="scss">
-.collector-service-container {
-  padding: 20px;
-}
-
-.box-card {
-  margin-bottom: 20px;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  
-  .title {
-    font-size: 18px;
-    font-weight: bold;
-  }
-}
-
-.status-cards {
-  margin-bottom: 20px;
-  
-  .el-statistic {
-    background: #f5f7fa;
-    padding: 15px;
-    border-radius: 4px;
-  }
-}
-
-.control-panel {
-  margin-bottom: 20px;
-  display: flex;
-  gap: 10px;
-}
-
-.recent-section,
-.running-section {
-  margin-top: 20px;
-  
-  .section-title {
-    font-size: 16px;
-    font-weight: bold;
-    margin-bottom: 15px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-}
-
-.task-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.task-detail {
-  font-size: 13px;
-  color: #606266;
-  margin-top: 5px;
-}
-
-.task-error {
-  font-size: 13px;
-  color: #f56c6c;
-  margin-top: 5px;
-}
-</style>

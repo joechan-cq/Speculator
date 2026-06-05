@@ -1,246 +1,252 @@
 <template>
-  <div class="debug-page">
-    <el-card class="main-card">
-      <template #header>
-        <div class="header">
-          <span class="title">LLM & Tool 调试台</span>
-          <div class="header-actions">
-            <el-button :icon="Refresh" @click="clearChat" :disabled="loading">
-              清空对话
-            </el-button>
-            <el-button type="primary" :icon="Setting" @click="showSettings = true">
-              设置
-            </el-button>
-          </div>
-        </div>
-      </template>
+  <div class="flex flex-col overflow-hidden p-4 gap-4" style="height: calc(100vh - 52px)">
+    <!-- Header -->
+    <div class="flex items-center justify-between flex-shrink-0">
+      <h1 class="text-lg font-bold">LLM &amp; Tool 调试台</h1>
+      <div class="flex gap-2">
+        <Button variant="outline" :disabled="loading" @click="clearChat">
+          <RefreshCw class="w-4 h-4 mr-1" />
+          清空对话
+        </Button>
+        <Button @click="showSettings = true">
+          <Settings class="w-4 h-4 mr-1" />
+          设置
+        </Button>
+      </div>
+    </div>
 
-      <!-- 消息列表 -->
-      <div class="chat-container" ref="chatContainerRef">
-        <div v-if="messages.length === 0" class="empty-state">
-          <el-empty description="发送消息开始对话" />
+    <!-- Chat area -->
+    <div class="flex-1 overflow-y-auto border border-border rounded-md bg-muted/10 px-5 py-4 space-y-5" ref="chatContainerRef">
+      <div v-if="messages.length === 0" class="flex flex-col items-center justify-center h-full text-muted-foreground">
+        <MessageSquare class="w-8 h-8 mb-3 opacity-20" />
+        <p class="text-sm">发送消息开始对话</p>
+      </div>
+
+      <div v-for="(msg, index) in messages" :key="index" :class="['flex gap-3', msg.role === 'user' ? 'flex-row-reverse' : '']">
+        <!-- Avatar -->
+        <div class="w-9 h-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
+          <User v-if="msg.role === 'user'" class="w-5 h-5 text-muted-foreground" />
+          <Cpu v-else class="w-5 h-5 text-muted-foreground" />
         </div>
-        <div
-          v-for="(msg, index) in messages"
-          :key="index"
-          :class="['message', msg.role]"
-        >
-          <div class="message-avatar">
-            <el-icon v-if="msg.role === 'user'"><User /></el-icon>
-            <el-icon v-else><Cpu /></el-icon>
+
+        <!-- Content bubble -->
+        <div :class="['max-w-[70%] rounded-xl px-4 py-3 text-sm leading-relaxed', msg.role === 'user' ? 'bg-primary text-primary-foreground rounded-tr-sm' : 'bg-muted/50 rounded-tl-sm']">
+          <!-- Image -->
+          <div v-if="msg.image" class="mb-2">
+            <img :src="msg.image" class="max-w-[300px] max-h-[200px] rounded-lg object-contain" />
           </div>
-          <div class="message-content">
-            <div v-if="msg.image" class="message-image">
-              <el-image :src="msg.image" fit="contain" style="max-width: 300px; max-height: 200px; border-radius: 8px;" />
+
+          <!-- Text content (markdown) -->
+          <div class="message-text prose-sm" v-html="renderMarkdown(msg.content)"></div>
+
+          <!-- Tool calls -->
+          <div v-if="msg.tool_calls && msg.tool_calls.length > 0" class="mt-2.5 pt-2.5 border-t border-border/50 space-y-1.5">
+            <div v-for="(tc, idx) in msg.tool_calls" :key="idx" class="flex items-center gap-2">
+              <Badge variant="warning" class="text-xs">{{ tc.tool }}</Badge>
+              <span class="text-xs text-muted-foreground font-mono truncate">{{ tc.args }}</span>
             </div>
-            <div class="message-text" v-html="renderMarkdown(msg.content)"></div>
-            <div v-if="msg.tool_calls && msg.tool_calls.length > 0" class="tool-calls">
-              <div
-                v-for="(tc, idx) in msg.tool_calls"
-                :key="idx"
-                class="tool-call-item"
-              >
-                <el-tag type="warning" size="small">{{ tc.tool }}</el-tag>
-                <span class="tool-args">{{ tc.args }}</span>
-              </div>
-            </div>
-            <div v-if="msg.tool_results && msg.tool_results.length > 0" class="tool-results">
-              <div
-                v-for="(tr, idx) in msg.tool_results"
-                :key="idx"
-                class="tool-result-item"
-              >
-                <el-tag :type="tr.success ? 'success' : 'danger'" size="small">
-                  {{ tr.tool }}
-                </el-tag>
-                <!-- K 线预测结果特殊展示 -->
-                <div v-if="isKlinePrediction(tr)" class="kline-prediction-card">
-                  <div class="prediction-header">
-                    <span class="stock-symbol">{{ tr.result.symbol }}</span>
-                    <span class="prediction-period">{{ tr.result.period }} | 预测 {{ tr.result.pred_len }} 根 K 线</span>
-                  </div>
-                  <div class="prediction-metrics">
-                    <div class="metric-item">
-                      <span class="metric-label">最新预测价</span>
-                      <span class="metric-value">{{ tr.result.latest_price }}</span>
-                    </div>
-                    <div class="metric-item">
-                      <span class="metric-label">预测涨跌幅</span>
-                      <span :class="['metric-value', tr.result.total_change >= 0 ? 'positive' : 'negative']">
-                        {{ tr.result.total_change >= 0 ? '+' : '' }}{{ tr.result.total_change }}%
-                      </span>
-                    </div>
-                    <div class="metric-item">
-                      <span class="metric-label">趋势判断</span>
-                      <el-tag :type="getTrendTagType(tr.result.trend)" size="small">
-                        {{ tr.result.trend_desc }}
-                      </el-tag>
-                    </div>
-                  </div>
-                  <el-collapse class="prediction-details">
-                    <el-collapse-item title="查看详细预测数据">
-                      <el-table :data="tr.result.predictions" size="small" stripe max-height="300">
-                        <el-table-column prop="date" label="日期" width="120" />
-                        <el-table-column prop="open" label="开盘" width="80" />
-                        <el-table-column prop="high" label="最高" width="80" />
-                        <el-table-column prop="low" label="最低" width="80" />
-                        <el-table-column prop="close" label="收盘" width="80" />
-                        <el-table-column prop="volume" label="成交量" width="100" />
-                      </el-table>
-                    </el-collapse-item>
-                  </el-collapse>
+          </div>
+
+          <!-- Tool results -->
+          <div v-if="msg.tool_results && msg.tool_results.length > 0" class="mt-2.5 space-y-2">
+            <div v-for="(tr, idx) in msg.tool_results" :key="idx" class="space-y-1">
+              <Badge :variant="tr.success ? 'success' : 'destructive'" class="text-xs">{{ tr.tool }}</Badge>
+
+              <!-- K-line prediction special display -->
+              <div v-if="isKlinePrediction(tr)" class="mt-1.5 p-3 bg-gradient-to-br from-muted/40 to-muted/70 rounded-lg border border-border">
+                <div class="flex justify-between items-center mb-2.5 pb-2 border-b border-border">
+                  <span class="text-base font-bold">{{ tr.result.symbol }}</span>
+                  <span class="text-xs text-muted-foreground">{{ tr.result.period }} | 预测 {{ tr.result.pred_len }} 根 K 线</span>
                 </div>
-                <!-- 其他工具结果原始展示 -->
-                <pre v-else class="result-content">{{ tr.result }}</pre>
+                <div class="flex gap-5 mb-2.5">
+                  <div class="flex flex-col items-center">
+                    <span class="text-xs text-muted-foreground mb-1">最新预测价</span>
+                    <span class="text-base font-bold">{{ tr.result.latest_price }}</span>
+                  </div>
+                  <div class="flex flex-col items-center">
+                    <span class="text-xs text-muted-foreground mb-1">预测涨跌幅</span>
+                    <span :class="['text-base font-bold', tr.result.total_change >= 0 ? 'text-green-600' : 'text-red-500']">
+                      {{ tr.result.total_change >= 0 ? '+' : '' }}{{ tr.result.total_change }}%
+                    </span>
+                  </div>
+                  <div class="flex flex-col items-center">
+                    <span class="text-xs text-muted-foreground mb-1">趋势判断</span>
+                    <Badge :variant="getTrendTagVariant(tr.result.trend)" class="text-xs">{{ tr.result.trend_desc }}</Badge>
+                  </div>
+                </div>
+                <details class="text-xs">
+                  <summary class="cursor-pointer text-primary hover:underline">查看详细预测数据</summary>
+                  <div class="overflow-auto max-h-[250px] mt-1.5">
+                    <table class="w-full text-xs border-collapse">
+                      <thead class="bg-muted/50 sticky top-0">
+                        <tr>
+                          <th class="px-2 py-1 text-left border border-border">日期</th>
+                          <th class="px-2 py-1 text-left border border-border">开盘</th>
+                          <th class="px-2 py-1 text-left border border-border">最高</th>
+                          <th class="px-2 py-1 text-left border border-border">最低</th>
+                          <th class="px-2 py-1 text-left border border-border">收盘</th>
+                          <th class="px-2 py-1 text-left border border-border">成交量</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr v-for="row in tr.result.predictions" :key="row.date" class="border-t border-border hover:bg-muted/30">
+                          <td class="px-2 py-1 border border-border">{{ row.date }}</td>
+                          <td class="px-2 py-1 border border-border">{{ row.open }}</td>
+                          <td class="px-2 py-1 border border-border">{{ row.high }}</td>
+                          <td class="px-2 py-1 border border-border">{{ row.low }}</td>
+                          <td class="px-2 py-1 border border-border">{{ row.close }}</td>
+                          <td class="px-2 py-1 border border-border">{{ row.volume }}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
               </div>
+
+              <!-- Raw result -->
+              <pre v-else class="mt-1 p-2 bg-background border border-border rounded text-xs max-h-[200px] overflow-auto whitespace-pre-wrap break-all">{{ tr.result }}</pre>
             </div>
           </div>
         </div>
-        <div v-if="loading" class="message assistant">
-          <div class="message-avatar">
-            <el-icon><Cpu /></el-icon>
-          </div>
-          <div class="message-content">
-            <div class="message-text thinking">思考中...</div>
-            <el-button 
-              type="danger" 
-              :icon="CircleClose" 
-              size="small" 
-              @click="stopChat"
-              class="stop-button"
-            >
-              停止
-            </el-button>
-          </div>
-        </div>
       </div>
 
-      <!-- 图片预览 -->
-      <div v-if="previewImage" class="image-preview">
-        <el-image :src="previewImage" fit="contain" />
-        <el-icon class="remove-image" @click="removeImage"><Close /></el-icon>
-      </div>
-
-      <!-- 输入框 -->
-      <div class="input-area">
-        <div class="input-wrapper">
-          <el-upload
-            class="image-upload"
-            :auto-upload="false"
-            :show-file-list="false"
-            :on-change="handleImageSelect"
-            accept="image/*"
-          >
-            <el-button :icon="Picture" circle :disabled="loading" />
-          </el-upload>
-          <el-input
-            v-model="userInput"
-            type="textarea"
-            :rows="3"
-            placeholder="输入消息... (Enter 换行，点击按钮发送)"
-            :disabled="loading"
-          />
+      <!-- Loading indicator -->
+      <div v-if="loading" class="flex gap-3">
+        <div class="w-9 h-9 rounded-full bg-muted flex items-center justify-center flex-shrink-0">
+          <Cpu class="w-5 h-5 text-muted-foreground" />
         </div>
-        <div class="input-actions">
-          <span class="tool-info">
-            已启用 {{ enabledTools.length }} 个工具
-          </span>
-          <el-button
-            type="primary"
-            @click="sendMessage"
-            :loading="loading"
-            :disabled="!userInput.trim() && !previewImage"
-          >
-            发送
-          </el-button>
+        <div class="bg-muted/50 rounded-xl rounded-tl-sm px-4 py-3 text-sm space-y-2">
+          <p class="text-muted-foreground italic">思考中...</p>
+          <Button size="sm" variant="destructive" @click="stopChat">
+            <X class="w-3 h-3 mr-1" />
+            停止
+          </Button>
         </div>
       </div>
-    </el-card>
+    </div>
 
-    <!-- 设置弹窗 -->
-    <el-dialog
-      v-model="showSettings"
-      title="调试配置"
-      width="600px"
-      :close-on-click-modal="false"
-    >
-      <el-form :model="settings" label-width="100px">
-        <el-divider content-position="left">LLM 配置</el-divider>
-        <el-form-item label="Base URL">
-          <el-input v-model="settings.base_url" placeholder="如：https://api.siliconflow.cn/v1" />
-        </el-form-item>
-        <el-form-item label="API Key">
-          <el-input
-            v-model="settings.api_key"
-            type="password"
-            show-password
-            placeholder="输入 API Key"
-          />
-        </el-form-item>
-        <el-form-item label="模型">
-          <el-input v-model="settings.model" placeholder="如：Qwen/Qwen2.5-7B-Instruct" />
-        </el-form-item>
-        <el-form-item label="Temperature">
-          <el-slider v-model="settings.temperature" :min="0" :max="1" :step="0.1" show-input />
-        </el-form-item>
-        <el-form-item label="Max Tokens">
-          <el-input-number v-model="settings.max_tokens" :min="100" :max="8000" :step="100" />
-        </el-form-item>
+    <!-- Image preview -->
+    <div v-if="previewImage" class="flex items-center gap-2 px-2 py-2 border border-border rounded-md bg-muted/20 flex-shrink-0">
+      <img :src="previewImage" class="max-h-[80px] rounded-lg object-contain" />
+      <Button size="sm" variant="ghost" @click="removeImage" class="text-muted-foreground hover:text-destructive">
+        <X class="w-4 h-4" />
+      </Button>
+    </div>
 
-        <el-divider content-position="left">工具选择</el-divider>
-        <el-form-item label="启用工具">
-          <div class="tools-flow">
-            <el-checkbox
-              v-for="tool in availableTools"
-              :key="tool.name"
-              :label="tool.name"
-              v-model="tool.enabled"
-              @change="updateEnabledTools"
-              class="tool-checkbox"
-            >
-              {{ tool.label }}
-            </el-checkbox>
+    <!-- Input area -->
+    <div class="flex-shrink-0 border border-border rounded-md bg-background">
+      <div class="flex gap-2 items-start p-3">
+        <label class="cursor-pointer flex-shrink-0">
+          <input type="file" accept="image/*" class="hidden" @change="handleImageSelect" :disabled="loading" />
+          <div class="w-8 h-8 rounded border border-border flex items-center justify-center hover:bg-muted transition-colors">
+            <ImageIcon class="w-4 h-4 text-muted-foreground" />
           </div>
-        </el-form-item>
+        </label>
+        <textarea
+          v-model="userInput"
+          rows="3"
+          placeholder="输入消息... (Enter 换行，点击按钮发送)"
+          :disabled="loading"
+          class="flex-1 resize-none bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:opacity-50"
+        />
+      </div>
+      <div class="flex items-center justify-between px-3 pb-2.5 border-t border-border/50 pt-2">
+        <span class="text-xs text-muted-foreground">已启用 {{ enabledTools.length }} 个工具</span>
+        <Button @click="sendMessage" :loading="loading" :disabled="!userInput.trim() && !previewImage">发送</Button>
+      </div>
+    </div>
 
-        <el-divider content-position="left">MCP Server</el-divider>
-        <el-form-item label="启用 MCP">
-          <div class="tools-flow">
-            <el-checkbox
-              v-for="server in availableMcpServers"
-              :key="server.name"
-              :label="server.name"
-              v-model="server.enabled"
-              class="tool-checkbox"
-            >
-              {{ server.label }}
-              <span class="tool-desc">{{ server.description }}</span>
-            </el-checkbox>
+    <!-- Settings Dialog -->
+    <Dialog v-model="showSettings">
+      <DialogContent class="max-w-2xl max-h-[85vh] overflow-hidden flex flex-col">
+        <DialogHeader>
+          <DialogTitle>调试配置</DialogTitle>
+        </DialogHeader>
+
+        <div class="overflow-y-auto flex-1 pr-1 space-y-5">
+          <!-- LLM Config -->
+          <div>
+            <div class="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-2">
+              <div class="h-px flex-1 bg-border"></div>
+              LLM 配置
+              <div class="h-px flex-1 bg-border"></div>
+            </div>
+            <div class="space-y-3">
+              <div class="space-y-1.5">
+                <Label>Base URL</Label>
+                <Input v-model="settings.base_url" placeholder="如：https://api.siliconflow.cn/v1" />
+              </div>
+              <div class="space-y-1.5">
+                <Label>API Key</Label>
+                <Input v-model="settings.api_key" type="password" placeholder="输入 API Key" />
+              </div>
+              <div class="space-y-1.5">
+                <Label>模型</Label>
+                <Input v-model="settings.model" placeholder="如：Qwen/Qwen2.5-7B-Instruct" />
+              </div>
+              <div class="space-y-1.5">
+                <Label>Temperature ({{ settings.temperature.toFixed(1) }})</Label>
+                <Slider v-model="settings.temperature" :min="0" :max="1" :step="0.1" class="w-full" />
+              </div>
+              <div class="space-y-1.5">
+                <Label>Max Tokens</Label>
+                <input type="number" v-model.number="settings.max_tokens" min="100" max="8000" step="100" class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm" />
+              </div>
+            </div>
           </div>
-        </el-form-item>
-      </el-form>
 
-      <template #footer>
-        <el-button @click="showSettings = false">取消</el-button>
-        <el-button type="primary" @click="saveSettings">保存配置</el-button>
-      </template>
-    </el-dialog>
+          <!-- Tools -->
+          <div>
+            <div class="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-2">
+              <div class="h-px flex-1 bg-border"></div>
+              工具选择
+              <div class="h-px flex-1 bg-border"></div>
+            </div>
+            <div class="flex flex-wrap gap-3">
+              <label v-for="tool in availableTools" :key="tool.name" class="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" v-model="tool.enabled" @change="updateEnabledTools" class="rounded border-border" />
+                <span class="text-sm">{{ tool.label }}</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- MCP Servers -->
+          <div>
+            <div class="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3 flex items-center gap-2">
+              <div class="h-px flex-1 bg-border"></div>
+              MCP Server
+              <div class="h-px flex-1 bg-border"></div>
+            </div>
+            <div class="flex flex-wrap gap-3">
+              <label v-for="server in availableMcpServers" :key="server.name" class="flex items-start gap-2 cursor-pointer">
+                <input type="checkbox" v-model="server.enabled" class="mt-0.5 rounded border-border" />
+                <div>
+                  <div class="text-sm">{{ server.label }}</div>
+                  <div class="text-xs text-muted-foreground">{{ server.description }}</div>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" @click="showSettings = false">取消</Button>
+          <Button @click="saveSettings">保存配置</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, onMounted, nextTick } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Setting, User, Cpu, Picture, Close, Refresh, CircleClose } from '@element-plus/icons-vue'
+import { Settings, User, Cpu, Image as ImageIcon, X, RefreshCw, MessageSquare } from 'lucide-vue-next'
+import { Button, Badge, Input, Label, Slider, Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui'
+import { useToast } from '@/components/ui/use-toast.js'
 import MarkdownIt from 'markdown-it'
 
-const md = new MarkdownIt({
-  html: true,
-  linkify: true,
-  typographer: true,
-  breaks: true
-})
-
+const { toast } = useToast()
+const md = new MarkdownIt({ html: true, linkify: true, typographer: true, breaks: true })
 const API_BASE = '/api'
 
 const chatContainerRef = ref(null)
@@ -263,36 +269,24 @@ const settings = reactive({
   max_tokens: 500
 })
 
-// 加载可用工具列表
 const loadAvailableTools = async () => {
   try {
     const res = await fetch(`${API_BASE}/debug/tools`)
     const data = await res.json()
     if (data.code === 200) {
-      availableTools.value = data.data.map(tool => ({
-        ...tool,
-        enabled: true  // 默认启用
-      }))
+      availableTools.value = data.data.map(tool => ({ ...tool, enabled: true }))
     }
-  } catch (e) {
-    console.error('加载工具列表失败:', e)
-  }
+  } catch (e) { console.error('加载工具列表失败:', e) }
 }
 
-// 加载可用 MCP Server 列表
 const loadAvailableMcpServers = async () => {
   try {
     const res = await fetch(`${API_BASE}/debug/mcp-servers`)
     const data = await res.json()
     if (data.code === 200) {
-      availableMcpServers.value = data.data.map(server => ({
-        ...server,
-        enabled: true  // 默认启用
-      }))
+      availableMcpServers.value = data.data.map(server => ({ ...server, enabled: true }))
     }
-  } catch (e) {
-    console.error('加载 MCP Server 列表失败:', e)
-  }
+  } catch (e) { console.error('加载 MCP Server 列表失败:', e) }
 }
 
 onMounted(async () => {
@@ -308,178 +302,93 @@ const loadSettings = async () => {
       Object.assign(settings, parsed.settings || {})
       if (parsed.tool_states) {
         availableTools.value.forEach(tool => {
-          if (parsed.tool_states.hasOwnProperty(tool.name)) {
-            tool.enabled = parsed.tool_states[tool.name]
-          }
+          if (parsed.tool_states.hasOwnProperty(tool.name)) tool.enabled = parsed.tool_states[tool.name]
         })
       }
       if (parsed.mcp_states) {
         availableMcpServers.value.forEach(server => {
-          if (parsed.mcp_states.hasOwnProperty(server.name)) {
-            server.enabled = parsed.mcp_states[server.name]
-          }
+          if (parsed.mcp_states.hasOwnProperty(server.name)) server.enabled = parsed.mcp_states[server.name]
         })
       }
-      
-      // 先更新已启用工具列表
       updateEnabledTools()
-      
-      // 同步配置到后端
-      if (settings.api_key) {
-        await syncConfigToBackend()
-      }
+      if (settings.api_key) await syncConfigToBackend()
     } else {
-      // 没有保存的配置，使用默认值
       updateEnabledTools()
     }
-  } catch (e) {
-    console.error('加载配置失败:', e)
-  }
+  } catch (e) { console.error('加载配置失败:', e) }
 }
 
 const syncConfigToBackend = async () => {
   try {
     const enabledMcpServers = availableMcpServers.value
       .filter(s => s.enabled)
-      .map(s => ({
-        name: s.name,
-        label: s.label,
-        description: s.description,
-        command: s.command,
-        port: s.port,
-        enabled: true
-      }))
-    
+      .map(s => ({ name: s.name, label: s.label, description: s.description, command: s.command, port: s.port, enabled: true }))
     await fetch(`${API_BASE}/debug/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        llm_config: {
-          base_url: settings.base_url,
-          api_key: settings.api_key,
-          model: settings.model,
-          temperature: settings.temperature,
-          max_tokens: settings.max_tokens
-        },
+        llm_config: { base_url: settings.base_url, api_key: settings.api_key, model: settings.model, temperature: settings.temperature, max_tokens: settings.max_tokens },
         enabled_tools: enabledTools.value,
         enabled_mcp_servers: enabledMcpServers
       })
     })
-  } catch (e) {
-    console.error('同步配置到后端失败:', e)
-  }
+  } catch (e) { console.error('同步配置到后端失败:', e) }
 }
 
 const updateEnabledTools = () => {
-  enabledTools.value = availableTools.value
-    .filter(t => t.enabled)
-    .map(t => t.name)
+  enabledTools.value = availableTools.value.filter(t => t.enabled).map(t => t.name)
 }
 
 const saveSettings = async () => {
   try {
     const toolStates = {}
-    availableTools.value.forEach(t => {
-      toolStates[t.name] = t.enabled
-    })
-    
+    availableTools.value.forEach(t => { toolStates[t.name] = t.enabled })
     const mcpStates = {}
-    availableMcpServers.value.forEach(s => {
-      mcpStates[s.name] = s.enabled
-    })
-
-    localStorage.setItem('debug_settings', JSON.stringify({
-      settings: { ...settings },
-      tool_states: toolStates,
-      mcp_states: mcpStates
-    }))
-
+    availableMcpServers.value.forEach(s => { mcpStates[s.name] = s.enabled })
+    localStorage.setItem('debug_settings', JSON.stringify({ settings: { ...settings }, tool_states: toolStates, mcp_states: mcpStates }))
     await fetch(`${API_BASE}/debug/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        llm_config: {
-          base_url: settings.base_url,
-          api_key: settings.api_key,
-          model: settings.model,
-          temperature: settings.temperature,
-          max_tokens: settings.max_tokens
-        },
+        llm_config: { base_url: settings.base_url, api_key: settings.api_key, model: settings.model, temperature: settings.temperature, max_tokens: settings.max_tokens },
         enabled_tools: enabledTools.value,
-        enabled_mcp_servers: availableMcpServers.value
-          .filter(s => s.enabled)
-          .map(s => ({
-            name: s.name,
-            label: s.label,
-            description: s.description,
-            command: s.command,
-            port: s.port,
-            enabled: true
-          }))
+        enabled_mcp_servers: availableMcpServers.value.filter(s => s.enabled).map(s => ({ name: s.name, label: s.label, description: s.description, command: s.command, port: s.port, enabled: true }))
       })
     })
-
     updateEnabledTools()
     showSettings.value = false
-    ElMessage.success('配置已保存')
-  } catch (e) {
-    ElMessage.error('保存配置失败：' + e.message)
-  }
+    toast({ title: '配置已保存' })
+  } catch (e) { toast({ title: '保存配置失败：' + e.message, variant: 'destructive' }) }
 }
 
-const renderMarkdown = (text) => {
-  if (!text) return ''
-  return md.render(text)
-}
+const renderMarkdown = (text) => { if (!text) return ''; return md.render(text) }
 
 const scrollToBottom = () => {
-  nextTick(() => {
-    if (chatContainerRef.value) {
-      chatContainerRef.value.scrollTop = chatContainerRef.value.scrollHeight
-    }
-  })
+  nextTick(() => { if (chatContainerRef.value) chatContainerRef.value.scrollTop = chatContainerRef.value.scrollHeight })
 }
 
-const handleImageSelect = (file) => {
+const handleImageSelect = (e) => {
+  const file = e.target.files?.[0]
+  if (!file) return
   const reader = new FileReader()
-  reader.onload = (e) => {
-    previewImage.value = e.target.result
-  }
-  reader.readAsDataURL(file.raw)
+  reader.onload = (ev) => { previewImage.value = ev.target.result }
+  reader.readAsDataURL(file)
 }
 
-const removeImage = () => {
-  previewImage.value = null
-}
-
-const clearChat = () => {
-  messages.value = []
-  previewImage.value = null
-}
+const removeImage = () => { previewImage.value = null }
+const clearChat = () => { messages.value = []; previewImage.value = null }
 
 const buildConversationHistory = () => {
   const history = []
   for (const msg of messages.value) {
     if (msg.role === 'user') {
       if (msg.image) {
-        history.push({
-          role: 'user',
-          content: [
-            { type: 'image_url', image_url: { url: msg.image } },
-            { type: 'text', text: msg.content || '请分析这张图片' }
-          ]
-        })
+        history.push({ role: 'user', content: [{ type: 'image_url', image_url: { url: msg.image } }, { type: 'text', text: msg.content || '请分析这张图片' }] })
       } else {
-        history.push({
-          role: 'user',
-          content: msg.content
-        })
+        history.push({ role: 'user', content: msg.content })
       }
     } else if (msg.role === 'assistant') {
-      history.push({
-        role: 'assistant',
-        content: msg.content
-      })
+      history.push({ role: 'assistant', content: msg.content })
     }
   }
   return history
@@ -490,82 +399,47 @@ const sendMessage = async () => {
   const image = previewImage.value
   if ((!content && !image) || loading.value) return
 
-  const userMsg = {
-    role: 'user',
-    content: content,
-    image: image || null
-  }
-  messages.value.push(userMsg)
+  messages.value.push({ role: 'user', content, image: image || null })
   userInput.value = ''
   previewImage.value = null
   loading.value = true
   scrollToBottom()
 
   abortController.value = new AbortController()
-
   try {
     const conversationHistory = buildConversationHistory()
-
     const response = await fetch(`${API_BASE}/debug/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        messages: conversationHistory,
-        enabled_tools: enabledTools.value
-      }),
+      body: JSON.stringify({ messages: conversationHistory, enabled_tools: enabledTools.value }),
       signal: abortController.value.signal
     })
-
-    if (!response.ok) {
-      throw new Error('请求失败')
-    }
+    if (!response.ok) throw new Error('请求失败')
 
     const reader = response.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
-    let assistantMsg = {
-      role: 'assistant',
-      content: '',
-      tool_calls: [],
-      tool_results: []
-    }
+    const assistantMsg = { role: 'assistant', content: '', tool_calls: [], tool_results: [] }
     messages.value.push(assistantMsg)
 
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
-
-      const text = decoder.decode(value, { stream: true })
-      buffer += text
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
-
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split('\n'); buffer = lines.pop() || ''
       for (const line of lines) {
         if (line.startsWith('data: ')) {
-          try {
-            const data = JSON.parse(line.slice(6))
-            handleStreamEvent(data, assistantMsg)
-            scrollToBottom()
-          } catch (e) {
-            console.error('解析事件失败:', e)
-          }
+          try { handleStreamEvent(JSON.parse(line.slice(6)), assistantMsg); scrollToBottom() } catch (e) { console.error('解析事件失败:', e) }
         }
       }
     }
   } catch (e) {
     if (e.name === 'AbortError') {
       const lastMsg = messages.value[messages.value.length - 1]
-      if (lastMsg.role === 'assistant' && !lastMsg.content) {
-        lastMsg.content = '[已停止]'
-      }
+      if (lastMsg.role === 'assistant' && !lastMsg.content) lastMsg.content = '[已停止]'
     } else {
-      ElMessage.error('对话失败：' + e.message)
-      messages.value.push({
-        role: 'assistant',
-        content: `错误：${e.message}`,
-        tool_calls: [],
-        tool_results: []
-      })
+      toast({ title: '对话失败：' + e.message, variant: 'destructive' })
+      messages.value.push({ role: 'assistant', content: `错误：${e.message}`, tool_calls: [], tool_results: [] })
     }
   } finally {
     loading.value = false
@@ -574,399 +448,40 @@ const sendMessage = async () => {
   }
 }
 
-const stopChat = () => {
-  if (abortController.value) {
-    abortController.value.abort()
-  }
-}
+const stopChat = () => { if (abortController.value) abortController.value.abort() }
 
 const handleStreamEvent = (event, assistantMsg) => {
   const lastMsg = messages.value[messages.value.length - 1]
-
   if (event.type === 'content') {
     lastMsg.content += event.delta
   } else if (event.type === 'tool_call') {
-    lastMsg.tool_calls.push({
-      tool: event.tool,
-      args: JSON.stringify(event.arguments)
-    })
+    lastMsg.tool_calls.push({ tool: event.tool, args: JSON.stringify(event.arguments) })
   } else if (event.type === 'tool_result') {
     let resultData = event.success ? JSON.stringify(event.result, null, 2) : event.error
-    // 如果是 K 线预测结果，解析为对象方便前端展示
     if (event.success && event.tool === 'kline_predictor') {
-      try {
-        resultData = typeof event.result === 'string' ? JSON.parse(event.result) : event.result
-      } catch (e) {
-        console.error('解析 K 线预测结果失败:', e)
-      }
+      try { resultData = typeof event.result === 'string' ? JSON.parse(event.result) : event.result } catch (e) {}
     }
-    lastMsg.tool_results.push({
-      tool: event.tool,
-      success: event.success,
-      result: resultData
-    })
+    lastMsg.tool_results.push({ tool: event.tool, success: event.success, result: resultData })
   } else if (event.type === 'error') {
     lastMsg.content += `\n\n[错误] ${event.message}`
   }
 }
 
-// 判断是否为 K 线预测结果
-const isKlinePrediction = (tr) => {
-  return tr.tool === 'kline_predictor' && tr.result && typeof tr.result === 'object' && tr.result.predictions
-}
+const isKlinePrediction = (tr) => tr.tool === 'kline_predictor' && tr.result && typeof tr.result === 'object' && tr.result.predictions
 
-// 获取趋势标签类型
-const getTrendTagType = (trend) => {
-  const typeMap = {
-    'strong_bullish': 'success',
-    'bullish': 'success',
-    'neutral': 'info',
-    'bearish': 'danger',
-    'strong_bearish': 'danger'
-  }
-  return typeMap[trend] || 'info'
+const getTrendTagVariant = (trend) => {
+  const map = { strong_bullish: 'success', bullish: 'success', neutral: 'secondary', bearish: 'destructive', strong_bearish: 'destructive' }
+  return map[trend] || 'secondary'
 }
 </script>
 
-<style scoped lang="scss">
-.debug-page {
-  height: calc(100vh - 120px);
-  display: flex;
-  flex-direction: column;
-
-  .main-card {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-
-    :deep(.el-card__header) {
-      padding: 15px 20px;
-    }
-
-    :deep(.el-card__body) {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      overflow: hidden;
-      padding: 0;
-    }
-  }
-
-  .header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-
-    .title {
-      font-size: 18px;
-      font-weight: bold;
-    }
-
-    .header-actions {
-      display: flex;
-      gap: 10px;
-    }
-  }
-
-  .chat-container {
-    flex: 1;
-    overflow-y: auto;
-    padding: 20px;
-
-    .empty-state {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      height: 100%;
-    }
-
-    .message {
-      display: flex;
-      margin-bottom: 20px;
-      gap: 12px;
-
-      &.user {
-        flex-direction: row-reverse;
-
-        .message-content {
-          background-color: #409EFF;
-          color: #fff;
-          border-radius: 12px 2px 12px 12px;
-        }
-      }
-
-      &.assistant {
-        .message-content {
-          background-color: #f5f7fa;
-          border-radius: 2px 12px 12px 12px;
-        }
-      }
-    }
-
-    .message-avatar {
-      width: 36px;
-      height: 36px;
-      border-radius: 50%;
-      background-color: #e4e7ed;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-
-      .el-icon {
-        font-size: 20px;
-        color: #606266;
-      }
-    }
-
-    .message-content {
-      max-width: 70%;
-      padding: 12px 16px;
-      line-height: 1.6;
-      position: relative;
-
-      .message-image {
-        margin-bottom: 8px;
-      }
-
-      .message-text {
-        word-break: break-word;
-
-        &.thinking {
-          color: #909399;
-          font-style: italic;
-        }
-      }
-
-      .stop-button {
-        margin-top: 8px;
-      }
-
-      .tool-calls {
-        margin-top: 10px;
-        border-top: 1px solid #ebeef5;
-        padding-top: 10px;
-
-        .tool-call-item {
-          margin-bottom: 6px;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-
-          .tool-args {
-            font-size: 12px;
-            color: #909399;
-            font-family: monospace;
-          }
-        }
-      }
-
-      .tool-results {
-        margin-top: 10px;
-
-        .tool-result-item {
-          margin-bottom: 10px;
-
-          .result-content {
-            margin-top: 6px;
-            padding: 8px;
-            background-color: #fff;
-            border: 1px solid #ebeef5;
-            border-radius: 4px;
-            font-size: 12px;
-            max-height: 200px;
-            overflow: auto;
-            white-space: pre-wrap;
-            word-break: break-all;
-          }
-
-          .kline-prediction-card {
-            margin-top: 8px;
-            padding: 12px;
-            background: linear-gradient(135deg, #f5f7fa 0%, #e8ecf1 100%);
-            border-radius: 8px;
-            border: 1px solid #dcdfe6;
-
-            .prediction-header {
-              display: flex;
-              justify-content: space-between;
-              align-items: center;
-              margin-bottom: 12px;
-              padding-bottom: 8px;
-              border-bottom: 1px solid #e4e7ed;
-
-              .stock-symbol {
-                font-size: 16px;
-                font-weight: bold;
-                color: #303133;
-              }
-
-              .prediction-period {
-                font-size: 12px;
-                color: #909399;
-              }
-            }
-
-            .prediction-metrics {
-              display: flex;
-              gap: 20px;
-              margin-bottom: 12px;
-
-              .metric-item {
-                display: flex;
-                flex-direction: column;
-                align-items: center;
-
-                .metric-label {
-                  font-size: 12px;
-                  color: #909399;
-                  margin-bottom: 4px;
-                }
-
-                .metric-value {
-                  font-size: 16px;
-                  font-weight: bold;
-
-                  &.positive {
-                    color: #67c23a;
-                  }
-
-                  &.negative {
-                    color: #f56c6c;
-                  }
-                }
-              }
-            }
-
-            .prediction-details {
-              :deep(.el-collapse-item__header) {
-                font-size: 13px;
-                color: #409EFF;
-              }
-
-              :deep(.el-table) {
-                font-size: 12px;
-              }
-            }
-          }
-        }
-      }
-    }
-  }
-
-  .image-preview {
-    position: relative;
-    padding: 10px 20px;
-    border-top: 1px solid #ebeef5;
-    background-color: #fafafa;
-
-    :deep(.el-image) {
-      max-height: 100px;
-      border-radius: 8px;
-    }
-
-    .remove-image {
-      position: absolute;
-      top: 5px;
-      right: 25px;
-      font-size: 18px;
-      cursor: pointer;
-      color: #909399;
-
-      &:hover {
-        color: #f56c6c;
-      }
-    }
-  }
-
-  .input-area {
-    border-top: 1px solid #ebeef5;
-    padding: 15px 20px;
-
-    .input-wrapper {
-      display: flex;
-      gap: 10px;
-      align-items: flex-start;
-
-      .image-upload {
-        flex-shrink: 0;
-      }
-    }
-
-    .input-actions {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-top: 10px;
-
-      .tool-info {
-        font-size: 12px;
-        color: #909399;
-      }
-    }
-  }
-}
-
-.tools-flow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-
-  .tool-checkbox {
-    margin-right: 0;
-    
-    :deep(.el-checkbox__label) {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      
-      .tool-desc {
-        font-size: 12px;
-        color: #909399;
-        margin-top: 4px;
-        font-weight: normal;
-      }
-    }
-  }
-}
-
-:deep(.message-text) {
-  p {
-    margin: 0 0 8px 0;
-    &:last-child {
-      margin-bottom: 0;
-    }
-  }
-  pre {
-    background-color: #f5f7fa;
-    padding: 8px;
-    border-radius: 4px;
-    overflow-x: auto;
-    font-size: 13px;
-  }
-  code {
-    background-color: #f5f7fa;
-    padding: 2px 4px;
-    border-radius: 3px;
-    font-size: 13px;
-  }
-  ul, ol {
-    padding-left: 20px;
-    margin: 8px 0;
-  }
-  table {
-    border-collapse: collapse;
-    width: 100%;
-    margin: 8px 0;
-    th, td {
-      border: 1px solid #ebeef5;
-      padding: 6px 10px;
-      text-align: left;
-    }
-    th {
-      background-color: #f5f7fa;
-    }
-  }
-}
+<style scoped>
+.message-text :deep(p) { margin: 0 0 6px 0; }
+.message-text :deep(p:last-child) { margin-bottom: 0; }
+.message-text :deep(pre) { background: hsl(var(--muted)); padding: 8px; border-radius: 4px; overflow-x: auto; font-size: 13px; }
+.message-text :deep(code) { background: hsl(var(--muted)); padding: 2px 4px; border-radius: 3px; font-size: 13px; }
+.message-text :deep(ul), .message-text :deep(ol) { padding-left: 20px; margin: 6px 0; }
+.message-text :deep(table) { border-collapse: collapse; width: 100%; margin: 6px 0; }
+.message-text :deep(th), .message-text :deep(td) { border: 1px solid hsl(var(--border)); padding: 5px 8px; text-align: left; }
+.message-text :deep(th) { background: hsl(var(--muted)); }
 </style>
