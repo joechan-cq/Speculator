@@ -15,11 +15,10 @@ from .tools import (
     FinancialDataTool,
     IndustryTool,
     ValuationTool,
-    NewsTool,
-    NewsAPITool,
     CommonTool,
     KlinePredictorTool,
 )
+from .tools.smart_news_tool import SmartNewsTool
 from .mcp.tool_loader import global_tool_loader
 from .llm_client import LLMClient
 from .skills import A_SHARE_KNOWLEDGE
@@ -138,21 +137,13 @@ class BaseAnalystAgent(ReActAgent):
         except Exception as e:
             logger.warning(f"注册 ValuationTool 失败：{e}")
         
-        # NewsTool - 获取新闻和情绪分析
+        # SmartNewsTool - 本地优先，当日无数据自动 fallback 到 API 采集
         try:
-            news_tool = NewsTool()
-            self.register_tool_from_base_tool(news_tool)
-            tools_registered.append("NewsTool")
+            smart_news_tool = SmartNewsTool()
+            self.register_tool_from_base_tool(smart_news_tool)
+            tools_registered.append("SmartNewsTool")
         except Exception as e:
-            logger.warning(f"注册 NewsTool 失败：{e}")
-        
-        # NewsAPITool - 获取新闻 API 数据
-        try:
-            news_api_tool = NewsAPITool()
-            self.register_tool_from_base_tool(news_api_tool)
-            tools_registered.append("NewsAPITool")
-        except Exception as e:
-            logger.warning(f"注册 NewsAPITool 失败：{e}")
+            logger.warning(f"注册 SmartNewsTool 失败：{e}")
         
         # CommonTool - 通用工具（计算器、日期等）
         try:

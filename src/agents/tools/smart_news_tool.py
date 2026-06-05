@@ -1,0 +1,243 @@
+"""
+Smart News Tool
+新闻查询工具 - 优先查本地已采集数据，当天无数据时自动 fallback 到外部 API 实时采集
+
+合并了原 NewsTool（本地查询）与 NewsAPITool（实时采集）的功能。
+仅保留三种查询类型：个股 / 板块 / 市场。
+"""
+
+from datetime import datetime, timedelta
+from typing import Any, Dict, List
+
+from sqlalchemy import and_, or_
+
+from ..base_tool import BaseTool
+from ...storage.sqlalchemy_db import get_database
+from ...storage.task import News
+from ...collector.collector import NewsCollector
+from ...monitor.logger import get_agent_logger
+from config import get_config
+
+logger = get_agent_logger()
+
+_CONTENT_MAX = 300
+
+
+def _format_news(orm_items: list) -> List[Dict[str, Any]]:
+    """将 ORM 对象列表转换为 LLM 所需的最小字段集。"""
+    result = []
+    for n in orm_items:
+        entry: Dict[str, Any] = {
+            "title": n.title,
+            "publish_time": n.publish_time,
+        }
+        content = n.content or ""
+        entry["content"] = content[:_CONTENT_MAX] + "..." if len(content) > _CONTENT_MAX else content
+
+        if n.sentiment_label is not None:
+            entry["sentiment_label"] = n.sentiment_label
+        if n.sentiment_score is not None:
+            entry["sentiment_score"] = n.sentiment_score
+
+        result.append(entry)
+    return result
+
+
+class SmartNewsTool(BaseTool):
+    """
+    新闻查询工具
+
+    优先返回本地已采集数据（本地数据含情绪分析），若指定时间内本地无数据则实时从外部
+    数据源采集后返回（实时数据无情绪分析）。
+    """
+
+    name = "news"
+    description = "查询个股/板块/市场新闻。优先返回本地当日采集数据（含情绪分析），无数据时自动实时采集（无情绪数据）"
+
+    tools = [
+        (
+            "stock_news",
+            "查询个股新闻。优先返回本地已采集数据（含情绪分析），若指定时间内本地无数据则实时采集后返回（无情绪数据）",
+            "get_stock_news",
+            {
+                "symbol": "股票代码（如 '600519'）",
+                "hours": "查询最近 N 小时内的新闻（默认 24）",
+                "limit": "返回数量上限（默认 20）",
+            },
+            {
+                "symbol": "股票代码",
+                "has_sentiment": "是否含情绪分析（本地数据为 true，实时采集数据为 false）",
+                "count": "新闻数量",
+                "news": "新闻列表，每条含 title/publish_time/content；本地数据还含 sentiment_label/sentiment_score",
+            },
+        ),
+        (
+            "sector_news",
+            "查询板块新闻。优先返回本地已采集数据（含情绪分析），若指定时间内本地无数据则实时采集后返回（无情绪数据）",
+            "get_sector_news",
+            {
+                "sector_name": "板块名称（如 '新能源'）",
+                "hours": "查询最近 N 小时内的新闻（默认 24）",
+                "limit": "返回数量上限（默认 20）",
+            },
+            {
+                "sector_name": "板块名称",
+                "has_sentiment": "是否含情绪分析",
+                "count": "新闻数量",
+                "news": "新闻列表，每条含 title/publish_time/content；本地数据还含 sentiment_label/sentiment_score",
+            },
+        ),
+        (
+            "market_news",
+            "查询市场级新闻（财经/宏观/期货等）。优先返回本地已采集数据，若指定时间内本地无数据则实时采集后返回",
+            "get_market_news",
+            {
+                "hours": "查询最近 N 小时内的新闻（默认 24）",
+                "source": "实时采集时使用的数据源（caixin/eastmoney_all/baidu_economic/cctv/futures，默认 caixin）",
+                "limit": "返回数量上限（默认 20）",
+            },
+            {
+                "has_sentiment": "是否含情绪分析",
+                "count": "新闻数量",
+                "news": "新闻列表，每条含 title/publish_time/content；本地数据还含 sentiment_label/sentiment_score",
+            },
+        ),
+    ]
+
+    def __init__(self):
+        cfg = get_config()
+        self._db_path = cfg.database.path
+        self._collector = NewsCollector(db_path=self._db_path)
+        super().__init__()
+
+    def _initialize(self):
+        logger.info("SmartNewsTool 初始化完成")
+
+    # ------------------------------------------------------------------
+    # 内部：本地查询
+    # ------------------------------------------------------------------
+
+    def _query_local(
+        self,
+        hours: int,
+        limit: int,
+        news_type: str | None = None,
+        target_code: str | None = None,
+    ) -> list:
+        """查询本地数据库，返回 ORM 对象列表。"""
+        db = get_database(self._db_path)
+        cutoff = datetime.now() - timedelta(hours=hours)
+        conditions = [
+            or_(
+                News.publish_time >= cutoff,
+                and_(News.publish_time.is_(None), News.created_at >= cutoff),
+            )
+        ]
+        if news_type:
+            conditions.append(News.news_type == news_type)
+        if target_code:
+            conditions.append(News.target_code == target_code)
+
+        with db.session_scope() as session:
+            items = (
+                session.query(News)
+                .filter(and_(*conditions))
+                .order_by(News.created_at.desc())
+                .limit(limit)
+                .all()
+            )
+            # expunge 前先访问所有需要的属性，防止 session 关闭后懒加载失败
+            _ = [(n.title, n.publish_time, n.content, n.sentiment_label, n.sentiment_score) for n in items]
+            return items
+
+    # ------------------------------------------------------------------
+    # 公开方法
+    # ------------------------------------------------------------------
+
+    def get_stock_news(self, symbol: str, hours: int = 24, limit: int = 20) -> Dict[str, Any]:
+        hours = int(hours) if isinstance(hours, str) else hours
+        limit = int(limit) if isinstance(limit, str) else limit
+
+        local = self._query_local(hours=hours, limit=limit, target_code=symbol)
+        if local:
+            return {
+                "symbol": symbol,
+                "has_sentiment": True,
+                "count": len(local),
+                "news": _format_news(local),
+            }
+
+        logger.info(f"本地无 {symbol} 最近 {hours}h 新闻，fallback 到 API 采集")
+        try:
+            self._collector.collect_stock_news(stock_code=symbol)
+            items = self._collector.get_stock_news(symbol, days=1, limit=limit)
+        except Exception as e:
+            logger.error(f"API 采集 {symbol} 新闻失败：{e}")
+            return {"error": str(e), "symbol": symbol}
+
+        news = [
+            {
+                "title": it.get("title"),
+                "publish_time": it.get("publish_time"),
+                "content": (it.get("content") or "")[:_CONTENT_MAX] + ("..." if len(it.get("content") or "") > _CONTENT_MAX else ""),
+            }
+            for it in items
+        ]
+        return {"symbol": symbol, "has_sentiment": False, "count": len(news), "news": news}
+
+    def get_sector_news(self, sector_name: str, hours: int = 24, limit: int = 20) -> Dict[str, Any]:
+        hours = int(hours) if isinstance(hours, str) else hours
+        limit = int(limit) if isinstance(limit, str) else limit
+
+        local = self._query_local(hours=hours, limit=limit, news_type="sector", target_code=sector_name)
+        if local:
+            return {
+                "sector_name": sector_name,
+                "has_sentiment": True,
+                "count": len(local),
+                "news": _format_news(local),
+            }
+
+        logger.info(f"本地无 {sector_name} 最近 {hours}h 新闻，fallback 到 API 采集")
+        try:
+            self._collector.collect_sector_news(sector_name=sector_name)
+            items = self._collector.get_sector_news(sector_name, days=1, limit=limit)
+        except Exception as e:
+            logger.error(f"API 采集 {sector_name} 新闻失败：{e}")
+            return {"error": str(e), "sector_name": sector_name}
+
+        news = [
+            {
+                "title": it.get("title"),
+                "publish_time": it.get("publish_time"),
+                "content": (it.get("content") or "")[:_CONTENT_MAX] + ("..." if len(it.get("content") or "") > _CONTENT_MAX else ""),
+            }
+            for it in items
+        ]
+        return {"sector_name": sector_name, "has_sentiment": False, "count": len(news), "news": news}
+
+    def get_market_news(self, hours: int = 24, source: str = "caixin", limit: int = 20) -> Dict[str, Any]:
+        hours = int(hours) if isinstance(hours, str) else hours
+        limit = int(limit) if isinstance(limit, str) else limit
+
+        local = self._query_local(hours=hours, limit=limit, news_type="market")
+        if local:
+            return {"has_sentiment": True, "count": len(local), "news": _format_news(local)}
+
+        logger.info(f"本地无最近 {hours}h 市场新闻，fallback 到 API 采集（source={source}）")
+        try:
+            self._collector.collect_market_news(sources=[source])
+            items = self._collector.get_market_news(days=1, limit=limit)
+        except Exception as e:
+            logger.error(f"API 采集市场新闻失败：{e}")
+            return {"error": str(e)}
+
+        news = [
+            {
+                "title": it.get("title"),
+                "publish_time": it.get("publish_time"),
+                "content": (it.get("content") or "")[:_CONTENT_MAX] + ("..." if len(it.get("content") or "") > _CONTENT_MAX else ""),
+            }
+            for it in items
+        ]
+        return {"has_sentiment": False, "count": len(news), "news": news}
