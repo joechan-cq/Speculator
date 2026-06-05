@@ -12,7 +12,7 @@ import asyncio
 import json
 import logging
 from datetime import datetime
-from typing import Optional, List, Dict, Any, Callable
+from typing import Optional, List, Dict, Any, Callable, cast
 
 from src.storage.redis_client import get_redis_client
 
@@ -96,7 +96,7 @@ class TradingService:
 
     def get_logs(self) -> List[Dict]:
         try:
-            items = self._redis.lrange(_LOG_KEY, 0, -1)
+            items = cast(list, self._redis.lrange(_LOG_KEY, 0, -1))
             return [json.loads(str(item)) for item in items]
         except Exception:
             return []
