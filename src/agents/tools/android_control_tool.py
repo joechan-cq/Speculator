@@ -57,9 +57,8 @@ class AndroidControlTool(BaseTool):
             "点击屏幕指定坐标或百分比位置",
             "tap",
             {
-                "x": "X 坐标（像素）或百分比（0.0-1.0）",
-                "y": "Y 坐标（像素）或百分比（0.0-1.0）",
-                "use_percent": "是否使用百分比坐标（默认 False）"
+                "x": "X 坐标对于屏幕宽度的百分比（0.0-1.0）",
+                "y": "Y 坐标对于屏幕高度的百分比（0.0-1.0）"
             },
             {"success": "操作是否成功", "position": "实际点击位置"}
         ),
@@ -257,7 +256,7 @@ class AndroidControlTool(BaseTool):
         self,
         x: float,
         y: float,
-        use_percent: bool = False
+        use_percent: bool = True
     ) -> Dict[str, Any]:
         """
         点击屏幕指定位置
