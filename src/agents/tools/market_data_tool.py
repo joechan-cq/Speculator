@@ -184,7 +184,7 @@ class MarketDataTool(BaseTool):
         self,
         symbol: str,
         period: str = "daily",
-        days: int = 100,
+        days: int = 30,
         use_cache: bool = True
     ) -> Dict[str, Any]:
         """
