@@ -196,8 +196,19 @@ class MCPTool(BaseTool):
                     tool_name=tool_name,
                     arguments=kwargs
                 )
-                
+
                 logger.info(f"MCP 工具调用成功：{tool_name}")
+
+                # CallToolResult 是 Pydantic 对象，转为可序列化结构
+                if hasattr(result, "content"):
+                    texts = []
+                    for item in result.content:
+                        if hasattr(item, "text"):
+                            texts.append(item.text)
+                        elif hasattr(item, "model_dump"):
+                            texts.append(item.model_dump())
+                    return {"result": texts, "is_error": getattr(result, "isError", False)}
+
                 return result
                 
             except Exception as e:

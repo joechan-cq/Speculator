@@ -71,7 +71,7 @@
               <Button v-if="event.content && event.content.length > 300" size="sm" variant="outline" @click="showDetail('thought', event.content, 'AI 思考内容')" class="h-6 text-xs mt-1">查看详情</Button>
             </div>
             <div v-if="event.type === 'end'" class="text-xs text-green-600">
-              <div>分析完成 — 迭代: {{ event.metadata?.iterations || 0 }} | 工具调用: {{ event.metadata?.tool_calls || 0 }}</div>
+              <div>分析完成 — 迭代: {{ event.iterations || 0 }} | 工具调用: {{ event.tools_used || 0 }}</div>
             </div>
             <div v-if="event.type === 'error'" class="text-xs text-red-500">{{ event.message }}</div>
           </div>
@@ -109,7 +109,7 @@
         <DialogHeader>
           <DialogTitle>{{ detailDialog.title }}</DialogTitle>
         </DialogHeader>
-        <div class="overflow-y-auto flex-1 min-h-0">
+        <div class="overflow-y-auto max-h-[calc(85vh-10rem)]">
           <pre v-if="detailDialog.type === 'code'" class="bg-muted p-4 rounded text-xs overflow-x-auto whitespace-pre-wrap">{{ detailDialog.content }}</pre>
           <div v-else class="markdown-content" v-html="formatReport(detailDialog.content)" />
         </div>

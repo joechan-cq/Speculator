@@ -51,7 +51,7 @@ ports:
   flower: 5556
   redis: 6379
 llm:
-  model: qwen3.6-flash-2026-04-02
+  model: qwen3.6-plus-2026-04-02
   base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
   temperature: 0.1
   max_tokens: 500
@@ -68,7 +68,7 @@ llm:
 agent_llm:
   api_key: ***REMOVED***
   base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  model: qwen3.6-flash-2026-04-16
+  model: qwen3.6-flash-2026-04-02
   max_tokens: 15000
   temperature: 0.2
   timeout: 300
