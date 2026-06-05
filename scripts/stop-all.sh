@@ -110,11 +110,13 @@ if [[ $CONFIRM =~ ^[Yy]$ ]]; then
             echo "   已清空 broker 队列" || true
     fi
     
-    # 4. 清理残留进程（包括 uvicorn --reload 的子进程）
+    # 4. 清理残留进程（包括 uvicorn --reload 的子进程、Celery 的 multiprocessing 子进程）
     echo "🧹 清理残留进程..."
     pkill -9 -f "uvicorn.*services.api.app" 2>/dev/null
     pkill -9 -f "vite.*frontend" 2>/dev/null
     pkill -9 -f "celery.*worker" 2>/dev/null
+    # Celery 用 multiprocessing.spawn 衍生子进程，命令行不含 "celery"，需单独清理
+    [[ -n $WORKER_PID ]] && pkill -9 -P "$WORKER_PID" 2>/dev/null || true
     # 清理所有仍占用 8188 端口的进程（uvicorn reload worker 会继承端口）
     STALE=$(lsof -ti :8188 2>/dev/null)
     [[ -n $STALE ]] && kill -9 $STALE 2>/dev/null || true

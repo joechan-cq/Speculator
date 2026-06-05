@@ -151,7 +151,7 @@ async def heartbeat_task():
 async def shutdown_event():
     """应用关闭时执行"""
     services_logger.info("Speculator API 服务关闭")
-    
+
     # 停止任务调度器
     from src.tasks.scheduler import scheduler
     await scheduler.stop()
@@ -159,10 +159,28 @@ async def shutdown_event():
     # 停止交易 Agent 唤醒服务
     from src.agents.trading_agent.wakeup_service import wakeup_service
     await wakeup_service.stop()
-    
+
     # 清理 MCP Server 资源
     from src.system_init import SystemInitializer
     SystemInitializer.cleanup_mcp_servers()
+
+    # 清理 Celery worker 的 multiprocessing 子进程（spawn_main）
+    # Celery 用 multiprocessing.spawn 衍生子进程，其命令行不含 "celery"，
+    # SIGTERM 到主 worker 时子进程可能成为孤儿。
+    import subprocess, signal
+    try:
+        result = subprocess.run(
+            ["pgrep", "-f", "from multiprocessing.spawn import spawn_main"],
+            capture_output=True, text=True
+        )
+        for pid_str in result.stdout.strip().splitlines():
+            try:
+                import os
+                os.kill(int(pid_str), signal.SIGTERM)
+            except (ProcessLookupError, ValueError):
+                pass
+    except Exception:
+        pass
 
 
 def main():

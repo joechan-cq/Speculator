@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Optional
 
 from croniter import croniter
+from sqlalchemy import update as sa_update
 
 from src.storage.sqlalchemy_db import get_database
 from src.storage.task import SentimentTaskConfig, CollectorTaskConfig, DailyReportConfig
@@ -53,7 +54,12 @@ class SimpleTaskScheduler:
                 SentimentTaskConfig.cron_expression != None,  # noqa: E711
             ).all():
                 if task.next_run is None or task.next_run <= now:
-                    task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+                    new_next_run = _calc_next_run(str(task.cron_expression))
+                    session.execute(
+                        sa_update(SentimentTaskConfig)
+                        .where(SentimentTaskConfig.id == task.id)
+                        .values(next_run=new_next_run)
+                    )
                     reset_count += 1
 
             for task in session.query(CollectorTaskConfig).filter(
@@ -62,8 +68,12 @@ class SimpleTaskScheduler:
                 CollectorTaskConfig.cron_expression != None,  # noqa: E711
             ).all():
                 if task.next_run is None or task.next_run <= now:
-                    task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
-                    task.is_running = False  # type: ignore[assignment]
+                    new_next_run = _calc_next_run(str(task.cron_expression))
+                    session.execute(
+                        sa_update(CollectorTaskConfig)
+                        .where(CollectorTaskConfig.id == task.id)
+                        .values(next_run=new_next_run, is_running=False)
+                    )
                     reset_count += 1
 
             for task in session.query(DailyReportConfig).filter(
@@ -71,8 +81,15 @@ class SimpleTaskScheduler:
                 DailyReportConfig.cron_expression != None,  # noqa: E711
             ).all():
                 if task.next_run is None or task.next_run <= now:
-                    task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+                    new_next_run = _calc_next_run(str(task.cron_expression))
+                    session.execute(
+                        sa_update(DailyReportConfig)
+                        .where(DailyReportConfig.id == task.id)
+                        .values(next_run=new_next_run)
+                    )
                     reset_count += 1
+
+            session.commit()
 
         if reset_count:
             services_logger.info(f"调度器启动：已重置 {reset_count} 个过期任务的下次执行时间")
@@ -134,7 +151,13 @@ class SimpleTaskScheduler:
             ).all():
                 if self._is_task_running(task.id):  # type: ignore[arg-type]
                     continue
-                task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+                new_next_run = _calc_next_run(str(task.cron_expression))
+                session.execute(
+                    sa_update(SentimentTaskConfig)
+                    .where(SentimentTaskConfig.id == task.id)
+                    .values(next_run=new_next_run)
+                )
+                task.next_run = new_next_run  # type: ignore[assignment]
                 sentiment_to_submit.append(task)
 
             for task in session.query(CollectorTaskConfig).filter(
@@ -146,7 +169,13 @@ class SimpleTaskScheduler:
             ).all():
                 if self._is_task_running(task.id):  # type: ignore[arg-type]
                     continue
-                task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+                new_next_run = _calc_next_run(str(task.cron_expression))
+                session.execute(
+                    sa_update(CollectorTaskConfig)
+                    .where(CollectorTaskConfig.id == task.id)
+                    .values(next_run=new_next_run)
+                )
+                task.next_run = new_next_run  # type: ignore[assignment]
                 collector_to_submit.append(task)
 
             for task in session.query(DailyReportConfig).filter(
@@ -157,10 +186,16 @@ class SimpleTaskScheduler:
             ).all():
                 if self._is_task_running(task.id):  # type: ignore[arg-type]
                     continue
-                task.next_run = _calc_next_run(str(task.cron_expression))  # type: ignore[assignment]
+                new_next_run = _calc_next_run(str(task.cron_expression))
+                session.execute(
+                    sa_update(DailyReportConfig)
+                    .where(DailyReportConfig.id == task.id)
+                    .values(next_run=new_next_run)
+                )
+                task.next_run = new_next_run  # type: ignore[assignment]
                 daily_to_submit.append(task)
 
-        # Session commits here — next_run is now persisted before any Celery submission.
+            session.commit()  # 在提交 Celery 之前确保 next_run 已写入 DB
 
         # Phase 2: submit to Celery using detached (attribute-cached) task objects.
         for task in sentiment_to_submit:

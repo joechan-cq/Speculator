@@ -64,8 +64,9 @@ cleanup() {
             echo "   已清空 broker 队列" || true
     fi
     
-    # 4. 清理可能残留的 uvicorn 子进程
+    # 4. 清理可能残留的 uvicorn 子进程、Celery multiprocessing 子进程
     echo "🧹 清理残留进程..."
+    [[ -n $WORKER_PID ]] && pkill -9 -P "$WORKER_PID" 2>/dev/null || true
     pkill -9 -f "uvicorn.*services.api.app" 2>/dev/null
     pkill -9 -f "vite.*frontend" 2>/dev/null
     
