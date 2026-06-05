@@ -222,9 +222,9 @@ class AndroidControlTool(BaseTool):
             # 压缩到 540p 以节省 token
             target_width = 540
             orig_size = f"{screenshot.width}x{screenshot.height}"
-            if screenshot.width > target_width:
-                ratio = target_width / screenshot.width
-                target_height = int(screenshot.height * ratio)
+            if int(screenshot.width) > target_width:
+                ratio = target_width / int(screenshot.width)
+                target_height = int(int(screenshot.height) * ratio)
                 screenshot = screenshot.resize((target_width, target_height))
                 logger.info(f"截图已压缩: {orig_size} -> {screenshot.width}x{screenshot.height} JPEG")
 
