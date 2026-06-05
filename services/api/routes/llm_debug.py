@@ -72,9 +72,9 @@ async def get_available_tools():
     """获取可用工具列表"""
     from src.agents.base_tool import global_tool_registry
     from src.agents.tools import (
-        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool, KlinePredictorTool
+        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, SmartNewsTool, AndroidControlTool, CommonTool, KlinePredictorTool
     )
-    
+
     # 注册所有工具到全局注册表
     tool_instances = [
         CommonTool(),
@@ -82,7 +82,7 @@ async def get_available_tools():
         FinancialDataTool(),
         IndustryTool(),
         ValuationTool(),
-        NewsTool(),
+        SmartNewsTool(),
         AndroidControlTool(),
         KlinePredictorTool(),
     ]
@@ -210,18 +210,18 @@ async def debug_chat(req: DebugChatRequest):
 async def _build_tools(enabled_tool_names: List[str], enabled_mcp_servers: List[Dict[str, Any]] = []):
     """构建工具实例列表"""
     from src.agents.tools import (
-        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, NewsTool, AndroidControlTool, CommonTool, KlinePredictorTool
+        MarketDataTool, FinancialDataTool, IndustryTool, ValuationTool, SmartNewsTool, AndroidControlTool, CommonTool, KlinePredictorTool
     )
     from src.agents.mcp import MCPToolConfig
     from src.agents.mcp.tool_loader import MCPToolLoader
-    
+
     tool_map = {
         "common": CommonTool(),
         "market_data": MarketDataTool(),
         "financial_data": FinancialDataTool(),
         "industry": IndustryTool(),
         "valuation": ValuationTool(),
-        "news": NewsTool(),
+        "news": SmartNewsTool(),
         "android_control": AndroidControlTool(),
         "kline_predictor": KlinePredictorTool(),
     }

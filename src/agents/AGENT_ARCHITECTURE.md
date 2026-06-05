@@ -44,8 +44,6 @@ BaseAgent (src/agents/base_agent.py)
 | FinancialDataTool | tools/financial_data_tool.py | 财务报表、指标 |
 | IndustryTool | tools/industry_tool.py | 行业数据、同业对比 |
 | ValuationTool | tools/valuation_tool.py | PE/PB 估值 |
-| NewsTool | tools/news_tool.py | 新闻查询、情绪分析 |
-| NewsAPITool | tools/news_api_tool.py | 外部新闻 API |
 | CommonTool | tools/common_tool.py | 日期、通用工具 |
 | KlinePredictorTool | tools/kline_predictor_tool.py | K 线趋势预测 |
 

@@ -15,8 +15,6 @@ src/agents/
 │   ├── financial_data_tool.py       # 财务报表、指标
 │   ├── industry_tool.py             # 行业数据、同业对比
 │   ├── valuation_tool.py            # PE/PB 估值
-│   ├── news_tool.py                 # 新闻查询、情绪分析
-│   ├── news_api_tool.py             # 外部新闻 API
 │   ├── common_tool.py               # 日期等通用工具
 │   ├── kline_predictor_tool.py      # K 线趋势预测
 │   └── android_control_tool.py      # Android 设备截图/控制（TradingAgent 专用）
