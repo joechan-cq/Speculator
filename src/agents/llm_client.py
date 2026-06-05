@@ -5,11 +5,48 @@ LLM 客户端封装 - 支持 OpenAI 兼容接口
 
 import os
 import logging
+from pathlib import Path
+from logging.handlers import TimedRotatingFileHandler
 from typing import Any, Dict, List, Optional, AsyncGenerator
 import asyncio
 import aiohttp
 
 logger = logging.getLogger(__name__)
+
+# 专用 token 用量 logger（写入 logs/token_usage/token_usage.log）
+_token_usage_logger: Optional[logging.Logger] = None
+
+
+def _get_token_usage_logger() -> logging.Logger:
+    global _token_usage_logger
+    if _token_usage_logger is not None:
+        return _token_usage_logger
+    _token_usage_logger = logging.getLogger('token_usage')
+    if not _token_usage_logger.handlers:
+        log_dir = Path("logs/token_usage")
+        log_dir.mkdir(parents=True, exist_ok=True)
+        handler = TimedRotatingFileHandler(
+            filename=log_dir / "token_usage.log",
+            when='D', interval=1, backupCount=30, encoding='utf-8'
+        )
+        handler.setFormatter(logging.Formatter(
+            fmt='[%(asctime)s.%(msecs)03d] %(message)s',
+            datefmt='%Y-%m-%d %H:%M:%S'
+        ))
+        _token_usage_logger.addHandler(handler)
+        _token_usage_logger.setLevel(logging.INFO)
+        _token_usage_logger.propagate = False
+    return _token_usage_logger
+
+
+def _log_token_usage(method: str, model: str, usage: Dict[str, int]):
+    prompt = usage.get("prompt_tokens", 0)
+    completion = usage.get("completion_tokens", 0)
+    total = usage.get("total_tokens", 0)
+    _get_token_usage_logger().info(
+        f"model={model} | method={method} | "
+        f"prompt_tokens={prompt} | completion_tokens={completion} | total_tokens={total}"
+    )
 
 class LLMClient:
     """
@@ -132,7 +169,8 @@ class LLMClient:
                 
                 content = data["choices"][0]["message"]["content"]
                 logger.info(f"LLM 调用成功，回复长度：{len(content)}")
-                
+                if "usage" in data:
+                    _log_token_usage("chat", self.model, data["usage"])
                 return content
                 
         except asyncio.TimeoutError:
@@ -328,6 +366,9 @@ class LLMClient:
                     choice = data["choices"][0]
                     message = choice["message"]
                     
+                    if "usage" in data:
+                        _log_token_usage("chat_with_tools", self.model, data["usage"])
+
                     # 检查是否有工具调用
                     if "tool_calls" in message and message["tool_calls"]:
                         logger.info(f"LLM 返回工具调用：{len(message['tool_calls'])} 个")

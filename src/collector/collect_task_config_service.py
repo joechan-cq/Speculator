@@ -240,8 +240,8 @@ class TaskConfigService:
         ).all()
     
     def close(self):
-        """关闭数据库连接"""
-        self.db.close()
+        """释放当前线程的 scoped_session（不 dispose 共享的单例引擎）"""
+        self.db.SessionLocal.remove()
     
     def __enter__(self) -> 'TaskConfigService':
         """上下文管理器入口"""

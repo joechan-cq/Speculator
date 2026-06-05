@@ -190,6 +190,11 @@ def get_agent_logger(level: str = 'info') -> Logger:
     return get_logger('agent', level)
 
 
+def get_token_usage_logger(level: str = 'info') -> Logger:
+    """获取 Token 用量日志记录器（记录每次 LLM 调用的 token 消耗）"""
+    return get_logger('token_usage', level)
+
+
 # 模块级别的快捷 logger
 collector_logger = get_collector_logger()
 market_data_logger = get_market_data_logger()
@@ -200,5 +205,6 @@ predictor_logger = get_predictor_logger()
 services_logger = get_services_logger()
 sentiment_logger = get_sentiment_logger()
 agent_logger = get_agent_logger()
+token_usage_logger = get_token_usage_logger()
 daily_report_logger = get_logger('daily_report')
 daily_report_task_logger = get_logger('daily_report_task')

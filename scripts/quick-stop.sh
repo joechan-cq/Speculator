@@ -29,10 +29,11 @@ if [[ -n $WORKER_PID ]]; then
     kill -9 $WORKER_PID 2>/dev/null
 fi
 
-# 4. 清理所有残留进程
+# 4. 清理所有残留进程（含 Celery multiprocessing 子进程）
 echo "🧹 清理残留进程..."
 pkill -9 -f "uvicorn.*services.api.app" 2>/dev/null
 pkill -9 -f "vite.*frontend" 2>/dev/null
+[[ -n $WORKER_PID ]] && pkill -9 -P "$WORKER_PID" 2>/dev/null || true
 pkill -9 -f "celery.*worker" 2>/dev/null
 
 # 5. 清理端口
