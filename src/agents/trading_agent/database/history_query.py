@@ -4,7 +4,7 @@
 """
 from typing import List, Dict, Any
 from datetime import datetime
-from sqlalchemy import desc
+from sqlalchemy import desc, case
 import logging
 
 logger = logging.getLogger(__name__)
@@ -51,16 +51,16 @@ class HistoryQuery:
 
                 stats = session.query(
                     func.count(Decision.decision_id).label('total_count'),
-                    func.sum(func.case((Decision.action == 'BUY', 1), else_=0)).label('buy_count'),
-                    func.sum(func.case((Decision.action == 'SELL', 1), else_=0)).label('sell_count'),
+                    func.sum(case((Decision.action == 'BUY', 1), else_=0)).label('buy_count'),
+                    func.sum(case((Decision.action == 'SELL', 1), else_=0)).label('sell_count'),
                 ).filter(
                     func.date(Decision.timestamp) == today
                 ).first()
 
                 risk_stats = session.query(
                     func.count(RiskValidation.validation_id).label('total_validations'),
-                    func.sum(func.case((RiskValidation.passed == 1, 1), else_=0)).label('passed_count'),
-                    func.sum(func.case((RiskValidation.passed == 0, 1), else_=0)).label('rejected_count')
+                    func.sum(case((RiskValidation.passed == 1, 1), else_=0)).label('passed_count'),
+                    func.sum(case((RiskValidation.passed == 0, 1), else_=0)).label('rejected_count')
                 ).join(
                     Decision, RiskValidation.decision_id == Decision.decision_id
                 ).filter(

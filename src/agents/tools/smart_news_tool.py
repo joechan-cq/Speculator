@@ -24,12 +24,13 @@ _CONTENT_MAX = 300
 
 
 def _format_news(orm_items: list) -> List[Dict[str, Any]]:
-    """将 ORM 对象列表转换为 LLM 所需的最小字段集。"""
+    """将 ORM 对象列表转换为 LLM 所需的最小字段集。必须在 session 打开期间调用。"""
     result = []
     for n in orm_items:
+        pub = n.publish_time
         entry: Dict[str, Any] = {
             "title": n.title,
-            "publish_time": n.publish_time,
+            "publish_time": pub.strftime('%Y-%m-%d %H:%M:%S') if pub else None,
         }
         content = n.content or ""
         entry["content"] = content[:_CONTENT_MAX] + "..." if len(content) > _CONTENT_MAX else content
@@ -146,9 +147,8 @@ class SmartNewsTool(BaseTool):
                 .limit(limit)
                 .all()
             )
-            # expunge 前先访问所有需要的属性，防止 session 关闭后懒加载失败
-            _ = [(n.title, n.publish_time, n.content, n.sentiment_label, n.sentiment_score) for n in items]
-            return items
+            # session 关闭前完成序列化，避免 detached instance 错误
+            return _format_news(items)
 
     # ------------------------------------------------------------------
     # 公开方法
@@ -164,7 +164,7 @@ class SmartNewsTool(BaseTool):
                 "symbol": symbol,
                 "has_sentiment": True,
                 "count": len(local),
-                "news": _format_news(local),
+                "news": local,
             }
 
         logger.info(f"本地无 {symbol} 最近 {hours}h 新闻，fallback 到 API 采集")
@@ -195,7 +195,7 @@ class SmartNewsTool(BaseTool):
                 "sector_name": sector_name,
                 "has_sentiment": True,
                 "count": len(local),
-                "news": _format_news(local),
+                "news": local,
             }
 
         logger.info(f"本地无 {sector_name} 最近 {hours}h 新闻，fallback 到 API 采集")

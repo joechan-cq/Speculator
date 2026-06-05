@@ -246,6 +246,10 @@ class TradingService:
             "message": "交易服务启动",
         })
         self._agent_task = asyncio.create_task(self._run_agent())
+
+        from src.agents.trading_agent.wakeup_service import wakeup_service
+        wakeup_service.start()
+
         return {"success": True}
 
     async def stop_trading(self) -> None:
@@ -262,6 +266,9 @@ class TradingService:
             "type": "system",
             "message": "交易服务已停止",
         })
+
+        from src.agents.trading_agent.wakeup_service import wakeup_service
+        await wakeup_service.stop()
 
     async def _run_agent(self) -> None:
         try:

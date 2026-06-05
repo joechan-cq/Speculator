@@ -17,19 +17,10 @@
     <!-- Input form -->
     <Card>
       <div class="p-4">
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="space-y-1.5">
             <Label>股票代码</Label>
             <Input v-model="form.symbol" placeholder="如：600519" @keyup.enter="handleAnalyze" />
-          </div>
-          <div class="space-y-1.5">
-            <Label>分析类型</Label>
-            <Select v-model="form.analysis_type" class="w-full">
-              <option value="ai">AI 智能分析</option>
-              <option value="full">完整分析</option>
-              <option value="kline">K 线分析</option>
-              <option value="basic">基础分析</option>
-            </Select>
           </div>
           <div class="space-y-1.5">
             <Label>K 线天数</Label>
@@ -143,7 +134,7 @@ const { toast } = useToast()
 const md = new MarkdownIt({ html: true, linkify: true, typographer: true, breaks: true })
 const API_BASE = '/api'
 
-const form = reactive({ symbol: '', analysis_type: 'ai', days: 60 })
+const form = reactive({ symbol: '', days: 60 })
 const expandedCards = ref({})
 const detailDialog = reactive({ visible: false, type: 'code', content: '', title: '' })
 const analyzing = ref(false)
@@ -180,7 +171,7 @@ const startStreamAnalysis = async () => {
     const response = await fetch(`${API_BASE}/agent/analyze/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ symbol: form.symbol, analysis_type: form.analysis_type, days: form.days, use_ai: true })
+      body: JSON.stringify({ symbol: form.symbol, days: form.days, use_ai: true })
     })
     if (!response.ok) throw new Error('流式分析请求失败')
     const reader = response.body.getReader()
@@ -208,7 +199,7 @@ const startStreamAnalysis = async () => {
 const processStreamEvent = (event) => {
   streamEvents.value.push({ ...event, time: new Date().toLocaleTimeString() })
   if (event.type === 'end') {
-    analysisResult.value = { success: event.success, symbol: form.symbol, data: { ai_generated: true, report: event.content }, errors: event.errors, analysis_type: form.analysis_type }
+    analysisResult.value = { success: event.success, symbol: form.symbol, data: { ai_generated: true, report: event.content }, errors: event.errors }
   }
   setTimeout(() => {
     const timeline = document.querySelector('.event-timeline')
