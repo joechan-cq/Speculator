@@ -39,12 +39,13 @@ def _get_token_usage_logger() -> logging.Logger:
     return _token_usage_logger
 
 
-def _log_token_usage(method: str, model: str, usage: Dict[str, int]):
+def log_token_usage(method: str, model: str, usage: Dict[str, int], session_id: Optional[str] = None):
     prompt = usage.get("prompt_tokens", 0)
     completion = usage.get("completion_tokens", 0)
     total = usage.get("total_tokens", 0)
+    session_part = f"session={session_id} | " if session_id else ""
     _get_token_usage_logger().info(
-        f"model={model} | method={method} | "
+        f"{session_part}model={model} | method={method} | "
         f"prompt_tokens={prompt} | completion_tokens={completion} | total_tokens={total}"
     )
 
@@ -170,7 +171,7 @@ class LLMClient:
                 content = data["choices"][0]["message"]["content"]
                 logger.info(f"LLM 调用成功，回复长度：{len(content)}")
                 if "usage" in data:
-                    _log_token_usage("chat", self.model, data["usage"])
+                    log_token_usage("chat", self.model, data["usage"])
                 return content
                 
         except asyncio.TimeoutError:
@@ -366,20 +367,23 @@ class LLMClient:
                     choice = data["choices"][0]
                     message = choice["message"]
                     
-                    if "usage" in data:
-                        _log_token_usage("chat_with_tools", self.model, data["usage"])
+                    usage = data.get("usage", {})
+                    if usage:
+                        log_token_usage("chat_with_tools", self.model, usage)
 
                     # 检查是否有工具调用
                     if "tool_calls" in message and message["tool_calls"]:
                         logger.info(f"LLM 返回工具调用：{len(message['tool_calls'])} 个")
                         return {
-                            "tool_calls": message["tool_calls"]
+                            "tool_calls": message["tool_calls"],
+                            "usage": usage,
                         }
                     else:
                         content = message.get("content", "")
                         logger.info(f"LLM 返回文本，长度：{len(content)}")
                         return {
-                            "content": content
+                            "content": content,
+                            "usage": usage,
                         }
                         
             except asyncio.TimeoutError as e:

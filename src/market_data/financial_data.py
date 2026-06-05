@@ -352,15 +352,28 @@ class FinancialDataService:
             
             # 过滤掉值为 nan 的属性
             import math
+            from datetime import datetime, timedelta
             filtered_result = []
             for record in result:
                 filtered_record = {
-                    key: value for key, value in record.items() 
+                    key: value for key, value in record.items()
                     if not (isinstance(value, float) and math.isnan(value))
                 }
                 filtered_result.append(filtered_record)
-            
-            logger.info(f"获取 {symbol} 财务摘要成功，共 {len(filtered_result)} 条记录")
+
+            # 只保留最近 2 年的数据
+            cutoff = datetime.now() - timedelta(days=730)
+            def _parse_date(s):
+                try:
+                    return datetime.strptime(str(s)[:10].replace('/', '-'), '%Y-%m-%d')
+                except Exception:
+                    return None
+            filtered_result = [
+                r for r in filtered_result
+                if (_parse_date(r.get('日期')) or cutoff) >= cutoff
+            ]
+
+            logger.info(f"获取 {symbol} 财务摘要成功，共 {len(filtered_result)} 条记录（近 2 年）")
             return filtered_result
             
         except Exception as e:

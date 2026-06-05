@@ -14,7 +14,7 @@ import asyncio
 
 from .base_agent import BaseTool
 from .base_tool import ToolDef
-from .llm_client import LLMClient, get_llm_client
+from .llm_client import LLMClient, get_llm_client, log_token_usage
 from ..monitor.logger import get_agent_logger
 
 logger = logging.getLogger(__name__)
@@ -551,6 +551,9 @@ class ReActAgent(ABC):
 
             agent_logger.debug(f"[SESSION {session_id}] [ITERATION {iteration}] 调用 LLM...")
             response = await self._call_llm()
+            _u = getattr(self, "_last_usage", {})
+            if _u:
+                log_token_usage(f"agent_iteration_{iteration}", self.llm_client.model, _u, session_id=session_id)
 
             # 检查是否有工具调用
             if response.tool_calls:
@@ -676,6 +679,9 @@ class ReActAgent(ABC):
             tools=tools
         )
         
+        # 保存本次 usage 供调用方读取
+        self._last_usage: Dict[str, int] = response.get("usage", {})
+
         # 解析响应
         if "tool_calls" in response:
             return AgentMessage(
@@ -765,6 +771,9 @@ class ReActAgent(ABC):
 
             agent_logger.debug(f"[SESSION {session_id}] [ITERATION {iteration}] 调用 LLM...")
             response = await self._call_llm()
+            _u = getattr(self, "_last_usage", {})
+            if _u:
+                log_token_usage(f"agent_iteration_{iteration}", self.llm_client.model, _u, session_id=session_id)
 
             # 检查是否有工具调用
             if response.tool_calls:
