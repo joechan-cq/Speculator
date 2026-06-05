@@ -9,12 +9,18 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@element-plus/icons-vue": "^2.3.0",
+    "@tailwindcss/vite": "^4.3.0",
+    "@vueuse/core": "^14.3.0",
     "axios": "^1.6.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "echarts": "^6.0.0",
-    "element-plus": "^2.5.0",
+    "lucide-vue-next": "^1.0.0",
     "markdown-it": "^14.1.1",
     "pinia": "^2.1.0",
+    "radix-vue": "^1.9.17",
+    "tailwind-merge": "^3.6.0",
+    "tailwindcss": "^4.3.0",
     "vue": "^3.4.0",
     "vue-router": "^4.3.0"
   },

@@ -1,22 +1,27 @@
 <template>
-  <el-config-provider :locale="locale">
-    <router-view />
-  </el-config-provider>
+  <router-view />
+  <Toast />
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import zhCn from 'element-plus/es/locale/lang/zh-cn'
+import { onMounted } from 'vue'
+import { Toast } from '@/components/ui'
 
-const locale = ref(zhCn)
+// Initialize theme from localStorage — default to dark
+onMounted(() => {
+  const saved = localStorage.getItem('theme')
+  if (saved === 'light') {
+    document.documentElement.classList.remove('dark')
+  } else {
+    // Default to dark if no preference saved
+    document.documentElement.classList.add('dark')
+    if (!saved) localStorage.setItem('theme', 'dark')
+  }
+})
 </script>
 
 <style>
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
+@import './assets/css/globals.css';
 
 #app {
   font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
@@ -24,10 +29,5 @@ const locale = ref(zhCn)
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   height: 100vh;
-}
-
-body {
-  margin: 0;
-  padding: 0;
 }
 </style>

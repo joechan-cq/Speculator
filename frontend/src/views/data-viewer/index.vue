@@ -1,477 +1,310 @@
 <template>
-  <div class="data-viewer-container">
-    <el-card class="box-card">
-      <template #header>
-        <div class="card-header">
-          <span class="title">数据查看</span>
-          <div class="header-actions">
-            <el-button @click="refreshData" :loading="loading" circle>
-              <el-icon><Refresh /></el-icon>
-            </el-button>
+  <div class="p-5 space-y-4">
+    <!-- Header -->
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-semibold">数据查看</h1>
+        <p class="text-sm text-muted-foreground mt-0.5">浏览采集的新闻数据与系统配置</p>
+      </div>
+      <Button variant="outline" size="sm" @click="refreshData" :loading="loading">
+        <RefreshCw class="w-3.5 h-3.5" />
+      </Button>
+    </div>
+
+    <Card>
+      <div class="p-4 space-y-4">
+        <!-- Tab switch -->
+        <div class="flex gap-1 border-b border-border">
+          <button
+            v-for="table in tables.filter(t => t.name === 'news' || t.name === 'config')"
+            :key="table.name"
+            :class="['px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px', currentTable === table.name ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground']"
+            @click="switchTable(table.name)"
+          >{{ table.label }}</button>
+        </div>
+
+        <!-- Filters -->
+        <div v-if="currentTable === 'news' || currentTable === 'config'" class="flex flex-wrap gap-3 p-3 bg-muted/30 rounded-md">
+          <template v-if="currentTable === 'news'">
+            <div class="space-y-1">
+              <Label class="text-xs">新闻类型</Label>
+              <Select v-model="filters.news_type" class="w-28">
+                <option value="">全部</option>
+                <option value="stock">个股</option>
+                <option value="sector">板块</option>
+                <option value="market">市场</option>
+              </Select>
+            </div>
+            <div class="space-y-1">
+              <Label class="text-xs">目标代码</Label>
+              <Input v-model="filters.target_code" placeholder="股票代码" class="w-36" />
+            </div>
+            <div class="space-y-1">
+              <Label class="text-xs">关键词</Label>
+              <Input v-model="filters.keyword" placeholder="标题/内容关键词" class="w-48" />
+            </div>
+          </template>
+          <div class="flex items-end gap-2">
+            <Button size="sm" @click="handleFilter">查询</Button>
+            <Button size="sm" variant="outline" @click="resetFilters">重置</Button>
           </div>
         </div>
-      </template>
 
-      <!-- 表切换标签 -->
-      <el-tabs v-model="currentTable" @tab-change="loadData">
-        <el-tab-pane
-          v-for="table in tables.filter(t => t.name === 'news' || t.name === 'config')"
-          :key="table.name"
-          :label="table.label"
-          :name="table.name"
-        >
-          <el-tooltip :content="table.description" placement="top">
-            <el-icon class="table-info-icon"><InfoFilled /></el-icon>
-          </el-tooltip>
-        </el-tab-pane>
-      </el-tabs>
-
-      <!-- 筛选条件 -->
-      <div class="filter-bar" v-if="currentTable === 'news' || currentTable === 'config'">
-        <el-form :inline="true" :model="filters" size="small">
-          <template v-if="currentTable === 'news'">
-            <el-form-item label="新闻类型">
-              <el-select v-model="filters.news_type" placeholder="全部" clearable style="width: 120px;">
-                <el-option label="个股" value="stock" />
-                <el-option label="板块" value="sector" />
-                <el-option label="市场" value="market" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="目标代码">
-              <el-input v-model="filters.target_code" placeholder="股票代码" clearable style="width: 150px;" />
-            </el-form-item>
-            <el-form-item label="关键词">
-              <el-input v-model="filters.keyword" placeholder="标题/内容关键词" clearable style="width: 200px;" />
-            </el-form-item>
-          </template>
-
-          <el-form-item>
-            <el-button type="primary" @click="handleFilter">查询</el-button>
-            <el-button @click="resetFilters">重置</el-button>
-          </el-form-item>
-        </el-form>
-      </div>
-
-      <!-- 数据表格 -->
-      <el-table
-        :data="tableData"
-        v-loading="loading"
-        stripe
-        style="width: 100%"
-        :max-height="600"
-      >
-        <!-- 新闻数据表格 -->
-        <template v-if="currentTable === 'news'">
-          <el-table-column type="expand">
-            <template #default="props">
-              <div class="news-detail">
-                <el-descriptions title="详细信息" :columns="2" border>
-                  <el-descriptions-item label="ID">{{ props.row.id }}</el-descriptions-item>
-                  <el-descriptions-item label="标题">{{ props.row.title }}</el-descriptions-item>
-                  <el-descriptions-item label="内容" :span="2">
-                    <div class="content-text">{{ props.row.content || '无' }}</div>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="来源">{{ props.row.source || '无' }}</el-descriptions-item>
-                  <el-descriptions-item label="URL" :span="2">
-                    <el-link :href="props.row.url" target="_blank" type="primary" v-if="props.row.url">
-                      {{ props.row.url }}
-                    </el-link>
-                    <span v-else>无</span>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="发布时间">{{ formatDateTime(props.row.publish_time) }}</el-descriptions-item>
-                  <el-descriptions-item label="入库时间">{{ formatDateTime(props.row.created_at) }}</el-descriptions-item>
-                  <el-descriptions-item label="更新时间">{{ formatDateTime(props.row.updated_at) }}</el-descriptions-item>
-                  <el-descriptions-item label="新闻类型">
-                    <el-tag size="small" :type="getNewsTypeTag(props.row.news_type)">
-                      {{ getNewsTypeText(props.row.news_type) }}
-                    </el-tag>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="目标代码">{{ props.row.target_code || '无' }}</el-descriptions-item>
-                  <el-descriptions-item label="目标名称">{{ props.row.target_name || '无' }}</el-descriptions-item>
-                  <el-descriptions-item label="关键词" :span="2">
-                    <el-tag
-                      v-for="(keyword, index) in parseKeywords(props.row.keywords)"
-                      :key="index"
-                      size="small"
-                      style="margin-right: 5px;"
-                    >
-                      {{ keyword }}
-                    </el-tag>
-                    <span v-if="!props.row.keywords">无</span>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="情感标签">
-                    <el-tag
-                      size="small"
-                      :type="props.row.sentiment_label === '正面' ? 'success' : props.row.sentiment_label === '负面' ? 'danger' : 'info'"
-                      v-if="props.row.sentiment_label"
-                    >
-                      {{ props.row.sentiment_label }}
-                    </el-tag>
-                    <span v-else>无</span>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="情感得分">
-                    <span :style="{ color: getSentimentColor(props.row.sentiment_score) }">
-                      {{ props.row.sentiment_score !== null ? props.row.sentiment_score.toFixed(2) : '无' }}
-                    </span>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="重要性评分">
-                    <div v-if="props.row.importance_score" style="display: flex; align-items: center; gap: 10px;">
-                      <el-progress 
-                        :percentage="props.row.importance_score * 100" 
-                        :stroke-width="10"
-                        :show-text="false"
-                        style="flex: 1; max-width: 150px;"
-                      />
-                      <span style="font-weight: bold; color: #ff9900; min-width: 40px;">
-                        {{ props.row.importance_score.toFixed(2) }}
-                      </span>
+        <!-- News table -->
+        <div v-if="currentTable === 'news'" class="overflow-auto rounded-md border border-border">
+          <table class="w-full text-sm">
+            <thead class="bg-muted/50 sticky top-0">
+              <tr>
+                <th class="w-8 px-2 py-2"></th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-14">ID</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground min-w-[300px]">标题</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-24">来源</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-20">类型</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-24">代码</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-28">名称</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-36">发布时间</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-36">入库时间</th>
+              </tr>
+            </thead>
+            <tbody v-if="!loading">
+              <template v-for="row in tableData" :key="row.id">
+                <tr class="border-t border-border hover:bg-muted/30 cursor-pointer" @click="toggleExpand(row.id)">
+                  <td class="px-2 py-2 text-center text-muted-foreground">
+                    <ChevronDown :class="['w-3.5 h-3.5 transition-transform', expandedRows.has(row.id) ? 'rotate-180' : '']" />
+                  </td>
+                  <td class="px-3 py-2 text-xs text-muted-foreground">{{ row.id }}</td>
+                  <td class="px-3 py-2 text-xs max-w-[300px] truncate" :title="row.title">{{ row.title }}</td>
+                  <td class="px-3 py-2 text-xs">{{ row.source }}</td>
+                  <td class="px-3 py-2">
+                    <Badge :variant="getNewsTypeVariant(row.news_type)" class="text-xs">{{ getNewsTypeText(row.news_type) }}</Badge>
+                  </td>
+                  <td class="px-3 py-2 text-xs font-mono">{{ row.target_code }}</td>
+                  <td class="px-3 py-2 text-xs truncate max-w-[120px]" :title="row.target_name">{{ row.target_name }}</td>
+                  <td class="px-3 py-2 text-xs text-muted-foreground">{{ formatDateTime(row.publish_time) }}</td>
+                  <td class="px-3 py-2 text-xs text-muted-foreground">{{ formatDateTime(row.created_at) }}</td>
+                </tr>
+                <!-- Expanded detail row -->
+                <tr v-if="expandedRows.has(row.id)" class="border-t border-border bg-muted/10">
+                  <td colspan="9" class="px-6 py-4">
+                    <div class="grid grid-cols-2 gap-x-8 gap-y-2 text-xs">
+                      <div class="flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">ID</span><span>{{ row.id }}</span></div>
+                      <div class="flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">标题</span><span>{{ row.title }}</span></div>
+                      <div class="col-span-2 flex gap-2">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">内容</span>
+                        <div class="leading-relaxed whitespace-pre-wrap break-words max-h-[200px] overflow-y-auto flex-1">{{ row.content || '无' }}</div>
+                      </div>
+                      <div class="flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">来源</span><span>{{ row.source || '无' }}</span></div>
+                      <div class="col-span-2 flex gap-2">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">URL</span>
+                        <a v-if="row.url" :href="row.url" target="_blank" class="text-primary hover:underline break-all flex-1">{{ row.url }}</a>
+                        <span v-else>无</span>
+                      </div>
+                      <div class="flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">发布时间</span><span>{{ formatDateTime(row.publish_time) }}</span></div>
+                      <div class="flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">入库时间</span><span>{{ formatDateTime(row.created_at) }}</span></div>
+                      <div class="flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">更新时间</span><span>{{ formatDateTime(row.updated_at) }}</span></div>
+                      <div class="flex gap-2 items-center">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">新闻类型</span>
+                        <Badge :variant="getNewsTypeVariant(row.news_type)" class="text-xs">{{ getNewsTypeText(row.news_type) }}</Badge>
+                      </div>
+                      <div class="flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">目标代码</span><span class="font-mono">{{ row.target_code || '无' }}</span></div>
+                      <div class="flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">目标名称</span><span>{{ row.target_name || '无' }}</span></div>
+                      <div class="col-span-2 flex gap-2 flex-wrap items-center">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">关键词</span>
+                        <span v-if="!row.keywords" class="text-muted-foreground">无</span>
+                        <div v-else class="flex flex-wrap gap-1">
+                          <Badge v-for="(kw, i) in parseKeywords(row.keywords)" :key="i" variant="secondary" class="text-xs">{{ kw }}</Badge>
+                        </div>
+                      </div>
+                      <div class="flex gap-2 items-center">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">情感标签</span>
+                        <Badge v-if="row.sentiment_label" :variant="row.sentiment_label === '正面' ? 'success' : row.sentiment_label === '负面' ? 'destructive' : 'secondary'" class="text-xs">{{ row.sentiment_label }}</Badge>
+                        <span v-else class="text-muted-foreground">无</span>
+                      </div>
+                      <div class="flex gap-2 items-center">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">情感得分</span>
+                        <span :style="{ color: getSentimentColor(row.sentiment_score) }" class="font-medium">
+                          {{ row.sentiment_score !== null && row.sentiment_score !== undefined ? row.sentiment_score.toFixed(2) : '无' }}
+                        </span>
+                      </div>
+                      <div class="flex gap-2 items-center">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">重要性评分</span>
+                        <div v-if="row.importance_score" class="flex items-center gap-2 flex-1">
+                          <div class="h-2 rounded-full bg-muted flex-1 max-w-[120px] overflow-hidden">
+                            <div class="h-full bg-orange-400 rounded-full" :style="{ width: (row.importance_score * 100) + '%' }"></div>
+                          </div>
+                          <span class="font-bold text-orange-500">{{ row.importance_score.toFixed(2) }}</span>
+                        </div>
+                        <span v-else class="text-muted-foreground">无</span>
+                      </div>
+                      <div class="col-span-2 flex gap-2"><span class="font-medium text-muted-foreground w-20 shrink-0">摘要</span><span class="flex-1">{{ row.summary || '无' }}</span></div>
+                      <div class="col-span-2 flex gap-2 flex-wrap items-center">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">标签</span>
+                        <span v-if="!row.tags" class="text-muted-foreground">无</span>
+                        <div v-else class="flex flex-wrap gap-1">
+                          <Badge v-for="(tag, i) in parseTags(row.tags)" :key="i" variant="secondary" class="text-xs">{{ tag }}</Badge>
+                        </div>
+                      </div>
+                      <div class="col-span-2 flex gap-2">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">原始数据</span>
+                        <pre class="bg-[#282c34] text-[#abb2bf] p-3 rounded text-xs font-mono max-h-[300px] overflow-y-auto flex-1 whitespace-pre-wrap">{{ row.raw_data ? JSON.stringify(JSON.parse(row.raw_data), null, 2) : '无' }}</pre>
+                      </div>
+                      <div class="col-span-2 flex gap-2">
+                        <span class="font-medium text-muted-foreground w-20 shrink-0">数据指纹</span>
+                        <code class="bg-muted text-red-500 px-1.5 py-0.5 rounded text-xs font-mono break-all">{{ row.checksum || '无' }}</code>
+                      </div>
                     </div>
-                    <span v-else style="color: #999;">无</span>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="摘要" :span="2">
-                    {{ props.row.summary || '无' }}
-                  </el-descriptions-item>
-                  <el-descriptions-item label="标签" :span="2">
-                    <el-tag
-                      v-for="(tag, index) in parseTags(props.row.tags)"
-                      :key="index"
-                      size="small"
-                      style="margin-right: 5px;"
-                    >
-                      {{ tag }}
-                    </el-tag>
-                    <span v-if="!props.row.tags">无</span>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="原始数据" :span="2">
-                    <pre class="raw-data">{{ props.row.raw_data ? JSON.stringify(JSON.parse(props.row.raw_data), null, 2) : '无' }}</pre>
-                  </el-descriptions-item>
-                  <el-descriptions-item label="数据指纹" :span="2">
-                    <code>{{ props.row.checksum || '无' }}</code>
-                  </el-descriptions-item>
-                </el-descriptions>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column prop="id" label="ID" width="60" />
-          <el-table-column prop="title" label="标题" min-width="300" show-overflow-tooltip />
-          <el-table-column prop="source" label="来源" width="100" />
-          <el-table-column prop="news_type" label="类型" width="80">
-            <template #default="scope">
-              <el-tag size="small" :type="getNewsTypeTag(scope.row.news_type)">
-                {{ getNewsTypeText(scope.row.news_type) }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column prop="target_code" label="代码" width="100" />
-          <el-table-column prop="target_name" label="名称" width="120" show-overflow-tooltip />
-          <el-table-column prop="publish_time" label="发布时间" width="160">
-            <template #default="scope">
-              {{ formatDateTime(scope.row.publish_time) }}
-            </template>
-          </el-table-column>
-          <el-table-column prop="created_at" label="入库时间" width="160">
-            <template #default="scope">
-              {{ formatDateTime(scope.row.created_at) }}
-            </template>
-          </el-table-column>
-        </template>
+                  </td>
+                </tr>
+              </template>
+              <tr v-if="tableData.length === 0">
+                <td colspan="9" class="py-12 text-center text-muted-foreground text-sm">暂无数据</td>
+              </tr>
+            </tbody>
+            <tbody v-else>
+              <tr><td colspan="9" class="py-12 text-center text-muted-foreground text-sm">加载中...</td></tr>
+            </tbody>
+          </table>
+        </div>
 
-        <!-- 系统配置表格 -->
-        <template v-if="currentTable === 'config'">
-          <el-table-column prop="key" label="配置键" width="200" />
-          <el-table-column prop="value" label="配置值" min-width="200" />
-          <el-table-column prop="description" label="描述" min-width="250" show-overflow-tooltip />
-          <el-table-column prop="updated_at" label="更新时间" width="160">
-            <template #default="scope">
-              {{ formatDateTime(scope.row.updated_at) }}
-            </template>
-          </el-table-column>
-        </template>
-      </el-table>
+        <!-- Config table -->
+        <div v-if="currentTable === 'config'" class="overflow-auto rounded-md border border-border">
+          <table class="w-full text-sm">
+            <thead class="bg-muted/50">
+              <tr>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-48">配置键</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground min-w-[200px]">配置值</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground min-w-[250px]">描述</th>
+                <th class="px-3 py-2 text-left font-medium text-muted-foreground w-40">更新时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.key" class="border-t border-border hover:bg-muted/30">
+                <td class="px-3 py-2 text-xs font-mono font-medium">{{ row.key }}</td>
+                <td class="px-3 py-2 text-xs">{{ row.value }}</td>
+                <td class="px-3 py-2 text-xs text-muted-foreground truncate max-w-[250px]" :title="row.description">{{ row.description }}</td>
+                <td class="px-3 py-2 text-xs text-muted-foreground">{{ formatDateTime(row.updated_at) }}</td>
+              </tr>
+              <tr v-if="tableData.length === 0">
+                <td colspan="4" class="py-12 text-center text-muted-foreground text-sm">暂无数据</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-      <!-- 分页 -->
-      <div class="pagination-bar">
-        <el-pagination
-          v-model:current-page="pagination.page"
-          v-model:page-size="pagination.page_size"
-          :page-sizes="[10, 20, 50, 100]"
-          :total="pagination.total"
-          layout="total, sizes, prev, pager, next, jumper"
-          @size-change="loadData"
-          @current-change="loadData"
-        />
+        <!-- Pagination -->
+        <div class="flex items-center justify-between text-xs text-muted-foreground">
+          <span>共 {{ pagination.total }} 条</span>
+          <div class="flex items-center gap-2">
+            <Select v-model="pagination.page_size" class="w-24" @change="handlePageSizeChange">
+              <option :value="10">10 条/页</option>
+              <option :value="20">20 条/页</option>
+              <option :value="50">50 条/页</option>
+              <option :value="100">100 条/页</option>
+            </Select>
+            <Button size="sm" variant="outline" :disabled="pagination.page <= 1" @click="changePage(pagination.page - 1)">上一页</Button>
+            <span class="px-2">第 {{ pagination.page }} 页 / 共 {{ totalPages }} 页</span>
+            <Button size="sm" variant="outline" :disabled="pagination.page >= totalPages" @click="changePage(pagination.page + 1)">下一页</Button>
+          </div>
+        </div>
       </div>
-    </el-card>
+    </Card>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { Refresh, InfoFilled } from '@element-plus/icons-vue'
+import { ref, reactive, computed, onMounted } from 'vue'
+import { RefreshCw, ChevronDown } from 'lucide-vue-next'
+import { Button, Badge, Card, Input, Label, Select } from '@/components/ui'
+import { useToast } from '@/components/ui/use-toast.js'
 import axios from 'axios'
 
-const router = useRouter()
+const { toast } = useToast()
 
-// 当前表
 const currentTable = ref('news')
-
-// 表列表
 const tables = ref([])
-
-// 加载状态
 const loading = ref(false)
-
-// 表格数据
 const tableData = ref([])
+const expandedRows = reactive(new Set())
 
-// 分页
-const pagination = reactive({
-  page: 1,
-  page_size: 20,
-  total: 0
-})
+const pagination = reactive({ page: 1, page_size: 20, total: 0 })
+const totalPages = computed(() => Math.ceil(pagination.total / pagination.page_size) || 1)
 
-// 筛选条件
-const filters = reactive({
-  news_type: '',
-  target_code: '',
-  keyword: '',
-  status: '',
-  source: '',
-  enabled: null,
-  task_type: ''
-})
+const filters = reactive({ news_type: '', target_code: '', keyword: '', status: '', source: '', enabled: null, task_type: '' })
 
-// 加载表列表
 const loadTables = async () => {
   try {
     const res = await axios.get('/api/data/tables')
     tables.value = res.data.tables
   } catch (error) {
-    ElMessage.error('加载表列表失败：' + error.message)
+    toast({ title: '加载表列表失败：' + error.message, variant: 'destructive' })
   }
 }
 
-// 加载数据
 const loadData = async () => {
   loading.value = true
   try {
-    let url = `/api/data/${currentTable.value}`
-    const params = {
-      page: pagination.page,
-      page_size: pagination.page_size
-    }
-
-    // 添加筛选条件
+    const params = { page: pagination.page, page_size: pagination.page_size }
     if (currentTable.value === 'news') {
       if (filters.news_type) params.news_type = filters.news_type
       if (filters.target_code) params.target_code = filters.target_code
       if (filters.keyword) params.keyword = filters.keyword
-    } else if (currentTable.value === 'collection-log') {
-      if (filters.status) params.status = filters.status
-      if (filters.source) params.source = filters.source
-    } else if (currentTable.value === 'task-configs') {
-      if (filters.enabled !== null && filters.enabled !== '') params.enabled = filters.enabled
-      if (filters.task_type) params.task_type = filters.task_type
     }
-
-    const res = await axios.get(url, { params })
+    const res = await axios.get(`/api/data/${currentTable.value}`, { params })
     tableData.value = res.data.data
     pagination.total = res.data.total
   } catch (error) {
-    ElMessage.error('加载数据失败：' + error.message)
+    toast({ title: '加载数据失败：' + error.message, variant: 'destructive' })
   } finally {
     loading.value = false
   }
 }
 
-// 刷新数据
-const refreshData = () => {
-  loadData()
-}
+const refreshData = () => loadData()
 
-// 处理筛选
-const handleFilter = () => {
+const switchTable = (name) => {
+  currentTable.value = name
   pagination.page = 1
+  expandedRows.clear()
   loadData()
 }
 
-// 重置筛选
+const handleFilter = () => { pagination.page = 1; loadData() }
 const resetFilters = () => {
-  Object.keys(filters).forEach(key => {
-    filters[key] = key === 'enabled' ? null : ''
-  })
+  Object.keys(filters).forEach(key => { filters[key] = key === 'enabled' ? null : '' })
   pagination.page = 1
   loadData()
 }
 
-// 格式化日期时间
+const changePage = (page) => { pagination.page = page; loadData() }
+const handlePageSizeChange = () => { pagination.page = 1; loadData() }
+
+const toggleExpand = (id) => { expandedRows.has(id) ? expandedRows.delete(id) : expandedRows.add(id) }
+
 const formatDateTime = (datetimeStr) => {
   if (!datetimeStr) return '-'
   try {
-    const date = new Date(datetimeStr)
-    return date.toLocaleString('zh-CN', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit'
-    })
-  } catch (e) {
-    return datetimeStr
-  }
+    return new Date(datetimeStr).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+  } catch { return datetimeStr }
 }
 
-// 格式化间隔
-const formatInterval = (seconds) => {
-  if (!seconds && seconds !== 0) return '-'
-  if (seconds < 60) return `${seconds}秒`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}分钟`
-  return `${(seconds / 3600).toFixed(1)}小时`
+const getNewsTypeVariant = (type) => ({ stock: 'default', sector: 'warning', market: 'success' }[type] || 'secondary')
+const getNewsTypeText = (type) => ({ stock: '个股', sector: '板块', market: '市场' }[type] || type)
+
+const parseKeywords = (kw) => {
+  if (!kw) return []
+  try { return typeof kw === 'string' ? JSON.parse(kw) : kw } catch { return kw.split(',') }
+}
+const parseTags = (tags) => {
+  if (!tags) return []
+  try { return typeof tags === 'string' ? JSON.parse(tags) : tags } catch { return tags.split(',') }
 }
 
-// 获取新闻类型标签
-const getNewsTypeTag = (type) => {
-  const tags = {
-    stock: 'info',
-    sector: 'warning',
-    market: 'success'
-  }
-  return tags[type] || 'info'
-}
-
-// 获取新闻类型文本
-const getNewsTypeText = (type) => {
-  const texts = {
-    stock: '个股',
-    sector: '板块',
-    market: '市场'
-  }
-  return texts[type] || type
-}
-
-// 解析关键词
-const parseKeywords = (keywordsStr) => {
-  if (!keywordsStr) return []
-  try {
-    // 如果是字符串，尝试解析 JSON
-    if (typeof keywordsStr === 'string') {
-      return JSON.parse(keywordsStr)
-    }
-    return keywordsStr
-  } catch (e) {
-    // 如果不是 JSON，直接返回原字符串分割
-    return keywordsStr.split(',')
-  }
-}
-
-// 解析标签
-const parseTags = (tagsStr) => {
-  if (!tagsStr) return []
-  try {
-    // 如果是字符串，尝试解析 JSON
-    if (typeof tagsStr === 'string') {
-      return JSON.parse(tagsStr)
-    }
-    return tagsStr
-  } catch (e) {
-    // 如果不是 JSON，直接返回原字符串分割
-    return tagsStr.split(',')
-  }
-}
-
-// 获取情感得分颜色
 const getSentimentColor = (score) => {
   if (score === null || score === undefined) return '#999'
-  if (score > 0.3) return '#67C23A' // 绿色（正面）
-  if (score < -0.3) return '#F56C6C' // 红色（负面）
-  return '#909399' // 灰色（中性）
+  if (score > 0.3) return '#67C23A'
+  if (score < -0.3) return '#F56C6C'
+  return '#909399'
 }
 
-onMounted(() => {
-  loadTables()
-  loadData()
-})
+onMounted(() => { loadTables(); loadData() })
 </script>
-
-<style scoped lang="scss">
-.data-viewer-container {
-  padding: 20px;
-
-  .box-card {
-    .card-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-
-      .title {
-        font-size: 18px;
-        font-weight: bold;
-      }
-
-      .header-actions {
-        display: flex;
-        gap: 10px;
-        align-items: center;
-      }
-    }
-
-    .table-info-icon {
-      margin-left: 8px;
-      color: #909399;
-      cursor: help;
-    }
-
-    .filter-bar {
-      margin-bottom: 20px;
-      padding: 16px;
-      background-color: #f5f7fa;
-      border-radius: 4px;
-    }
-
-    .pagination-bar {
-      margin-top: 20px;
-      display: flex;
-      justify-content: flex-end;
-    }
-  }
-
-  .news-detail {
-    padding: 20px 40px;
-    background-color: #f5f7fa;
-
-    .content-text {
-      line-height: 1.6;
-      white-space: pre-wrap;
-      word-break: break-word;
-      max-height: 300px;
-      overflow-y: auto;
-    }
-
-    .raw-data {
-      background-color: #282c34;
-      color: #abb2bf;
-      padding: 12px;
-      border-radius: 4px;
-      font-family: 'Courier New', Courier, monospace;
-      font-size: 12px;
-      max-height: 400px;
-      overflow-y: auto;
-      margin: 0;
-    }
-
-    code {
-      background-color: #f4f4f5;
-      color: #e03e16;
-      padding: 2px 6px;
-      border-radius: 3px;
-      font-family: 'Courier New', Courier, monospace;
-      font-size: 12px;
-      word-break: break-all;
-    }
-  }
-}
-</style>

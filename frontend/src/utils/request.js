@@ -1,5 +1,4 @@
 import axios from 'axios'
-import { ElMessage } from 'element-plus'
 
 // 创建 axios 实例
 const request = axios.create({
@@ -23,8 +22,7 @@ request.interceptors.response.use(
     return response.data
   },
   error => {
-    const message = error.response?.data?.detail || error.message || '请求失败'
-    ElMessage.error(message)
+    // Error handling is done at the call site using useToast
     return Promise.reject(error)
   }
 )

@@ -1,277 +1,268 @@
 <template>
-  <div class="logs-container">
-    <el-card class="box-card">
-      <template #header>
-        <div class="card-header">
-          <span class="title">日志查看</span>
-          <div class="header-actions">
-            <el-button @click="refreshLogs" :loading="loading" circle size="small">
-              <el-icon><Refresh /></el-icon>
-            </el-button>
+  <div class="p-5 space-y-4">
+    <!-- Header -->
+    <div class="flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-semibold">日志查看</h1>
+        <p class="text-sm text-muted-foreground mt-0.5">系统运行日志与 Agent 会话记录</p>
+      </div>
+      <Button variant="outline" size="sm" @click="refreshLogs" :loading="loading">
+        <RefreshCw class="w-3.5 h-3.5" />
+      </Button>
+    </div>
+
+    <!-- Tabs -->
+    <div class="flex gap-1 border-b border-border">
+      <button
+        v-for="tab in [{ key: 'system', label: '系统日志' }, { key: 'agent', label: 'Agent 日志' }]"
+        :key="tab.key"
+        :class="['px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px', activeTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground']"
+        @click="switchTab(tab.key)"
+      >{{ tab.label }}</button>
+    </div>
+
+    <!-- Agent tab -->
+    <div v-if="activeTab === 'agent'" class="space-y-4">
+      <!-- Stats -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <Card class="p-4 text-center">
+          <div class="text-2xl font-bold tabular-nums">{{ agentStats.total_sessions }}</div>
+          <div class="text-xs text-muted-foreground mt-1">总会话数</div>
+        </Card>
+        <Card class="p-4 text-center">
+          <div class="text-2xl font-bold tabular-nums text-primary">{{ agentStats.total_tools_used }}</div>
+          <div class="text-xs text-muted-foreground mt-1">总工具调用</div>
+        </Card>
+        <Card class="p-4 text-center">
+          <div class="text-2xl font-bold tabular-nums text-warning">{{ agentStats.avg_iterations_per_session?.toFixed(2) }}</div>
+          <div class="text-xs text-muted-foreground mt-1">平均迭代</div>
+        </Card>
+        <Card class="p-4 text-center">
+          <div class="text-2xl font-bold tabular-nums text-success">{{ agentStats.success_rate?.toFixed(2) }}%</div>
+          <div class="text-xs text-muted-foreground mt-1">成功率</div>
+        </Card>
+      </div>
+
+      <!-- Date filter -->
+      <div class="flex items-center gap-2">
+        <Label class="text-sm">日期</Label>
+        <Input v-model="selectedDate" type="date" class="w-48" @change="loadAgentSessions" />
+      </div>
+
+      <!-- Sessions table -->
+      <div class="overflow-auto rounded-md border border-border">
+        <table class="w-full text-sm">
+          <thead class="bg-muted/50">
+            <tr>
+              <th class="px-3 py-2 text-left font-medium text-muted-foreground w-44">会话 ID</th>
+              <th class="px-3 py-2 text-left font-medium text-muted-foreground w-40">开始时间</th>
+              <th class="px-3 py-2 text-left font-medium text-muted-foreground">用户输入</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-24">迭代次数</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-24">工具调用</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-24">状态</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-24">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in agentSessions" :key="row.session_id" class="border-t border-border hover:bg-muted/30">
+              <td class="px-3 py-2 text-xs font-mono">{{ row.session_id }}</td>
+              <td class="px-3 py-2 text-xs text-muted-foreground">{{ row.start_time }}</td>
+              <td class="px-3 py-2 text-xs truncate max-w-[300px]" :title="row.input">{{ row.input }}</td>
+              <td class="px-3 py-2 text-xs text-center">{{ row.iterations }}</td>
+              <td class="px-3 py-2 text-xs text-center">{{ row.tools_used }}</td>
+              <td class="px-3 py-2 text-center">
+                <Badge :variant="row.has_error ? 'destructive' : 'success'" class="text-xs">{{ row.has_error ? '有错误' : '成功' }}</Badge>
+              </td>
+              <td class="px-3 py-2 text-center">
+                <Button size="sm" variant="outline" @click="viewAgentDetail(row)">查看详情</Button>
+              </td>
+            </tr>
+            <tr v-if="agentSessions.length === 0">
+              <td colspan="7" class="py-10 text-center text-muted-foreground text-sm">暂无数据</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- System logs tab -->
+    <div v-if="activeTab === 'system'" class="space-y-4">
+      <!-- Filters -->
+      <div class="flex flex-wrap gap-3 p-3 bg-muted/30 rounded-md">
+        <div class="space-y-1">
+          <Label class="text-xs">模块</Label>
+          <Select v-model="selectedModule" class="w-40" @change="onModuleChange">
+            <option v-for="mod in modules" :key="mod" :value="mod">{{ getModuleLabel(mod) }}</option>
+          </Select>
+        </div>
+        <div class="space-y-1">
+          <Label class="text-xs">日期</Label>
+          <Select v-model="selectedDate" class="w-40" @change="loadLogs">
+            <option v-for="date in logDates" :key="date" :value="date">{{ date }}</option>
+          </Select>
+        </div>
+        <div class="space-y-1">
+          <Label class="text-xs">级别</Label>
+          <Select v-model="selectedLevel" class="w-28" @change="loadLogs">
+            <option value="">全部级别</option>
+            <option value="DEBUG">DEBUG</option>
+            <option value="INFO">INFO</option>
+            <option value="WARNING">WARNING</option>
+            <option value="ERROR">ERROR</option>
+            <option value="CRITICAL">CRITICAL</option>
+          </Select>
+        </div>
+        <div class="space-y-1">
+          <Label class="text-xs">关键词</Label>
+          <div class="flex gap-1">
+            <Input v-model="keyword" placeholder="搜索关键词" class="w-48" @keyup.enter="loadLogs" />
+            <Button size="sm" @click="loadLogs">
+              <Search class="w-4 h-4" />
+            </Button>
           </div>
         </div>
-      </template>
-
-      <!-- Tab 切换 -->
-      <el-tabs v-model="activeTab" @tab-change="onTabChange">
-        <el-tab-pane label="系统日志" name="system" />
-        <el-tab-pane label="Agent 日志" name="agent" />
-      </el-tabs>
-
-      <!-- Agent 日志统计 -->
-      <div v-if="activeTab === 'agent'" class="agent-stats">
-        <el-row :gutter="20">
-          <el-col :span="6">
-            <el-statistic title="总会话数" :value="agentStats.total_sessions" />
-          </el-col>
-          <el-col :span="6">
-            <el-statistic title="总工具调用" :value="agentStats.total_tools_used" />
-          </el-col>
-          <el-col :span="6">
-            <el-statistic title="平均迭代" :value="agentStats.avg_iterations_per_session" :precision="2" />
-          </el-col>
-          <el-col :span="6">
-            <el-statistic title="成功率" :value="agentStats.success_rate" :precision="2" suffix="%" />
-          </el-col>
-        </el-row>
       </div>
 
-      <!-- Agent 日志会话列表 -->
-      <div v-if="activeTab === 'agent'">
-        <!-- 日期选择 -->
-        <div class="filter-bar">
-          <el-date-picker
-            v-model="selectedDate"
-            type="date"
-            placeholder="选择日期"
-            value-format="YYYY-MM-DD"
-            @change="loadAgentSessions"
-            style="width: 200px"
-          />
-        </div>
-
-        <!-- 会话列表 -->
-        <el-table :data="agentSessions" style="width: 100%" v-loading="loading">
-          <el-table-column prop="session_id" label="会话 ID" width="180" />
-          <el-table-column prop="start_time" label="开始时间" width="180" />
-          <el-table-column prop="input" label="用户输入" show-overflow-tooltip />
-          <el-table-column prop="iterations" label="迭代次数" width="100" align="center" />
-          <el-table-column prop="tools_used" label="工具调用" width="100" align="center" />
-          <el-table-column label="状态" width="100" align="center">
-            <template #default="{ row }">
-              <el-tag :type="row.has_error ? 'danger' : 'success'">
-                {{ row.has_error ? '有错误' : '成功' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="120" align="center">
-            <template #default="{ row }">
-              <el-button type="primary" size="small" @click="viewAgentDetail(row)">
-                查看详情
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+      <!-- Log stats -->
+      <div v-if="logContent.total_lines > 0" class="flex gap-2 flex-wrap">
+        <Badge variant="secondary">总行数：{{ logContent.total_lines }}</Badge>
+        <Badge v-if="logContent.level_counts.INFO" variant="default">INFO：{{ logContent.level_counts.INFO }}</Badge>
+        <Badge v-if="logContent.level_counts.WARNING" variant="warning">WARNING：{{ logContent.level_counts.WARNING }}</Badge>
+        <Badge v-if="logContent.level_counts.ERROR" variant="destructive">ERROR：{{ logContent.level_counts.ERROR }}</Badge>
+        <Badge v-if="logContent.level_counts.CRITICAL" variant="destructive">CRITICAL：{{ logContent.level_counts.CRITICAL }}</Badge>
       </div>
 
-      <!-- 系统日志内容 -->
-      <div v-if="activeTab === 'system'">
-        <!-- 筛选条件 -->
-        <el-form :inline="true" class="filter-form">
-          <el-form-item label="模块">
-            <el-select v-model="selectedModule" placeholder="选择模块" @change="onModuleChange" style="width: 160px">
-              <el-option
-                v-for="mod in modules"
-                :key="mod"
-                :label="getModuleLabel(mod)"
-                :value="mod"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="日期">
-            <el-select v-model="selectedDate" placeholder="选择日期" @change="loadLogs" style="width: 160px">
-              <el-option
-                v-for="date in logDates"
-                :key="date"
-                :label="date"
-                :value="date"
-              />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="级别">
-            <el-select v-model="selectedLevel" placeholder="全部级别" clearable @change="loadLogs" style="width: 120px">
-              <el-option label="DEBUG" value="DEBUG" />
-              <el-option label="INFO" value="INFO" />
-              <el-option label="WARNING" value="WARNING" />
-              <el-option label="ERROR" value="ERROR" />
-              <el-option label="CRITICAL" value="CRITICAL" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="关键词">
-            <el-input
-              v-model="keyword"
-              placeholder="搜索关键词"
-              clearable
-              @keyup.enter="loadLogs"
-              style="width: 200px"
+      <!-- Log content -->
+      <div class="rounded-md border border-border bg-[#1e1e1e] overflow-hidden">
+        <div class="h-[600px] overflow-y-auto font-mono text-[13px] leading-relaxed p-3 scroll-smooth" ref="logContentRef">
+          <div v-if="logLines.length === 0" class="flex items-center justify-center h-full text-[#858585]">
+            <span>暂无日志数据</span>
+          </div>
+          <div v-else>
+            <div
+              v-for="(line, index) in logLines"
+              :key="index"
+              class="flex py-0.5 border-b border-[#2d2d2d] last:border-0"
             >
-              <template #append>
-                <el-button @click="loadLogs">
-                  <el-icon><Search /></el-icon>
-                </el-button>
-              </template>
-            </el-input>
-          </el-form-item>
-        </el-form>
-
-        <!-- 日志统计 -->
-        <div class="log-stats" v-if="logContent.total_lines > 0">
-          <el-tag type="info" size="small">总行数：{{ logContent.total_lines }}</el-tag>
-          <el-tag type="success" size="small" v-if="logContent.level_counts.INFO">INFO：{{ logContent.level_counts.INFO }}</el-tag>
-          <el-tag type="warning" size="small" v-if="logContent.level_counts.WARNING">WARNING：{{ logContent.level_counts.WARNING }}</el-tag>
-          <el-tag type="danger" size="small" v-if="logContent.level_counts.ERROR">ERROR：{{ logContent.level_counts.ERROR }}</el-tag>
-          <el-tag type="danger" size="small" v-if="logContent.level_counts.CRITICAL">CRITICAL：{{ logContent.level_counts.CRITICAL }}</el-tag>
-        </div>
-
-        <!-- 日志内容 -->
-        <div class="log-content-wrapper">
-          <div class="log-content" ref="logContentRef">
-            <div v-if="logLines.length === 0" class="empty-log">
-              <el-empty description="暂无日志数据" />
+              <span class="text-[#858585] min-w-[50px] text-right pr-4 select-none flex-shrink-0">{{ offset + index + 1 }}</span>
+              <span :class="getLineTextClass(line)" class="flex-1 break-all whitespace-pre-wrap">{{ line }}</span>
             </div>
-            <div v-else class="log-lines">
-              <div
-                v-for="(line, index) in logLines"
-                :key="index"
-                class="log-line"
-                :class="getLineClass(line)"
-              >
-                <span class="line-number">{{ offset + index + 1 }}</span>
-                <span class="line-text">{{ line }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Pagination -->
+      <div v-if="logContent.has_more || offset > 0" class="flex justify-center items-center gap-2">
+        <Button size="sm" variant="outline" :disabled="currentPage <= 1" @click="onPageChange(currentPage - 1)">上一页</Button>
+        <span class="text-xs text-muted-foreground">第 {{ currentPage }} 页</span>
+        <Button size="sm" variant="outline" :disabled="!logContent.has_more" @click="onPageChange(currentPage + 1)">下一页</Button>
+      </div>
+
+      <!-- Actions -->
+      <div class="flex gap-3 justify-end">
+        <Button variant="destructive" @click="showClearDialog = true" :disabled="!selectedModule">
+          <Trash2 class="w-4 h-4 mr-1" />
+          清理日志
+        </Button>
+        <Button variant="outline" @click="exportLogs" :disabled="logLines.length === 0">
+          <Download class="w-4 h-4 mr-1" />
+          导出日志
+        </Button>
+      </div>
+    </div>
+
+    <!-- Agent detail dialog -->
+    <Dialog v-model="agentDetailVisible">
+      <DialogContent class="max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
+        <DialogHeader>
+          <DialogTitle>Agent 会话详情</DialogTitle>
+        </DialogHeader>
+        <div v-if="currentAgentDetail" class="overflow-y-auto flex-1 space-y-4 pr-1">
+          <!-- Basic info -->
+          <div class="grid grid-cols-2 md:grid-cols-3 gap-3 p-3 bg-muted/20 rounded-md text-sm">
+            <div><span class="font-medium text-muted-foreground">会话 ID：</span>{{ currentAgentDetail.session_id }}</div>
+            <div><span class="font-medium text-muted-foreground">迭代次数：</span>{{ currentAgentDetail.iterations }}</div>
+            <div class="flex items-center gap-2">
+              <span class="font-medium text-muted-foreground">状态：</span>
+              <Badge :variant="currentAgentDetail.has_error ? 'destructive' : 'success'" class="text-xs">{{ currentAgentDetail.has_error ? '有错误' : '成功' }}</Badge>
+            </div>
+            <div class="col-span-3"><span class="font-medium text-muted-foreground">用户输入：</span>{{ currentAgentDetail.user_input }}</div>
+            <div class="col-span-3">
+              <div class="font-medium text-muted-foreground mb-1">AI 响应：</div>
+              <div class="bg-muted/30 p-3 rounded text-sm whitespace-pre-wrap">{{ currentAgentDetail.ai_response || '无' }}</div>
+            </div>
+          </div>
+
+          <!-- Tool calls -->
+          <div v-if="currentAgentDetail.tool_calls && currentAgentDetail.tool_calls.length > 0">
+            <h3 class="font-semibold mb-3">工具调用记录</h3>
+            <div class="space-y-2">
+              <div v-for="(call, index) in currentAgentDetail.tool_calls" :key="index" class="p-3 border border-border rounded-md bg-muted/10">
+                <div class="flex items-center gap-2 mb-1.5">
+                  <div class="w-5 h-5 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-semibold">{{ index + 1 }}</div>
+                  <span class="text-xs text-muted-foreground">{{ call.timestamp }}</span>
+                </div>
+                <div class="text-sm"><strong>工具：</strong>{{ call.tool }}</div>
+                <div class="text-sm"><strong>参数：</strong><code class="bg-muted px-1 rounded text-xs">{{ call.arguments }}</code></div>
+                <div v-if="call.result" class="text-sm"><strong>结果：</strong>{{ call.result }}</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Full logs -->
+          <div v-if="currentAgentDetail.logs && currentAgentDetail.logs.length > 0">
+            <h3 class="font-semibold mb-3">完整日志</h3>
+            <div class="bg-[#1e1e1e] rounded-md p-3 font-mono text-xs max-h-[300px] overflow-y-auto">
+              <div v-for="(log, index) in currentAgentDetail.logs" :key="index" class="flex gap-2 mb-1">
+                <span class="text-[#569cd6] whitespace-nowrap">{{ log.timestamp }}</span>
+                <span :class="getDetailLogLevelClass(log.level)" class="w-16 text-center font-bold flex-shrink-0">{{ log.level }}</span>
+                <span class="text-[#d4d4d4] flex-1 break-all">{{ log.message }}</span>
               </div>
             </div>
           </div>
         </div>
+        <DialogFooter>
+          <Button variant="outline" @click="agentDetailVisible = false">关闭</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
-        <!-- 分页 -->
-        <div class="pagination-wrapper" v-if="logContent.has_more || offset > 0">
-          <el-pagination
-            v-model:current-page="currentPage"
-            :page-size="pageSize"
-            :total="logContent.total_lines"
-            layout="prev, pager, next, jumper"
-            @current-change="onPageChange"
-          />
-        </div>
-
-        <!-- 操作按钮 -->
-        <div class="action-bar">
-          <el-button type="danger" @click="showClearDialog = true" :disabled="!selectedModule">
-            <el-icon><Delete /></el-icon>
-            清理日志
-          </el-button>
-          <el-button @click="exportLogs" :disabled="logLines.length === 0">
-            <el-icon><Download /></el-icon>
-            导出日志
-          </el-button>
-        </div>
-      </div>
-    </el-card>
-
-    <!-- Agent 会话详情对话框 -->
-    <el-dialog
-      v-model="agentDetailVisible"
-      title="Agent 会话详情"
-      width="80%"
-      top="5vh"
-    >
-      <div v-if="currentAgentDetail" class="session-detail">
-        <!-- 基本信息 -->
-        <el-descriptions title="基本信息" :column="3" border>
-          <el-descriptions-item label="会话 ID">{{ currentAgentDetail.session_id }}</el-descriptions-item>
-          <el-descriptions-item label="迭代次数">{{ currentAgentDetail.iterations }}</el-descriptions-item>
-          <el-descriptions-item label="状态">
-            <el-tag :type="currentAgentDetail.has_error ? 'danger' : 'success'">
-              {{ currentAgentDetail.has_error ? '有错误' : '成功' }}
-            </el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="用户输入" :span="3">{{ currentAgentDetail.user_input }}</el-descriptions-item>
-          <el-descriptions-item label="AI 响应" :span="3">
-            <div class="ai-response">{{ currentAgentDetail.ai_response || '无' }}</div>
-          </el-descriptions-item>
-        </el-descriptions>
-
-        <!-- 工具调用记录 -->
-        <div class="tool-calls" v-if="currentAgentDetail.tool_calls && currentAgentDetail.tool_calls.length > 0">
-          <h3>工具调用记录</h3>
-          <el-timeline>
-            <el-timeline-item
-              v-for="(call, index) in currentAgentDetail.tool_calls"
-              :key="index"
-              :timestamp="call.timestamp"
-              placement="top"
-            >
-              <el-card>
-                <h4>调用工具：{{ call.tool }}</h4>
-                <p><strong>参数：</strong><code>{{ call.arguments }}</code></p>
-                <p v-if="call.result"><strong>结果：</strong>{{ call.result }}</p>
-              </el-card>
-            </el-timeline-item>
-          </el-timeline>
-        </div>
-
-        <!-- 完整日志 -->
-        <div class="full-logs">
-          <h3>完整日志</h3>
-          <div class="log-container">
-            <div
-              v-for="(log, index) in currentAgentDetail.logs"
-              :key="index"
-              class="log-line"
-              :class="log.level.toLowerCase()"
-            >
-              <span class="log-time">{{ log.timestamp }}</span>
-              <span class="log-level">{{ log.level }}</span>
-              <span class="log-message">{{ log.message }}</span>
-            </div>
+    <!-- Clear dialog -->
+    <Dialog v-model="showClearDialog">
+      <DialogContent class="max-w-sm">
+        <DialogHeader>
+          <DialogTitle>清理日志</DialogTitle>
+        </DialogHeader>
+        <div class="space-y-3 py-2">
+          <Label>清理范围</Label>
+          <div class="space-y-2">
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="radio" v-model="clearScope" value="date" class="accent-primary" />
+              <span class="text-sm">仅清理选中日期</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input type="radio" v-model="clearScope" value="module" class="accent-primary" />
+              <span class="text-sm">清理该模块所有日志</span>
+            </label>
           </div>
         </div>
-      </div>
-    </el-dialog>
-
-    <!-- 清理确认对话框 -->
-    <el-dialog
-      v-model="showClearDialog"
-      title="清理日志"
-      width="400px"
-    >
-      <el-form>
-        <el-form-item label="清理范围">
-          <el-radio-group v-model="clearScope">
-            <el-radio label="date">仅清理选中日期</el-radio>
-            <el-radio label="module">清理该模块所有日志</el-radio>
-          </el-radio-group>
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showClearDialog = false">取消</el-button>
-        <el-button type="danger" @click="clearLogs" :loading="clearing">确认清理</el-button>
-      </template>
-    </el-dialog>
+        <DialogFooter>
+          <Button variant="outline" @click="showClearDialog = false">取消</Button>
+          <Button variant="destructive" @click="clearLogs" :loading="clearing">确认清理</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  Refresh,
-  Search,
-  Delete,
-  Download
-} from '@element-plus/icons-vue'
+import { RefreshCw, Search, Trash2, Download } from 'lucide-vue-next'
+import { Button, Badge, Card, Input, Label, Select, Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui'
+import { useToast } from '@/components/ui/use-toast.js'
 import axios from 'axios'
 
+const { toast } = useToast()
 const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8188'
 
 const activeTab = ref('system')
@@ -280,82 +271,60 @@ const clearing = ref(false)
 const showClearDialog = ref(false)
 const clearScope = ref('date')
 
-// Agent 日志相关
+// Agent logs
 const agentSessions = ref([])
-const agentStats = ref({
-  total_sessions: 0,
-  total_tools_used: 0,
-  avg_iterations_per_session: 0,
-  success_rate: 0
-})
+const agentStats = ref({ total_sessions: 0, total_tools_used: 0, avg_iterations_per_session: 0, success_rate: 0 })
 const agentDetailVisible = ref(false)
 const currentAgentDetail = ref(null)
 
-// 系统日志相关
+// System logs
 const modules = ref([])
 const selectedModule = ref('')
 const logDates = ref([])
 const selectedDate = ref('')
 const selectedLevel = ref('')
 const keyword = ref('')
-
-const logContent = ref({
-  total_lines: 0,
-  level_counts: {},
-  lines: [],
-  has_more: false
-})
+const logContent = ref({ total_lines: 0, level_counts: {}, lines: [], has_more: false })
 const offset = ref(0)
 const pageSize = 500
 const currentPage = ref(1)
 const logContentRef = ref(null)
-
 const logLines = computed(() => logContent.value.lines || [])
 
 const moduleLabels = {
-  'collector': '新闻采集',
-  'sentiment': '情绪分析',
-  'market_data': '行情数据',
-  'storage': '数据存储',
-  'mobile_control': '移动端控制',
-  'system': '系统',
-  'predictor': '预测模块',
-  'services': '服务层',
-  'daily_report': '日报生成',
-  'daily_report_task': '日报任务'
+  collector: '新闻采集', sentiment: '情绪分析', market_data: '行情数据', storage: '数据存储',
+  mobile_control: '移动端控制', system: '系统', predictor: '预测模块',
+  services: '服务层', daily_report: '日报生成', daily_report_task: '日报任务'
 }
+function getModuleLabel(mod) { return moduleLabels[mod] || mod }
 
-function getModuleLabel(mod) {
-  return moduleLabels[mod] || mod
+async function switchTab(tab) {
+  activeTab.value = tab
+  if (tab === 'agent') {
+    await loadAgentSessions()
+    await loadAgentStats()
+  } else {
+    await loadModules()
+  }
 }
-
-// ===== Agent 日志相关函数 =====
 
 async function loadAgentSessions() {
   loading.value = true
   try {
     const params = {}
-    if (selectedDate.value) {
-      params.date = selectedDate.value
-    }
-
+    if (selectedDate.value) params.date = selectedDate.value
     const res = await axios.get(`${API_BASE}/api/agent-logs/sessions`, { params })
     agentSessions.value = res.data
   } catch (error) {
-    console.error('加载 Agent 会话列表失败:', error)
-    ElMessage.error('加载 Agent 会话列表失败')
-  } finally {
-    loading.value = false
-  }
+    toast({ title: '加载 Agent 会话列表失败', variant: 'destructive' })
+  } finally { loading.value = false }
 }
 
 async function loadAgentStats() {
   try {
     const res = await axios.get(`${API_BASE}/api/agent-logs/stats`)
     agentStats.value = res.data
-  } catch (error) {
-    console.error('加载 Agent 统计信息失败:', error)
-  }
+  } catch {}
 }
 
 async function viewAgentDetail(row) {
@@ -363,29 +332,9 @@ async function viewAgentDetail(row) {
     const res = await axios.get(`${API_BASE}/api/agent-logs/sessions/${row.session_id}`)
     currentAgentDetail.value = res.data
     agentDetailVisible.value = true
-  } catch (error) {
-    console.error('加载 Agent 会话详情失败:', error)
-    ElMessage.error('加载 Agent 会话详情失败')
+  } catch {
+    toast({ title: '加载 Agent 会话详情失败', variant: 'destructive' })
   }
-}
-
-async function onTabChange(tab) {
-  if (tab === 'agent') {
-    await loadAgentSessions()
-    await loadAgentStats()
-  } else if (tab === 'system') {
-    await loadModules()
-  }
-}
-
-function getLineClass(line) {
-  if (line.includes('[ERROR]') || line.includes('[CRITICAL]')) {
-    return 'log-error'
-  }
-  if (line.includes('[WARNING]')) {
-    return 'log-warning'
-  }
-  return ''
 }
 
 async function loadModules() {
@@ -396,9 +345,7 @@ async function loadModules() {
       selectedModule.value = modules.value[0]
       await loadLogDates()
     }
-  } catch (e) {
-    ElMessage.error('加载模块列表失败')
-  }
+  } catch { toast({ title: '加载模块列表失败', variant: 'destructive' }) }
 }
 
 async function loadLogDates() {
@@ -410,38 +357,27 @@ async function loadLogDates() {
       selectedDate.value = logDates.value[0]
       await loadLogs()
     }
-  } catch (e) {
-    ElMessage.error('加载日期列表失败')
-  }
+  } catch { toast({ title: '加载日期列表失败', variant: 'destructive' }) }
 }
 
 async function loadLogs() {
   if (!selectedModule.value) return
-  
   loading.value = true
   offset.value = (currentPage.value - 1) * pageSize
-  
   try {
-    const params = {
-      module: selectedModule.value,
-      lines: pageSize,
-      offset: offset.value
-    }
+    const params = { module: selectedModule.value, lines: pageSize, offset: offset.value }
     if (selectedDate.value) params.date = selectedDate.value
     if (selectedLevel.value) params.level = selectedLevel.value
     if (keyword.value) params.keyword = keyword.value
-    
     const res = await axios.get(`${API_BASE}/api/logs/content`, { params })
     logContent.value = res.data
   } catch (e) {
     const detail = e.response?.data?.detail || ''
     if (!detail.includes('日志文件不存在') && !detail.includes('模块日志目录不存在')) {
-      ElMessage.error(detail || '加载日志失败')
+      toast({ title: detail || '加载日志失败', variant: 'destructive' })
     }
     logContent.value = { total_lines: 0, level_counts: {}, lines: [], has_more: false }
-  } finally {
-    loading.value = false
-  }
+  } finally { loading.value = false }
 }
 
 function onModuleChange() {
@@ -452,269 +388,50 @@ function onModuleChange() {
   loadLogDates()
 }
 
-function onPageChange(page) {
-  currentPage.value = page
-  loadLogs()
-}
-
-function refreshLogs() {
-  currentPage.value = 1
-  loadLogs()
-}
+function onPageChange(page) { currentPage.value = page; loadLogs() }
+function refreshLogs() { currentPage.value = 1; loadLogs() }
 
 async function clearLogs() {
   clearing.value = true
   try {
     const params = { module: selectedModule.value }
-    if (clearScope.value === 'date' && selectedDate.value) {
-      params.date = selectedDate.value
-    }
-    
+    if (clearScope.value === 'date' && selectedDate.value) params.date = selectedDate.value
     await axios.post(`${API_BASE}/api/logs/clear`, null, { params })
-    ElMessage.success('日志清理成功')
+    toast({ title: '日志清理成功' })
     showClearDialog.value = false
-    
     await loadLogDates()
-    if (logDates.value.length > 0) {
-      selectedDate.value = logDates.value[0]
-    } else {
-      selectedDate.value = ''
-    }
+    selectedDate.value = logDates.value.length > 0 ? logDates.value[0] : ''
     await loadLogs()
   } catch (e) {
-    ElMessage.error(e.response?.data?.detail || '清理日志失败')
-  } finally {
-    clearing.value = false
-  }
+    toast({ title: e.response?.data?.detail || '清理日志失败', variant: 'destructive' })
+  } finally { clearing.value = false }
 }
 
 function exportLogs() {
   if (logLines.value.length === 0) return
-  
-  const content = logLines.value.join('\n')
-  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
+  const blob = new Blob([logLines.value.join('\n')], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
   a.download = `${selectedModule.value}_${selectedDate.value || 'latest'}.log`
   a.click()
   URL.revokeObjectURL(url)
-  ElMessage.success('日志导出成功')
+  toast({ title: '日志导出成功' })
+}
+
+function getLineTextClass(line) {
+  if (line.includes('[ERROR]') || line.includes('[CRITICAL]')) return 'text-[#f48771]'
+  if (line.includes('[WARNING]')) return 'text-[#dcdcaa]'
+  return 'text-[#d4d4d4]'
+}
+
+function getDetailLogLevelClass(level) {
+  const map = { INFO: 'text-[#4ec9b0]', ERROR: 'text-[#f44747]', WARNING: 'text-[#dcdcaa]', DEBUG: 'text-[#9cdcfe]', CRITICAL: 'text-[#f44747]' }
+  return map[level] || 'text-[#d4d4d4]'
 }
 
 onMounted(() => {
-  if (activeTab.value === 'agent') {
-    loadAgentSessions()
-    loadAgentStats()
-  } else {
-    loadModules()
-  }
+  if (activeTab.value === 'agent') { loadAgentSessions(); loadAgentStats() }
+  else loadModules()
 })
 </script>
-
-<style scoped>
-.logs-container {
-  padding: 20px;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.title {
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.filter-form {
-  margin-bottom: 16px;
-}
-
-.log-stats {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
-}
-
-.log-content-wrapper {
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  background: #1e1e1e;
-  max-height: 600px;
-  overflow: hidden;
-}
-
-.log-content {
-  height: 600px;
-  overflow-y: auto;
-  font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
-  font-size: 13px;
-  line-height: 1.6;
-  padding: 12px;
-}
-
-.log-content::-webkit-scrollbar {
-  width: 8px;
-}
-
-.log-content::-webkit-scrollbar-track {
-  background: #2d2d2d;
-}
-
-.log-content::-webkit-scrollbar-thumb {
-  background: #555;
-  border-radius: 4px;
-}
-
-.log-content::-webkit-scrollbar-thumb:hover {
-  background: #777;
-}
-
-.empty-log {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-}
-
-.log-lines {
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-
-.log-line {
-  display: flex;
-  padding: 2px 0;
-  border-bottom: 1px solid #2d2d2d;
-}
-
-.log-line:last-child {
-  border-bottom: none;
-}
-
-.line-number {
-  color: #858585;
-  min-width: 50px;
-  text-align: right;
-  padding-right: 16px;
-  user-select: none;
-  flex-shrink: 0;
-}
-
-.line-text {
-  color: #d4d4d4;
-  flex: 1;
-}
-
-.log-line.log-error .line-text {
-  color: #f48771;
-}
-
-.log-line.log-warning .line-text {
-  color: #dcdcaa;
-}
-
-.pagination-wrapper {
-  margin-top: 16px;
-  display: flex;
-  justify-content: center;
-}
-
-.action-bar {
-  margin-top: 16px;
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
-}
-
-.agent-stats {
-  margin: 20px 0;
-  padding: 16px;
-  background: #f5f7fa;
-  border-radius: 4px;
-}
-
-.filter-bar {
-  margin-bottom: 16px;
-}
-
-.session-detail {
-  max-height: 70vh;
-  overflow-y: auto;
-}
-
-.ai-response {
-  white-space: pre-wrap;
-  background: #f5f7fa;
-  padding: 10px;
-  border-radius: 4px;
-}
-
-.tool-calls {
-  margin-top: 20px;
-}
-
-.tool-calls h3 {
-  margin-bottom: 15px;
-}
-
-.full-logs {
-  margin-top: 20px;
-}
-
-.full-logs h3 {
-  margin-bottom: 15px;
-}
-
-.log-container {
-  background: #1e1e1e;
-  color: #d4d4d4;
-  padding: 15px;
-  border-radius: 4px;
-  font-family: 'Courier New', monospace;
-  font-size: 12px;
-  max-height: 400px;
-  overflow-y: auto;
-}
-
-.log-line {
-  display: flex;
-  margin-bottom: 5px;
-}
-
-.log-time {
-  color: #569cd6;
-  margin-right: 10px;
-  white-space: nowrap;
-}
-
-.log-level {
-  width: 80px;
-  font-weight: bold;
-  text-align: center;
-}
-
-.log-level.info {
-  color: #4ec9b0;
-}
-
-.log-level.error {
-  color: #f44747;
-}
-
-.log-level.warning {
-  color: #dcdcaa;
-}
-
-.log-level.debug {
-  color: #9cdcfe;
-}
-
-.log-message {
-  flex: 1;
-  word-break: break-all;
-}
-</style>
