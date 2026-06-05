@@ -338,11 +338,15 @@ def _build_system_prompt(tools, mcp_tool_infos=None):
 async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGenerator[Dict[str, Any], None]:
     """调用 LLM 并处理工具调用"""
     import httpx
-    
+    from datetime import datetime
+    from src.agents.llm_client import log_token_usage
+
+    session_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
+
     base_url = llm_config.get("base_url", "").rstrip("/")
     if not base_url:
         base_url = "https://api.siliconflow.cn/v1"
-    
+
     api_key = llm_config.get("api_key", "")
     model = llm_config.get("model", "Qwen/Qwen2.5-7B-Instruct")
     temperature = llm_config.get("temperature", 0.1)
@@ -416,6 +420,7 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
         url = f"{base_url}/chat/completions"
         assistant_content = ""
         tool_calls_buffer = []
+        _usage: Dict[str, Any] = {}
 
         logger.info(f"📤 发送请求到 LLM...")
         async with httpx.AsyncClient(timeout=120) as client:
@@ -433,6 +438,8 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
                             break
                         try:
                             data = json.loads(data_str)
+                            if data.get("usage"):
+                                _usage = data["usage"]
                             choice = data.get("choices", [{}])[0]
                             delta = choice.get("delta", {})
 
@@ -472,6 +479,10 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
 
                         except json.JSONDecodeError:
                             continue
+
+        # 记录本轮 token 用量
+        if _usage:
+            log_token_usage(f"llm_debug_iteration_{iteration + 1}", model, _usage, session_id=session_id)
 
         # 检查是否有工具调用
         if not tool_calls_buffer:
