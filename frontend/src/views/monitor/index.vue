@@ -139,8 +139,8 @@
             <thead class="sticky top-0 bg-card">
               <tr class="border-b border-border">
                 <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">任务名称</th>
-                <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-20">状态</th>
-                <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">下次执行</th>
+                <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-30">状态</th>
+                <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-50">下次执行</th>
                 <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-32">Cron</th>
               </tr>
             </thead>
