@@ -21,6 +21,15 @@ logger = logging.getLogger(__name__)
 agent_logger = get_agent_logger()
 
 
+def _strip_none(obj: Any) -> Any:
+    """递归移除 dict/list 中值为 None 的字段，减少发送给 LLM 的 token 数量。"""
+    if isinstance(obj, dict):
+        return {k: _strip_none(v) for k, v in obj.items() if v is not None}
+    if isinstance(obj, list):
+        return [_strip_none(item) for item in obj]
+    return obj
+
+
 @dataclass
 class ToolDefinition:
     """工具定义"""
@@ -568,6 +577,7 @@ class ReActAgent(ABC):
                             result = await tool.func(**arguments)
                         else:
                             result = await asyncio.to_thread(tool.func, **arguments)
+                        result = _strip_none(result)
 
                         # 记录工具调用
                         tool_calls_history.append({
@@ -789,6 +799,7 @@ class ReActAgent(ABC):
                             result = await tool.func(**arguments)
                         else:
                             result = await asyncio.to_thread(tool.func, **arguments)
+                        result = _strip_none(result)
                         result_str = json.dumps(result, ensure_ascii=False)
                         
                         # 发送工具结果事件
