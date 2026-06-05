@@ -92,9 +92,9 @@ class PredictorConfig:
 @dataclass
 class ScrcpyConfig:
     """Scrcpy 配置"""
-    max_size: int = 1280
-    max_fps: int = 30
-    bit_rate: str = "8M"
+    max_size: int = 1080
+    max_fps: int = 25
+    bit_rate: str = "2M"
 
 
 @dataclass
@@ -249,9 +249,9 @@ class Config:
         
         return MobileControlConfig(
             scrcpy=ScrcpyConfig(
-                max_size=scrcpy_config.get('max_size', 1280),
-                max_fps=scrcpy_config.get('max_fps', 30),
-                bit_rate=scrcpy_config.get('bit_rate', "8M")
+                max_size=scrcpy_config.get('max_size', 1080),
+                max_fps=scrcpy_config.get('max_fps', 25),
+                bit_rate=scrcpy_config.get('bit_rate', "2M")
             ),
             device=DeviceConfig(
                 serial=device_config.get('serial'),

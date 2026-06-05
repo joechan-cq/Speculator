@@ -342,8 +342,9 @@ class KlineSourceManager:
                 df = source.fetch(symbol, period, start_date, end_date)
                 if not df.empty:
                     print(f"✅ 数据源 {source.name} 获取成功，共 {len(df)} 条数据")
-                    # 将 DataFrame 转换为字典列表
                     df_reset = df.reset_index()
+                    for col in df_reset.select_dtypes(include='datetime64').columns:
+                        df_reset[col] = df_reset[col].dt.strftime('%Y-%m-%d')
                     return df_reset.to_dict(orient='records')
             except Exception as e:
                 errors.append(f"{source.name}: {str(e)}")

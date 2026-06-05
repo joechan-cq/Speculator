@@ -61,9 +61,9 @@ config/
 
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
-| `scrcpy.max_size` | `1280` | 最大尺寸（长边的最大像素） |
-| `scrcpy.max_fps` | `30` | 最大帧率 |
-| `scrcpy.bit_rate` | `8M` | 比特率 |
+| `scrcpy.max_size` | `1080` | 最大尺寸（长边的最大像素） |
+| `scrcpy.max_fps` | `25` | 最大帧率 |
+| `scrcpy.bit_rate` | `2M` | 比特率 |
 | `device.serial` | `null` | 设备序列号（null 表示自动检测） |
 | `device.connect_timeout` | `10` | 连接超时时间（秒） |
 
