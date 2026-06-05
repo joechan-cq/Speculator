@@ -1,122 +1,71 @@
-# Speculator 快速启动指南
+# 快速启动指南
 
-> 详细的安装、配置和运行指南
+## 环境要求
 
-## 📋 目录
-
-1. [前提条件](#前提条件)
-2. [安装步骤](#安装步骤)
-3. [启动服务](#启动服务)
-4. [使用 Web 管理界面](#使用-web-管理界面)
-5. [API 使用示例](#api-使用示例)
-6. [常见问题](#常见问题)
+| 依赖 | 版本 | 说明 |
+|------|------|------|
+| Python | 3.10+ | 后端运行环境 |
+| Node.js | 18+ | 前端构建工具 |
+| Redis | 6.0+ | Celery 消息队列 |
 
 ---
 
-## 📋 前提条件
+## 安装步骤
 
-### 1. 系统要求
+### 1. 安装 Redis
 
-- **Python**: 3.10 或更高版本
-- **Node.js**: 18.x 或更高版本（用于前端）
-- **Redis**: 6.0 或更高版本
-- **操作系统**: macOS / Linux / Windows (WSL2)
-
-### 2. 安装 Redis
-
-**macOS:**
+**macOS：**
 ```bash
 brew install redis
 brew services start redis
-
-# 验证运行
-redis-cli ping
-# 应返回：PONG
+redis-cli ping  # 应返回 PONG
 ```
 
-**Linux:**
+**Linux：**
 ```bash
-sudo apt-get update
-sudo apt-get install redis-server
+sudo apt install redis-server
 sudo systemctl start redis
-sudo systemctl enable redis
-
-# 验证运行
-redis-cli ping
 ```
 
-**Windows:**
-- 推荐使用 WSL2 安装 Linux 子系统
-- 或下载 Redis for Windows: https://github.com/microsoftarchive/redis/releases
-
-### 3. 安装 Node.js（前端必需）
-
-**macOS:**
-```bash
-brew install node
-node -v  # 应返回：v18.x.x 或更高
-npm -v   # 应返回：9.x.x 或更高
-```
-
-**Linux:**
-```bash
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
-sudo apt-get install -y nodejs
-```
-
-**Windows:**
-下载安装：https://nodejs.org/
+**Windows：**
+推荐使用 WSL2，或下载 [Redis for Windows](https://github.com/microsoftarchive/redis/releases)。
 
 ---
 
-## 🔧 安装步骤
-
-### 步骤 1：克隆项目
-
-```bash
-git clone <项目地址>
-cd Speculator
-```
-
-### 步骤 2：安装 Python 依赖
+### 2. 安装 Python 依赖
 
 ```bash
 pip install -r requirements.txt
-```
 
-**如果安装失败，尝试：**
-```bash
-# 使用国内镜像
+# 国内用户加速
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
-### 步骤 3：克隆 Kronos 模型（可选）
+---
 
-如果需要使用 K 线预测功能：
-
-```bash
-git clone https://github.com/shiyu-coder/Kronos.git
-pip install -r requirements_predictor.txt
-```
-
-**注意**：Kronos 目录已被添加到 .gitignore
-
-### 步骤 4：安装前端依赖
+### 3. 安装前端依赖
 
 ```bash
 cd frontend
 npm install
 
-# 如果安装慢，使用淘宝镜像
+# 国内用户加速
 npm config set registry https://registry.npmmirror.com
 npm install
 ```
 
-### 步骤 5：配置 Android 设备（可选）
+---
 
-如果需要使用自动化交易功能：
+### 4. 克隆 Kronos 模型（可选，用于 K 线预测）
 
-**安装 ADB：**
+```bash
+git clone https://github.com/shiyu-coder/Kronos.git
+```
+
+---
+
+### 5. 配置 Android 设备（可选，用于自动化交易）
+
 ```bash
 # macOS
 brew install adb
@@ -125,199 +74,95 @@ brew install adb
 sudo apt install adb
 ```
 
-**配置设备：**
-1. 手机开启 USB 调试模式
-2. 连接手机到电脑
-3. 授权 USB 调试
-4. 验证连接：
+手机开启 USB 调试 → 连接电脑 → 授权调试：
 ```bash
+adb devices  # 应显示已连接设备
+```
+
+---
+
+## 启动服务
+
+### 推荐：一键启动脚本
+
+```bash
+# macOS / Linux
+./scripts/start-all.sh
+
+# Windows (PowerShell)
+.\scripts\win-start-all.ps1
+```
+
+脚本会依次启动：Redis → Celery Worker → FastAPI → 前端开发服务器
+
+### 手动启动（分终端）
+
+```bash
+# 终端 1：Celery Worker
+celery -A services.celery_config worker --loglevel=info
+
+# 终端 2：FastAPI
+python -m uvicorn services.api.app:app --host 0.0.0.0 --port 8188
+
+# 终端 3：前端
+cd frontend && npm run dev
+```
+
+### 停止服务
+
+```bash
+# macOS / Linux
+./scripts/stop-all.sh
+
+# Windows
+.\scripts\win-stop-all.ps1
+```
+
+---
+
+## 访问地址
+
+| 服务 | 地址 |
+|------|------|
+| 前端管理界面 | http://localhost:3088 |
+| API 文档（Swagger） | http://localhost:8188/docs |
+| Celery 监控（需另装） | http://localhost:5556 |
+
+---
+
+## 首次配置
+
+1. 打开前端 → **系统设置** → 配置 LLM API（Key、Base URL、模型名）
+2. 打开 **新闻任务管理** → 添加要监控的股票代码 → 启动采集
+3. 打开 **Trading Agent 测试** → 连接 Android 设备 → 启动交易服务
+
+详细配置项见 [config/README.md](config/README.md)。
+
+---
+
+## 常见问题
+
+**Redis 连接失败**
+```bash
+# 检查 Redis 是否运行
+redis-cli ping
+
+# 检查端口配置
+cat config/config.yaml | grep redis
+```
+
+**前端无法连接 API**
+检查 `frontend/.env` 中的 `VITE_API_BASE_URL` 是否指向正确地址。如果没有该文件：
+```bash
+cd frontend && cp .env.example .env
+```
+
+**Celery Worker 启动报错**
+确认 Redis 已运行，且 `requirements.txt` 已完整安装。
+
+**ADB 设备未识别**
+```bash
+adb kill-server
+adb start-server
 adb devices
 ```
-
----
-
-## 🚀 启动服务
-
-### 方式 1：使用启动脚本（推荐）
-
-**启动后端服务：**
-```bash
-./scripts/start.sh
-```
-
-这会同时启动：
-- Celery Worker（任务执行）
-- FastAPI 服务（API 接口）
-
-**另开终端启动前端：**
-```bash
-cd frontend
-npm run dev
-```
-
-**访问地址：**
-- 前端：http://localhost:3088
-- API 文档：http://localhost:8188/docs
-
----
-
-### 方式 2：手动启动各服务
-
-**终端 1 - 启动 Redis（如果未运行）：**
-```bash
-brew services start redis  # macOS
-# 或
-sudo systemctl start redis  # Linux
-```
-
-**终端 2 - 启动 Celery Worker：**
-```bash
-celery -A services.celery_config worker --loglevel=info
-```
-
-**终端 3 - 启动 FastAPI：**
-```bash
-python -m uvicorn services.api.app:app --reload --host 0.0.0.0 --port 8188
-```
-
-**终端 4 - 启动前端（可选）：**
-```bash
-cd frontend
-npm run dev
-```
-
----
-
-### 方式 3：使用 Docker（待实现）
-
-```bash
-# TODO: 创建 Docker Compose 配置
-docker-compose up -d
-```
-
----
-
-## 🎯 使用 Web 管理界面
-
-### 1. 访问新闻采集页面
-
-打开浏览器访问：http://localhost:3088/collector
-
-### 2. 启动新闻采集
-
-1. 点击 **"启动采集"** 按钮
-2. 输入股票代码（如：600519, 300750）
-   - 可以直接输入代码回车
-   - 也可以从下拉列表选择
-3. 勾选 **"立即执行一次"**（可选）
-4. 点击 **"确定"**
-
-### 3. 查看实时状态
-
-页面会实时显示：
-
-- **运行时长**: 服务已运行的时间
-- **采集次数**: 累计采集次数
-- **采集新闻数**: 累计采集的新闻数量
-- **错误次数**: 采集失败次数
-- **监控股票列表**: 当前监控的股票
-
-### 4. 立即采集
-
-点击 **"立即采集"** 按钮，手动触发一次新闻采集
-
-### 5. 配置参数
-
-点击 **"配置"** 按钮，可以调整：
-
-- **批量采集数量**: 每次采集的股票数量
-- **请求间隔时间**: 避免触发反爬
-- **最大重试次数**: 失败后重试次数
-- **定时任务间隔**: 自动采集的间隔时间
-
-### 6. 停止采集
-
-点击 **"停止采集"** 按钮，停止定时任务
-
----
-
-## 📊 高级功能
-
-### 查看 Celery 任务监控（可选）
-
-**安装 Flower：**
-```bash
-pip install flower
-```
-
-**启动 Flower：**
-```bash
-celery -A services.celery_config flower --port=5555
-```
-
-**访问：** http://localhost:5556
-
-**可以看到：**
-- 任务执行队列
-- Worker 状态
-- 任务成功率
-- 任务耗时统计
-- 实时任务图表
-
-### 使用启动脚本
-
-```bash
-# 启动所有服务
-./scripts/start.sh
-
-# 停止服务（Ctrl+C）
-```
-
----
-
-## 🛑 停止服务
-
-### 使用启动脚本启动的
-
-按 `Ctrl+C` 停止所有服务
-
-### 手动启动的
-
-```bash
-# 停止 Celery Worker
-pkill -f "celery.*worker"
-
-# 停止 FastAPI
-pkill -f "uvicorn"
-
-# 停止前端
-# 在运行 npm run dev 的终端按 Ctrl+C
-
-# 停止 Redis（可选）
-brew services stop redis  # macOS
-# 或
-sudo systemctl stop redis  # Linux
-```
----
-
-## 📚 更多文档
-
-- [服务层详细文档](src/services/README.md)
-- [前端开发文档](frontend/README.md)
-- [配置说明](config/README.md)
-- [项目结构](Struct.md)
-- [模块文档](README.md#模块文档)
-
----
-
-## 🎉 下一步
-
-系统已成功运行！你可以：
-
-1. ✅ 使用 Web 界面管理新闻采集
-2. 🚧 开发系统监控页面（CPU、内存、任务队列）
-3. 🚧 开发日志查看页面（实时日志流）
-4. 🚧 添加更多服务（K 线预测服务、情绪分析服务）
-5. 🚧 集成策略层和交易执行
-
-祝你使用愉快！🎊
