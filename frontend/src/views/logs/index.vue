@@ -173,11 +173,11 @@
 
     <!-- Agent detail dialog -->
     <Dialog v-model="agentDetailVisible">
-      <DialogContent class="max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
+      <DialogContent class="max-w-4xl">
         <DialogHeader>
           <DialogTitle>Agent 会话详情</DialogTitle>
         </DialogHeader>
-        <div v-if="currentAgentDetail" class="overflow-y-auto flex-1 space-y-4 pr-1">
+        <div v-if="currentAgentDetail" class="overflow-y-auto max-h-[calc(90vh-10rem)] space-y-4 pr-1">
           <!-- Basic info -->
           <div class="grid grid-cols-2 md:grid-cols-3 gap-3 p-3 bg-muted/20 rounded-md text-sm">
             <div><span class="font-medium text-muted-foreground">会话 ID：</span>{{ currentAgentDetail.session_id }}</div>
