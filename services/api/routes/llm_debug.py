@@ -408,6 +408,7 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
             "temperature": temperature,
             "max_tokens": max_tokens,
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         if tool_defs:
             payload["tools"] = tool_defs
@@ -440,7 +441,10 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
                             data = json.loads(data_str)
                             if data.get("usage"):
                                 _usage = data["usage"]
-                            choice = data.get("choices", [{}])[0]
+                            choices = data.get("choices", [])
+                            if not choices:
+                                continue
+                            choice = choices[0]
                             delta = choice.get("delta", {})
 
                             # 处理内容

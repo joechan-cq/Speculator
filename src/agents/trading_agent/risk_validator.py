@@ -123,7 +123,13 @@ class RiskValidator:
             return {'passed': True}
 
         if 'profit_loss' not in position:
-            logger.warning("止损检查：position_data 缺少 profit_loss 字段（截图识别失败），跳过检查")
+            if action == 'BUY':
+                logger.warning("止损检查：BUY 操作 position_data 缺少 profit_loss，拒绝（无法确认无止损触发）")
+                return {
+                    'passed': False,
+                    'reason': '截图识别不完整（缺少 profit_loss），无法确认是否触发止损，拒绝买入',
+                }
+            logger.warning("止损检查：position_data 缺少 profit_loss 字段，SELL 方向跳过")
             return {'passed': True}
 
         profit_loss = float(position['profit_loss'])
@@ -148,8 +154,11 @@ class RiskValidator:
             Dict: 检查结果
         """
         if 'position_ratio' not in position:
-            logger.warning("仓位检查：position_data 缺少 position_ratio 字段（截图识别失败），跳过检查")
-            return {'passed': True}
+            logger.warning("仓位检查：position_data 缺少 position_ratio 字段，拒绝买入")
+            return {
+                'passed': False,
+                'reason': '截图识别不完整（缺少 position_ratio），无法确认仓位集中度，拒绝买入',
+            }
 
         position_ratio = float(position['position_ratio'])
 
@@ -173,8 +182,11 @@ class RiskValidator:
             Dict: 检查结果
         """
         if 'cash_available' not in position or 'total_assets' not in position:
-            logger.warning("现金检查：position_data 缺少 cash_available/total_assets 字段（截图识别失败），跳过检查")
-            return {'passed': True}
+            logger.warning("现金检查：position_data 缺少 cash_available/total_assets 字段，拒绝买入")
+            return {
+                'passed': False,
+                'reason': '截图识别不完整（缺少资金数据），无法确认可用资金，拒绝买入',
+            }
 
         cash_available = float(position['cash_available'])
         total_assets = float(position['total_assets'])

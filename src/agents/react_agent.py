@@ -15,6 +15,7 @@ import asyncio
 from .base_agent import BaseTool
 from .base_tool import ToolDef
 from .llm_client import LLMClient, get_llm_client, log_token_usage
+from .session_log import create_session_log, finish_session_log, add_session_event
 from ..monitor.logger import get_agent_logger
 
 logger = logging.getLogger(__name__)
@@ -510,10 +511,13 @@ class ReActAgent(ABC):
         """
         # 生成会话 ID
         session_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
-        
+
         logger.info(f"开始执行 Agent: {user_input[:100]}...")
         agent_logger.info(f"[SESSION {session_id}] Agent 执行开始 | 输入：{user_input[:200]}")
-        
+
+        create_session_log(session_id, self.name, user_input)
+        add_session_event(session_id, "user_input", user_input)
+
         # 初始化消息历史
         self._messages = []
         
@@ -543,6 +547,9 @@ class ReActAgent(ABC):
         iteration = 0
         tool_calls_history = []
         errors = []
+        _prev_prompt = 0
+        _cumul_prompt = 0
+        _cumul_completion = 0
 
         while iteration < self.max_iterations:
             iteration += 1
@@ -553,7 +560,15 @@ class ReActAgent(ABC):
             response = await self._call_llm()
             _u = getattr(self, "_last_usage", {})
             if _u:
-                log_token_usage(f"agent_iteration_{iteration}", self.llm_client.model, _u, session_id=session_id)
+                _p = _u.get("prompt_tokens", 0)
+                _c = _u.get("completion_tokens", 0)
+                _delta_prompt = _p - _prev_prompt
+                _prev_prompt = _p
+                _cumul_prompt += _delta_prompt
+                _cumul_completion += _c
+                log_token_usage(f"agent_iteration_{iteration}", self.llm_client.model, _u,
+                                session_id=session_id, delta_prompt=_delta_prompt,
+                                cumul_total=_cumul_prompt + _cumul_completion)
 
             # 检查是否有工具调用
             if response.tool_calls:
@@ -566,15 +581,18 @@ class ReActAgent(ABC):
                 for tool_call in response.tool_calls:
                     tool_name = tool_call["function"]["name"]
                     arguments = json.loads(tool_call["function"]["arguments"])
-                    
+
                     logger.info(f"调用工具：{tool_name}, 参数：{arguments}")
                     agent_logger.info(f"[SESSION {session_id}] [TOOL CALL] 调用工具：{tool_name} | 参数：{json.dumps(arguments, ensure_ascii=False)}")
-                    
+                    add_session_event(session_id, "tool_call",
+                                      json.dumps({"tool": tool_name, "arguments": arguments}, ensure_ascii=False),
+                                      iteration=iteration)
+
                     # 执行工具
                     try:
                         if tool_name not in self._tools:
                             raise ValueError(f"未知工具：{tool_name}")
-                        
+
                         tool = self._tools[tool_name]
                         if asyncio.iscoroutinefunction(tool.func):
                             result = await tool.func(**arguments)
@@ -589,26 +607,33 @@ class ReActAgent(ABC):
                             "result": result,
                             "success": True
                         })
-                        
-                        agent_logger.info(f"[SESSION {session_id}] [TOOL RESULT] 工具 {tool_name} 执行成功 | 结果长度：{len(json.dumps(result, ensure_ascii=False))} 字符")
-                        agent_logger.debug(f"[SESSION {session_id}] [TOOL RESULT] 结果：{json.dumps(result, ensure_ascii=False)[:500]}...")
-                        
+
+                        _result_str = json.dumps(result, ensure_ascii=False)
+                        agent_logger.info(f"[SESSION {session_id}] [TOOL RESULT] 工具 {tool_name} 执行成功 | 结果长度：{len(_result_str)} 字符")
+                        agent_logger.debug(f"[SESSION {session_id}] [TOOL RESULT] 结果：{_result_str[:500]}...")
+                        add_session_event(session_id, "tool_result",
+                                          json.dumps({"tool": tool_name, "success": True, "result": _result_str[:3000]}, ensure_ascii=False),
+                                          iteration=iteration)
+
                         # 将工具结果添加回消息
                         self._messages.append(
                             AgentMessage(
                                 role="tool",
-                                content=json.dumps(result, ensure_ascii=False),
+                                content=_result_str,
                                 tool_call_id=tool_call["id"],
                                 name=tool_name
                             )
                         )
-                        
+
                     except Exception as e:
                         error_msg = f"工具 {tool_name} 执行失败：{str(e)}"
                         logger.error(error_msg)
                         errors.append(error_msg)
                         agent_logger.error(f"[SESSION {session_id}] [TOOL ERROR] 工具 {tool_name} 执行失败 | 错误：{str(e)}")
-                        
+                        add_session_event(session_id, "tool_result",
+                                          json.dumps({"tool": tool_name, "success": False, "error": error_msg}, ensure_ascii=False),
+                                          iteration=iteration)
+
                         # 将错误返回给 LLM
                         self._messages.append(
                             AgentMessage(
@@ -618,7 +643,7 @@ class ReActAgent(ABC):
                                 name=tool_name
                             )
                         )
-                
+
                 # 继续下一轮迭代，让 LLM 基于工具结果继续分析
                 agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 工具调用完成，继续下一轮推理")
                 continue
@@ -627,9 +652,12 @@ class ReActAgent(ABC):
                 logger.info("LLM 返回最终结果")
                 agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 返回最终结果，无工具调用")
                 agent_logger.info(f"[SESSION {session_id}] [AI RESPONSE] {response.content[:500] if response.content else '无内容'}...")
-                
+                add_session_event(session_id, "ai_response", response.content or "", iteration=iteration)
+
                 agent_logger.info(f"[SESSION {session_id}] Agent 执行完成 | 总迭代：{iteration}, 工具调用：{len(tool_calls_history)}, 错误：{len(errors)}")
-                
+
+                finish_session_log(session_id, "success", _cumul_prompt, _cumul_completion, _cumul_prompt + _cumul_completion,
+                                   iterations=iteration, tools_used=len(tool_calls_history))
                 return AgentResult(
                     success=True,
                     content=response.content or "",
@@ -640,11 +668,13 @@ class ReActAgent(ABC):
                         "tools_used": len(tool_calls_history)
                     }
                 )
-        
+
         # 超过最大迭代次数
         logger.warning(f"超过最大迭代次数 {self.max_iterations}")
         agent_logger.error(f"[SESSION {session_id}] Agent 执行失败 | 原因：超过最大迭代次数 {self.max_iterations} | 总工具调用：{len(tool_calls_history)}")
-        
+
+        finish_session_log(session_id, "failed", _cumul_prompt, _cumul_completion, _cumul_prompt + _cumul_completion,
+                           iterations=iteration, tools_used=len(tool_calls_history))
         return AgentResult(
             success=False,
             content="分析过程超过最大迭代次数，未能完成",
@@ -715,17 +745,20 @@ class ReActAgent(ABC):
         """
         # 生成会话 ID
         session_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
-        
+
         logger.info(f"开始执行 Agent（流式）: {user_input[:100]}...")
         agent_logger.info(f"[SESSION {session_id}] Agent 执行开始 | 输入：{user_input[:200]}")
-        
+
+        create_session_log(session_id, self.name, user_input)
+        add_session_event(session_id, "user_input", user_input)
+
         # 发送开始事件
         yield {
             "type": "start",
             "session_id": session_id,
             "input": user_input
         }
-        
+
         # 初始化消息历史
         self._messages = []
         
@@ -756,6 +789,9 @@ class ReActAgent(ABC):
         tool_calls_history = []
         errors = []
         final_content = ""
+        _prev_prompt = 0
+        _cumul_prompt = 0
+        _cumul_completion = 0
 
         while iteration < self.max_iterations:
             iteration += 1
@@ -773,7 +809,15 @@ class ReActAgent(ABC):
             response = await self._call_llm()
             _u = getattr(self, "_last_usage", {})
             if _u:
-                log_token_usage(f"agent_iteration_{iteration}", self.llm_client.model, _u, session_id=session_id)
+                _p = _u.get("prompt_tokens", 0)
+                _c = _u.get("completion_tokens", 0)
+                _delta_prompt = _p - _prev_prompt
+                _prev_prompt = _p
+                _cumul_prompt += _delta_prompt
+                _cumul_completion += _c
+                log_token_usage(f"agent_iteration_{iteration}", self.llm_client.model, _u,
+                                session_id=session_id, delta_prompt=_delta_prompt,
+                                cumul_total=_cumul_prompt + _cumul_completion)
 
             # 检查是否有工具调用
             if response.tool_calls:
@@ -786,10 +830,13 @@ class ReActAgent(ABC):
                 for tool_call in response.tool_calls:
                     tool_name = tool_call["function"]["name"]
                     arguments = json.loads(tool_call["function"]["arguments"])
-                    
+
                     logger.info(f"调用工具：{tool_name}, 参数：{arguments}")
                     agent_logger.info(f"[SESSION {session_id}] [TOOL CALL] 调用工具：{tool_name} | 参数：{json.dumps(arguments, ensure_ascii=False)}")
-                    
+                    add_session_event(session_id, "tool_call",
+                                      json.dumps({"tool": tool_name, "arguments": arguments}, ensure_ascii=False),
+                                      iteration=iteration)
+
                     # 发送工具调用事件
                     yield {
                         "type": "tool_call",
@@ -797,12 +844,12 @@ class ReActAgent(ABC):
                         "arguments": arguments,
                         "iteration": iteration
                     }
-                    
+
                     # 执行工具调用
                     try:
                         if tool_name not in self._tools:
                             raise ValueError(f"未知工具：{tool_name}")
-                        
+
                         tool = self._tools[tool_name]
                         if asyncio.iscoroutinefunction(tool.func):
                             result = await tool.func(**arguments)
@@ -810,9 +857,12 @@ class ReActAgent(ABC):
                             result = await asyncio.to_thread(tool.func, **arguments)
                         result = _strip_none(result)
                         result_str = json.dumps(result, ensure_ascii=False)
-                        
+
                         # 发送工具结果事件
                         agent_logger.info(f"[SESSION {session_id}] [TOOL RESULT] 工具 {tool_name} 执行成功 | 结果长度：{len(result_str)}")
+                        add_session_event(session_id, "tool_result",
+                                          json.dumps({"tool": tool_name, "success": True, "result": result_str[:3000]}, ensure_ascii=False),
+                                          iteration=iteration)
                         yield {
                             "type": "tool_result",
                             "tool": tool_name,
@@ -820,7 +870,7 @@ class ReActAgent(ABC):
                             "result": result_str,
                             "iteration": iteration
                         }
-                        
+
                         # 添加到历史记录
                         tool_calls_history.append({
                             "tool": tool_name,
@@ -828,7 +878,7 @@ class ReActAgent(ABC):
                             "result": result,
                             "success": True
                         })
-                        
+
                         # 添加到消息历史
                         self._messages.append(
                             AgentMessage(
@@ -838,12 +888,15 @@ class ReActAgent(ABC):
                                 name=tool_name
                             )
                         )
-                        
+
                     except Exception as e:
                         error_msg = f"工具 {tool_name} 执行失败：{str(e)}"
                         logger.error(error_msg)
                         agent_logger.error(f"[SESSION {session_id}] [TOOL ERROR] 工具 {tool_name} 执行失败 | 错误：{str(e)}")
-                        
+                        add_session_event(session_id, "tool_result",
+                                          json.dumps({"tool": tool_name, "success": False, "error": error_msg}, ensure_ascii=False),
+                                          iteration=iteration)
+
                         yield {
                             "type": "tool_result",
                             "tool": tool_name,
@@ -851,7 +904,7 @@ class ReActAgent(ABC):
                             "error": error_msg,
                             "iteration": iteration
                         }
-                        
+
                         errors.append(error_msg)
                         tool_calls_history.append({
                             "tool": tool_name,
@@ -859,7 +912,7 @@ class ReActAgent(ABC):
                             "result": None,
                             "success": False
                         })
-                        
+
                         self._messages.append(
                             AgentMessage(
                                 role="tool",
@@ -868,7 +921,7 @@ class ReActAgent(ABC):
                                 name=tool_name
                             )
                         )
-                
+
                 # 继续下一轮迭代，让 LLM 基于工具结果继续分析
                 agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 工具调用完成，继续下一轮推理")
                 continue
@@ -877,18 +930,21 @@ class ReActAgent(ABC):
                 logger.info("LLM 返回最终结果")
                 agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 返回最终结果，无工具调用")
                 agent_logger.info(f"[SESSION {session_id}] [AI RESPONSE] {response.content[:500] if response.content else '无内容'}...")
-                
+
                 final_content = response.content or ""
-                
+                add_session_event(session_id, "ai_response", final_content, iteration=iteration)
+
                 # 发送思考事件
                 yield {
                     "type": "thought",
                     "content": final_content[:1000] if len(final_content) > 1000 else final_content,
                     "iteration": iteration
                 }
-                
+
                 agent_logger.info(f"[SESSION {session_id}] Agent 执行完成 | 总迭代：{iteration}, 工具调用：{len(tool_calls_history)}, 错误：{len(errors)}")
-                
+
+                finish_session_log(session_id, "success", _cumul_prompt, _cumul_completion, _cumul_prompt + _cumul_completion,
+                                   iterations=iteration, tools_used=len(tool_calls_history))
                 # 发送结束事件
                 yield {
                     "type": "end",
@@ -899,13 +955,15 @@ class ReActAgent(ABC):
                     "tool_calls": tool_calls_history,
                     "errors": errors if errors else None
                 }
-                
+
                 return
-        
+
         # 超过最大迭代次数
         logger.warning(f"超过最大迭代次数 {self.max_iterations}")
         agent_logger.error(f"[SESSION {session_id}] Agent 执行失败 | 原因：超过最大迭代次数 {self.max_iterations} | 总工具调用：{len(tool_calls_history)}")
-        
+
+        finish_session_log(session_id, "failed", _cumul_prompt, _cumul_completion, _cumul_prompt + _cumul_completion,
+                           iterations=iteration, tools_used=len(tool_calls_history))
         # 发送错误事件
         yield {
             "type": "error",

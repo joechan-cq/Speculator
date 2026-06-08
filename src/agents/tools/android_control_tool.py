@@ -191,13 +191,13 @@ class AndroidControlTool(BaseTool):
             logger.error(f"断开连接异常：{e}")
             return {"success": False, "message": f"断开异常：{str(e)}"}
     
-    def screenshot(self, save_path: Optional[str] = None, delay: float = 2) -> Dict[str, Any]:
+    def screenshot(self, save_path: Optional[str] = None, delay: float = 0) -> Dict[str, Any]:
         """
         截取当前屏幕，返回截图数据供 LLM 分析
         
         Args:
             save_path: 可选，截图保存路径
-            delay: 截图前等待时间（秒），用于等待动画完成（默认 2 秒）
+            delay: 截图前等待时间（秒），用于等待动画完成（默认不等待）
         
         Returns:
             截图数据（包含 base64 编码，压缩到 540p JPEG）
@@ -208,6 +208,7 @@ class AndroidControlTool(BaseTool):
 
             assert self.controller is not None, "设备控制器未初始化"
 
+            delay = float(delay)
             if delay > 0:
                 logger.info(f"等待 {delay} 秒后截图...")
                 time.sleep(delay)
@@ -356,6 +357,8 @@ class AndroidControlTool(BaseTool):
             
             assert self.controller is not None, "设备控制器未初始化"
             
+            x1, y1, x2, y2 = float(x1), float(y1), float(x2), float(y2)
+            duration = int(duration)
             if use_percent:
                 logger.info(f"百分比滑动：({x1}, {y1}) -> ({x2}, {y2})")
                 self.controller.swipe_by_percent(x1, y1, x2, y2, duration)
@@ -427,6 +430,7 @@ class AndroidControlTool(BaseTool):
             等待结果
         """
         try:
+            seconds = float(seconds)
             logger.info(f"等待 {seconds} 秒...")
             time.sleep(seconds)
             
