@@ -24,7 +24,7 @@
     <!-- Agent tab -->
     <div v-if="activeTab === 'agent'" class="space-y-4">
       <!-- Stats -->
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
         <Card class="p-4 text-center">
           <div class="text-2xl font-bold tabular-nums">{{ agentStats.total_sessions }}</div>
           <div class="text-xs text-muted-foreground mt-1">总会话数</div>
@@ -40,6 +40,10 @@
         <Card class="p-4 text-center">
           <div class="text-2xl font-bold tabular-nums text-success">{{ agentStats.success_rate?.toFixed(2) }}%</div>
           <div class="text-xs text-muted-foreground mt-1">成功率</div>
+        </Card>
+        <Card class="p-4 text-center">
+          <div class="text-2xl font-bold tabular-nums text-purple-500">{{ (agentStats.total_tokens || 0).toLocaleString() }}</div>
+          <div class="text-xs text-muted-foreground mt-1">累计 Token</div>
         </Card>
       </div>
 
@@ -57,19 +61,21 @@
               <th class="px-3 py-2 text-left font-medium text-muted-foreground w-44">会话 ID</th>
               <th class="px-3 py-2 text-left font-medium text-muted-foreground w-40">开始时间</th>
               <th class="px-3 py-2 text-left font-medium text-muted-foreground">用户输入</th>
-              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-24">迭代次数</th>
-              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-24">工具调用</th>
-              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-24">状态</th>
-              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-24">操作</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-20">迭代</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-20">工具</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-28">Token 消耗</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-20">状态</th>
+              <th class="px-3 py-2 text-center font-medium text-muted-foreground w-20">操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="row in agentSessions" :key="row.session_id" class="border-t border-border hover:bg-muted/30">
               <td class="px-3 py-2 text-xs font-mono">{{ row.session_id }}</td>
               <td class="px-3 py-2 text-xs text-muted-foreground">{{ row.start_time }}</td>
-              <td class="px-3 py-2 text-xs truncate max-w-[300px]" :title="row.input">{{ row.input }}</td>
+              <td class="px-3 py-2 text-xs truncate max-w-[260px]" :title="row.input">{{ row.input }}</td>
               <td class="px-3 py-2 text-xs text-center">{{ row.iterations }}</td>
               <td class="px-3 py-2 text-xs text-center">{{ row.tools_used }}</td>
+              <td class="px-3 py-2 text-xs text-center tabular-nums">{{ (row.total_tokens || 0).toLocaleString() }}</td>
               <td class="px-3 py-2 text-center">
                 <Badge :variant="row.has_error ? 'destructive' : 'success'" class="text-xs">{{ row.has_error ? '有错误' : '成功' }}</Badge>
               </td>
@@ -78,7 +84,7 @@
               </td>
             </tr>
             <tr v-if="agentSessions.length === 0">
-              <td colspan="7" class="py-10 text-center text-muted-foreground text-sm">暂无数据</td>
+              <td colspan="8" class="py-10 text-center text-muted-foreground text-sm">暂无数据</td>
             </tr>
           </tbody>
         </table>
@@ -179,44 +185,53 @@
         </DialogHeader>
         <div v-if="currentAgentDetail" class="overflow-y-auto max-h-[calc(90vh-10rem)] space-y-4 pr-1">
           <!-- Basic info -->
-          <div class="grid grid-cols-2 md:grid-cols-3 gap-3 p-3 bg-muted/20 rounded-md text-sm">
-            <div><span class="font-medium text-muted-foreground">会话 ID：</span>{{ currentAgentDetail.session_id }}</div>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 bg-muted/20 rounded-md text-sm">
+            <div><span class="font-medium text-muted-foreground">会话 ID：</span><span class="font-mono text-xs">{{ currentAgentDetail.session_id }}</span></div>
             <div><span class="font-medium text-muted-foreground">迭代次数：</span>{{ currentAgentDetail.iterations }}</div>
             <div class="flex items-center gap-2">
               <span class="font-medium text-muted-foreground">状态：</span>
               <Badge :variant="currentAgentDetail.has_error ? 'destructive' : 'success'" class="text-xs">{{ currentAgentDetail.has_error ? '有错误' : '成功' }}</Badge>
             </div>
-            <div class="col-span-3"><span class="font-medium text-muted-foreground">用户输入：</span>{{ currentAgentDetail.user_input }}</div>
-            <div class="col-span-3">
-              <div class="font-medium text-muted-foreground mb-1">AI 响应：</div>
+            <div><span class="font-medium text-muted-foreground">Agent：</span>{{ currentAgentDetail.agent_name || '-' }}</div>
+            <!-- Token stats -->
+            <div><span class="font-medium text-muted-foreground">输入 Token：</span>{{ (currentAgentDetail.prompt_tokens || 0).toLocaleString() }}</div>
+            <div><span class="font-medium text-muted-foreground">输出 Token：</span>{{ (currentAgentDetail.completion_tokens || 0).toLocaleString() }}</div>
+            <div class="col-span-2"><span class="font-medium text-muted-foreground">总 Token：</span><span class="font-bold">{{ (currentAgentDetail.total_tokens || 0).toLocaleString() }}</span></div>
+            <div class="col-span-4"><span class="font-medium text-muted-foreground">用户输入：</span>{{ currentAgentDetail.user_input }}</div>
+            <div class="col-span-4">
+              <div class="font-medium text-muted-foreground mb-1">AI 最终响应：</div>
               <div class="bg-muted/30 p-3 rounded text-sm whitespace-pre-wrap">{{ currentAgentDetail.ai_response || '无' }}</div>
             </div>
           </div>
 
-          <!-- Tool calls -->
-          <div v-if="currentAgentDetail.tool_calls && currentAgentDetail.tool_calls.length > 0">
-            <h3 class="font-semibold mb-3">工具调用记录</h3>
+          <!-- Events timeline -->
+          <div v-if="currentAgentDetail.events && currentAgentDetail.events.length > 0">
+            <h3 class="font-semibold mb-3">思考过程</h3>
             <div class="space-y-2">
-              <div v-for="(call, index) in currentAgentDetail.tool_calls" :key="index" class="p-3 border border-border rounded-md bg-muted/10">
-                <div class="flex items-center gap-2 mb-1.5">
-                  <div class="w-5 h-5 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-semibold">{{ index + 1 }}</div>
-                  <span class="text-xs text-muted-foreground">{{ call.timestamp }}</span>
+              <div v-for="(ev, idx) in currentAgentDetail.events" :key="idx"
+                   :class="['p-2.5 rounded-md border text-xs', eventClass(ev.event_type)]">
+                <div class="flex items-center gap-2 mb-1 text-muted-foreground">
+                  <span class="font-semibold uppercase tracking-wide">{{ eventLabel(ev.event_type) }}</span>
+                  <span v-if="ev.iteration != null">轮次 {{ ev.iteration }}</span>
+                  <span class="ml-auto font-mono text-[11px]">{{ ev.created_at }}</span>
                 </div>
-                <div class="text-sm"><strong>工具：</strong>{{ call.tool }}</div>
-                <div class="text-sm"><strong>参数：</strong><code class="bg-muted px-1 rounded text-xs">{{ call.arguments }}</code></div>
-                <div v-if="call.result" class="text-sm"><strong>结果：</strong>{{ call.result }}</div>
+                <div class="whitespace-pre-wrap break-all leading-relaxed">{{ formatEventContent(ev) }}</div>
               </div>
             </div>
           </div>
 
-          <!-- Full logs -->
-          <div v-if="currentAgentDetail.logs && currentAgentDetail.logs.length > 0">
-            <h3 class="font-semibold mb-3">完整日志</h3>
-            <div class="bg-[#1e1e1e] rounded-md p-3 font-mono text-xs max-h-[300px] overflow-y-auto">
-              <div v-for="(log, index) in currentAgentDetail.logs" :key="index" class="flex gap-2 mb-1">
-                <span class="text-[#569cd6] whitespace-nowrap">{{ log.timestamp }}</span>
-                <span :class="getDetailLogLevelClass(log.level)" class="w-16 text-center font-bold flex-shrink-0">{{ log.level }}</span>
-                <span class="text-[#d4d4d4] flex-1 break-all">{{ log.message }}</span>
+          <!-- Tool calls summary (kept for quick scan) -->
+          <div v-if="currentAgentDetail.tool_calls && currentAgentDetail.tool_calls.length > 0">
+            <h3 class="font-semibold mb-3">工具调用汇总</h3>
+            <div class="space-y-2">
+              <div v-for="(call, index) in currentAgentDetail.tool_calls" :key="index" class="p-3 border border-border rounded-md bg-muted/10">
+                <div class="flex items-center gap-2 mb-1.5">
+                  <div class="w-5 h-5 rounded-full bg-primary/10 text-primary text-xs flex items-center justify-center font-semibold">{{ index + 1 }}</div>
+                  <span class="text-xs font-medium">{{ call.tool }}</span>
+                  <span class="text-xs text-muted-foreground ml-auto">{{ call.timestamp }}</span>
+                </div>
+                <div class="text-xs text-muted-foreground"><strong>参数：</strong><code class="bg-muted px-1 rounded">{{ call.arguments }}</code></div>
+                <div v-if="call.result" class="text-xs mt-1 text-muted-foreground truncate" :title="call.result"><strong>结果：</strong>{{ call.result }}</div>
               </div>
             </div>
           </div>
@@ -292,7 +307,7 @@ const logContentRef = ref(null)
 const logLines = computed(() => logContent.value.lines || [])
 
 const moduleLabels = {
-  collector: '新闻采集', sentiment: '情绪分析', market_data: '行情数据', storage: '数据存储',
+  agent: 'Agent', collector: '新闻采集', sentiment: '情绪分析', market_data: '行情数据', storage: '数据存储',
   mobile_control: '移动端控制', system: '系统', predictor: '预测模块',
   services: '服务层', daily_report: '日报生成', daily_report_task: '日报任务'
 }
@@ -428,6 +443,31 @@ function getLineTextClass(line) {
 function getDetailLogLevelClass(level) {
   const map = { INFO: 'text-[#4ec9b0]', ERROR: 'text-[#f44747]', WARNING: 'text-[#dcdcaa]', DEBUG: 'text-[#9cdcfe]', CRITICAL: 'text-[#f44747]' }
   return map[level] || 'text-[#d4d4d4]'
+}
+
+function eventLabel(type) {
+  return { user_input: '用户输入', tool_call: '调用工具', tool_result: '工具结果', ai_response: 'AI 响应', error: '错误' }[type] || type
+}
+
+function eventClass(type) {
+  return {
+    user_input: 'border-blue-500/30 bg-blue-500/5',
+    tool_call: 'border-orange-500/30 bg-orange-500/5',
+    tool_result: 'border-green-500/30 bg-green-500/5',
+    ai_response: 'border-purple-500/30 bg-purple-500/5',
+    error: 'border-red-500/30 bg-red-500/5',
+  }[type] || 'border-border bg-muted/10'
+}
+
+function formatEventContent(ev) {
+  if (!ev.content) return ''
+  if (ev.event_type === 'tool_call' || ev.event_type === 'tool_result') {
+    try {
+      const obj = JSON.parse(ev.content)
+      return JSON.stringify(obj, null, 2)
+    } catch { /* fallthrough */ }
+  }
+  return ev.content
 }
 
 onMounted(() => {

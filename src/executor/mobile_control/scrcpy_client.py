@@ -56,11 +56,6 @@ class ScrcpyClient:
         if self.device is None:
             return
         try:
-            ps = self.device.shell("ps -A | grep scrcpy")
-            print(f"[scrcpy] 进程状态：{ps.strip() or '（未找到 scrcpy 进程）'}")
-        except Exception as e:
-            print(f"[scrcpy] ps 查询失败：{e}")
-        try:
             unix = self.device.shell("cat /proc/net/unix 2>/dev/null | grep scrcpy")
             print(f"[scrcpy] Unix socket：{unix.strip() or '（未找到 scrcpy socket）'}")
         except Exception as e:

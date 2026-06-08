@@ -63,6 +63,7 @@ class SystemInitializer:
             
             # 导入所有任务模型（触发 Base.metadata 注册）
             from src.storage.task import SentimentTaskConfig, SentimentTaskLog, CollectorTaskConfig, DailyReportConfig, DailyReport, DailyReportLog
+            from src.storage.agent_session import AgentSessionLog, AgentSessionEvent  # noqa: F401
             
             # 初始化表结构
             task_db.init_tables()

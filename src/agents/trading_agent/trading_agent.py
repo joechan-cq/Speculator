@@ -693,14 +693,12 @@ class TradingAgent(BaseAnalystAgent):
                         try:
                             # 调度唤醒任务
                             task_id = self.wakeup_scheduler.schedule_wakeup(
-                                 symbol=symbol,
-                                 scheduled_time=next_check_time,
-                                 wake_reason=reason,
-                                 market_condition=market_condition,
-                                 action_plan=action_plan,
-                                 related_decision_id=None,  # 可以关联到当前决策ID
-                                 session_info={'messages': [msg.to_dict() for msg in self._messages]}  # 保存当前会话信息
-                             )
+                                symbol=symbol,
+                                scheduled_time=next_check_time,
+                                wake_reason=reason,
+                                market_condition=market_condition,
+                                action_plan=action_plan,
+                            )
                             
                             feedback = f"系统反馈：WAKEUP 已调度（任务ID: {task_id}，下次检查: {next_check_time_str}）。会话即将关闭，请勿再输出任何内容。"
                         except Exception as e:
