@@ -15,8 +15,8 @@ config = get_config()
 class ConfigService:
     """配置管理服务"""
     
-    # llm/agent_llm 的读写路由到独立文件
-    _LLM_SECTIONS = ('llm', 'agent_llm')
+    # 读写路由到 llm.yaml 的配置节
+    _LLM_SECTIONS = ('llm', 'stock_analyst_llm', 'daily_report_llm', 'trading_agent_llm')
 
     def __init__(self, config_path: Optional[str] = None):
         """
@@ -194,39 +194,51 @@ class ConfigService:
         
         return self.update_batch(updates, save=True)
     
-    def get_agent_llm_config(self) -> Dict[str, Any]:
-        """获取 AI Agent 大模型配置"""
-        config = self.get_config('agent_llm')
-        if config is None:
-            config = {}
-        
-        # 返回完整配置（包括默认值）
+    def _get_named_llm_config(self, section: str) -> Dict[str, Any]:
+        """读取指定节的 LLM 配置，附带默认值"""
+        config = self.get_config(section) or {}
         return {
             'api_key': config.get('api_key', ''),
             'model': config.get('model', 'gpt-3.5-turbo'),
             'base_url': config.get('base_url', 'https://api.openai.com/v1'),
             'temperature': config.get('temperature', 0.7),
             'max_tokens': config.get('max_tokens', 2000),
+            'timeout': config.get('timeout', 300),
         }
-    
-    def update_agent_llm_config(self, agent_llm_config: Dict[str, Any]) -> bool:
-        """
-        更新 AI Agent 大模型配置
-        
-        Args:
-            agent_llm_config: Agent LLM 配置字典
-            
-        Returns:
-            bool: 是否成功
-        """
-        updates = {}
-        
-        # 构建批量更新
-        for key, value in agent_llm_config.items():
-            if value is not None:  # 只更新非 None 值
-                updates[f'agent_llm.{key}'] = value
-        
+
+    def _update_named_llm_config(self, section: str, llm_config: Dict[str, Any]) -> bool:
+        """写入指定节的 LLM 配置"""
+        updates = {f'{section}.{k}': v for k, v in llm_config.items() if v is not None}
         return self.update_batch(updates, save=True)
+
+    def get_stock_analyst_llm_config(self) -> Dict[str, Any]:
+        """个股深度分析 Agent 的 LLM 配置"""
+        return self._get_named_llm_config('stock_analyst_llm')
+
+    def get_daily_report_llm_config(self) -> Dict[str, Any]:
+        """日报生成 Agent 的 LLM 配置"""
+        return self._get_named_llm_config('daily_report_llm')
+
+    def get_trading_agent_llm_config(self) -> Dict[str, Any]:
+        """自动化交易 Agent 的 LLM 配置"""
+        return self._get_named_llm_config('trading_agent_llm')
+
+    def update_stock_analyst_llm_config(self, cfg: Dict[str, Any]) -> bool:
+        return self._update_named_llm_config('stock_analyst_llm', cfg)
+
+    def update_daily_report_llm_config(self, cfg: Dict[str, Any]) -> bool:
+        return self._update_named_llm_config('daily_report_llm', cfg)
+
+    def update_trading_agent_llm_config(self, cfg: Dict[str, Any]) -> bool:
+        return self._update_named_llm_config('trading_agent_llm', cfg)
+
+    def get_agent_llm_config(self) -> Dict[str, Any]:
+        """兼容旧代码：返回 stock_analyst_llm 配置"""
+        return self.get_stock_analyst_llm_config()
+
+    def update_agent_llm_config(self, agent_llm_config: Dict[str, Any]) -> bool:
+        """兼容旧代码：更新 stock_analyst_llm 配置"""
+        return self.update_stock_analyst_llm_config(agent_llm_config)
 
 
 # 全局实例

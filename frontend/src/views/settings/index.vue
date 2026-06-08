@@ -1,7 +1,7 @@
 <template>
-  <div class="p-6 max-w-4xl mx-auto space-y-4">
+  <div class="p-6 max-w-5xl mx-auto">
     <!-- Header -->
-    <div class="flex items-center justify-between">
+    <div class="flex items-center justify-between mb-6">
       <div>
         <h1 class="text-lg font-semibold">系统设置</h1>
         <p class="text-sm text-muted-foreground mt-0.5">配置大模型 API 及系统参数</p>
@@ -12,15 +12,28 @@
       </Button>
     </div>
 
-    <!-- Tabs -->
-    <div class="flex gap-1 border-b border-border">
-      <button
-        v-for="tab in settingsTabs"
-        :key="tab.key"
-        :class="['px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px', activeTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground']"
-        @click="activeTab = tab.key"
-      >{{ tab.label }}</button>
-    </div>
+    <!-- Layout: sidebar + content -->
+    <div class="flex gap-6">
+      <!-- Left nav sidebar -->
+      <nav class="w-44 shrink-0">
+        <template v-for="(group, gi) in navGroups" :key="gi">
+          <div :class="gi > 0 ? 'mt-4' : ''">
+            <p class="px-2 mb-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider">{{ group.label }}</p>
+            <button
+              v-for="item in group.items"
+              :key="item.key"
+              :class="['w-full text-left px-3 py-1.5 rounded-md text-sm transition-colors',
+                activeTab === item.key
+                  ? 'bg-primary/10 text-primary font-medium'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50']"
+              @click="activeTab = item.key"
+            >{{ item.label }}</button>
+          </div>
+        </template>
+      </nav>
+
+      <!-- Right content -->
+      <div class="flex-1 min-w-0 space-y-4">
 
     <!-- Sentiment LLM tab -->
     <div v-if="activeTab === 'sentiment_llm'" class="space-y-4">
@@ -78,48 +91,51 @@
       </Card>
     </div>
 
-    <!-- Agent LLM tab -->
-    <div v-if="activeTab === 'agent_llm'" class="space-y-4">
+    <!-- Per-agent LLM tabs (stock-analyst / daily-report / trading-agent) -->
+    <div v-if="currentAgentType" class="space-y-4">
       <div class="p-3 bg-primary/5 text-primary rounded-md text-sm border border-primary/20">
-        配置用于 AI 股票分析 Agent 的大语言模型 API。此配置独立于情绪分析配置。
+        {{ currentAgentType.hint }}
       </div>
 
       <Card>
         <div class="p-5 space-y-4">
           <div class="space-y-1.5">
             <Label>API 密钥</Label>
-            <Input v-model="agentLlmConfig.api_key" type="password" placeholder="请输入 API 密钥" />
-            <p v-if="agentLlmConfig.api_key_masked" class="text-xs text-muted-foreground">当前配置：{{ agentLlmConfig.api_key_masked }}</p>
+            <Input v-model="currentAgentConfig.api_key" type="password" placeholder="请输入 API 密钥" />
           </div>
 
           <div class="space-y-1.5">
             <Label>模型名称</Label>
-            <Input v-model="agentLlmConfig.model" placeholder="如：Qwen/Qwen2.5-7B-Instruct" />
-            <p class="text-xs text-muted-foreground">推荐：Qwen/Qwen2.5-7B-Instruct（性价比高）、Qwen/Qwen2.5-14B-Instruct（更准确）</p>
+            <Input v-model="currentAgentConfig.model" placeholder="如：deepseek-chat" />
+            <p class="text-xs text-muted-foreground">{{ currentAgentType.modelHint }}</p>
           </div>
 
           <div class="space-y-1.5">
             <Label>API 基础 URL</Label>
-            <Input v-model="agentLlmConfig.base_url" placeholder="如：https://api.openai.com/v1" />
+            <Input v-model="currentAgentConfig.base_url" placeholder="如：https://api.openai.com/v1" />
           </div>
 
           <div class="border-t border-border my-2"></div>
 
           <div class="space-y-1.5">
-            <Label>温度参数 ({{ agentLlmConfig.temperature.toFixed(1) }})</Label>
-            <Slider v-model="agentLlmConfig.temperature" :min="0" :max="1" :step="0.1" class="w-[300px]" />
-            <p class="text-xs text-muted-foreground">越低越确定（推荐 0.1-0.3），越高越随机</p>
+            <Label>温度参数 ({{ Number(currentAgentConfig.temperature).toFixed(1) }})</Label>
+            <Slider v-model="currentAgentConfig.temperature" :min="0" :max="1" :step="0.1" class="w-[300px]" />
+            <p class="text-xs text-muted-foreground">越低越确定，越高越随机</p>
           </div>
 
           <div class="space-y-1.5">
             <Label>最大 Token 数</Label>
-            <input type="number" v-model.number="agentLlmConfig.max_tokens" min="100" max="32000" step="100" class="flex h-9 w-40 rounded-md border border-input bg-background px-3 py-1 text-sm" />
-            <p class="text-xs text-muted-foreground">单次响应最大输出长度（日报生成建议 8000+）</p>
+            <input type="number" v-model.number="currentAgentConfig.max_tokens" min="100" max="32000" step="100" class="flex h-9 w-40 rounded-md border border-input bg-background px-3 py-1 text-sm" />
+            <p class="text-xs text-muted-foreground">{{ currentAgentType.tokenHint }}</p>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label>请求超时（秒）</Label>
+            <input type="number" v-model.number="currentAgentConfig.timeout" min="30" max="1800" step="30" class="flex h-9 w-40 rounded-md border border-input bg-background px-3 py-1 text-sm" />
           </div>
 
           <div class="flex gap-2 pt-2">
-            <Button @click="saveAgentLLMConfig" :loading="savingAgent">保存配置</Button>
-            <Button variant="outline" @click="testAgentLLMConnection">测试连接</Button>
+            <Button @click="saveCurrentAgentConfig" :loading="savingAgent">保存配置</Button>
           </div>
         </div>
       </Card>
@@ -165,11 +181,14 @@
       <Settings class="w-8 h-8 mb-3 opacity-20" />
       <p class="text-sm">该配置功能开发中...</p>
     </div>
+
+      </div><!-- end right content -->
+    </div><!-- end layout -->
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { RefreshCw, Settings } from 'lucide-vue-next'
 import { Button, Card, Input, Label, Slider } from '@/components/ui'
 import { useToast } from '@/components/ui/use-toast.js'
@@ -183,22 +202,64 @@ const savingAgent = ref(false)
 const loadingConfigs = ref(false)
 const systemConfigs = ref([])
 
-const settingsTabs = [
-  { key: 'sentiment_llm', label: '情绪分析大模型' },
-  { key: 'agent_llm', label: 'AI Agent 大模型' },
-  { key: 'system_config', label: '系统配置' },
-  { key: 'collector', label: '数据采集' },
-  { key: 'predictor', label: '预测模型' },
-  { key: 'notification', label: '系统通知' },
+const agentTypes = [
+  {
+    key: 'stock_analyst',
+    apiType: 'stock-analyst',
+    label: '个股分析 Agent',
+    hint: '用于单只股票深度分析，需要较强推理能力。',
+    modelHint: '推荐 deepseek-v3 / deepseek-r1 等具备长文本推理能力的模型。',
+    tokenHint: '单次响应最大输出长度（建议 4000+）',
+  },
+  {
+    key: 'daily_report',
+    apiType: 'daily-report',
+    label: '日报生成 Agent',
+    hint: '用于生成每日 A 股市场日报，输出较长，需要较大的 max_tokens。',
+    modelHint: '推荐上下文窗口大的模型，如 deepseek-v3 / gpt-4o。',
+    tokenHint: '日报内容较长，建议设置 8000+',
+  },
+  {
+    key: 'trading_agent',
+    apiType: 'trading-agent',
+    label: '交易 Agent',
+    hint: '用于自动化交易决策，要求低温度（≤0.3）和强推理能力。',
+    modelHint: '推荐 deepseek-r1 / gpt-4o 等强推理模型，错误决策有实际资金风险。',
+    tokenHint: '单次响应最大输出长度（建议 15000+）',
+  },
+]
+
+const navGroups = [
+  {
+    label: '大模型配置',
+    items: [
+      { key: 'sentiment_llm', label: '情绪分析大模型' },
+      ...agentTypes.map(t => ({ key: t.key, label: t.label })),
+    ],
+  },
+  {
+    label: '系统',
+    items: [
+      { key: 'system_config', label: '系统配置' },
+      { key: 'collector', label: '数据采集' },
+      { key: 'predictor', label: '预测模型' },
+      { key: 'notification', label: '系统通知' },
+    ],
+  },
 ]
 
 const llmConfig = reactive({
   api_key: '', api_key_masked: '未配置', model: '', base_url: '', temperature: 0.1, max_tokens: 8000, sentiment_prompt: ''
 })
 
-const agentLlmConfig = reactive({
-  api_key: '', api_key_masked: '未配置', model: '', base_url: '', temperature: 0.7, max_tokens: 8000
+const agentConfigs = reactive({
+  stock_analyst: { api_key: '', model: '', base_url: '', temperature: 0.7, max_tokens: 4000, timeout: 300 },
+  daily_report:  { api_key: '', model: '', base_url: '', temperature: 0.7, max_tokens: 8000, timeout: 300 },
+  trading_agent: { api_key: '', model: '', base_url: '', temperature: 0.2, max_tokens: 15000, timeout: 300 },
 })
+
+const currentAgentType = computed(() => agentTypes.find(t => t.key === activeTab.value) ?? null)
+const currentAgentConfig = computed(() => agentConfigs[activeTab.value] ?? null)
 
 const DEFAULT_PROMPT = `你是一位专业的财经新闻分析师。请对以下新闻进行情绪分析：
 
@@ -247,18 +308,26 @@ const loadConfig = async () => {
       })
       llmConfig.api_key_masked = config.api_key_masked || '未配置'
     }
-    const agentResponse = await request.get('/agent/config')
-    if (agentResponse.code === 200 && agentResponse.data) {
-      const config = agentResponse.data
-      agentLlmConfig.api_key = config.api_key || ''
-      agentLlmConfig.api_key_masked = config.api_key ? '已配置' : '未配置'
-      agentLlmConfig.model = config.model || 'gpt-3.5-turbo'
-      agentLlmConfig.base_url = config.base_url || 'https://api.openai.com/v1'
-      agentLlmConfig.temperature = config.temperature || 0.7
-      agentLlmConfig.max_tokens = config.max_tokens || 2000
-    }
   } catch (error) {
-    toast({ title: '加载配置失败', variant: 'destructive' })
+    toast({ title: '加载情绪分析配置失败', variant: 'destructive' })
+  }
+
+  for (const agentType of agentTypes) {
+    try {
+      const res = await request.get(`/agent/config/${agentType.apiType}`)
+      if (res.code === 200 && res.data) {
+        const d = res.data
+        const cfg = agentConfigs[agentType.key]
+        cfg.api_key   = d.api_key   || ''
+        cfg.model     = d.model     || ''
+        cfg.base_url  = d.base_url  || ''
+        cfg.temperature = d.temperature ?? cfg.temperature
+        cfg.max_tokens  = d.max_tokens  ?? cfg.max_tokens
+        cfg.timeout     = d.timeout     ?? cfg.timeout
+      }
+    } catch {
+      // non-fatal: leave defaults
+    }
   }
 }
 
@@ -291,35 +360,26 @@ const testLLMConnection = async () => {
   }
 }
 
-const saveAgentLLMConfig = async () => {
-  if (!agentLlmConfig.api_key) { toast({ title: '请输入 API 密钥', variant: 'warning' }); return }
+const saveCurrentAgentConfig = async () => {
+  const agentType = currentAgentType.value
+  if (!agentType) return
+  const cfg = agentConfigs[agentType.key]
+  if (!cfg.api_key) { toast({ title: '请输入 API 密钥', variant: 'warning' }); return }
   savingAgent.value = true
   try {
-    const requestData = { api_key: agentLlmConfig.api_key, base_url: agentLlmConfig.base_url, model: agentLlmConfig.model, max_tokens: agentLlmConfig.max_tokens, temperature: agentLlmConfig.temperature }
-    const response = await request.post('/agent/config/llm', requestData)
-    if (response.code === 200) { toast({ title: 'Agent 配置已保存' }); await loadConfig() }
+    const res = await request.post(`/agent/config/${agentType.apiType}/llm`, {
+      api_key: cfg.api_key, base_url: cfg.base_url, model: cfg.model,
+      max_tokens: cfg.max_tokens, temperature: cfg.temperature, timeout: cfg.timeout,
+    })
+    if (res.code === 200) { toast({ title: `${agentType.label} 配置已保存` }) }
   } catch (error) {
-    toast({ title: '保存 Agent 配置失败：' + (error.detail || error.message || '未知错误'), variant: 'destructive' })
+    toast({ title: '保存失败：' + (error.detail || error.message || '未知错误'), variant: 'destructive' })
   } finally { savingAgent.value = false }
 }
 
 const resetPrompt = () => {
   llmConfig.sentiment_prompt = DEFAULT_PROMPT
   toast({ title: 'Prompt 已重置为默认模板' })
-}
-
-const testAgentLLMConnection = async () => {
-  if (!agentLlmConfig.api_key) { toast({ title: '请先输入 API 密钥', variant: 'warning' }); return }
-  try {
-    const response = await request.get('/agent/status')
-    if (response.code === 200) {
-      toast({ title: '连接测试成功！Agent API 可用' })
-    } else {
-      toast({ title: '连接测试返回异常，请检查配置', variant: 'warning' })
-    }
-  } catch (error) {
-    toast({ title: '连接测试失败：' + (error.detail || error.message || '未知错误'), variant: 'destructive' })
-  }
 }
 
 const reloadConfig = async () => {

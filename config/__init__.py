@@ -168,7 +168,7 @@ class Config:
         if llm_path.exists():
             with open(llm_path, 'r', encoding='utf-8') as f:
                 llm_data = yaml.safe_load(f) or {}
-            for section in ('llm', 'agent_llm'):
+            for section in ('llm', 'stock_analyst_llm', 'daily_report_llm', 'trading_agent_llm'):
                 if section in llm_data:
                     self._config[section] = llm_data[section]
         

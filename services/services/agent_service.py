@@ -38,16 +38,14 @@ class AgentService:
         logger.info("AgentService 初始化完成")
     
     def _load_llm_config(self) -> Dict[str, Any]:
-        """从配置文件加载 AI Agent LLM 配置"""
+        """从配置文件加载个股分析 Agent LLM 配置"""
         try:
             config_service = get_config_service()
-            llm_config = config_service.get_agent_llm_config()
-            
-            logger.info(f"从配置文件加载 AI Agent LLM 配置：model={llm_config.get('model', 'unknown')}")
-            
+            llm_config = config_service.get_stock_analyst_llm_config()
+            logger.info(f"从配置文件加载 stock_analyst LLM 配置：model={llm_config.get('model', 'unknown')}")
             return llm_config
         except Exception as e:
-            logger.warning(f"从配置文件加载 AI Agent LLM 配置失败：{e}，使用默认配置")
+            logger.warning(f"从配置文件加载 stock_analyst LLM 配置失败：{e}，使用默认配置")
             return {}
     
     def _create_llm_client(self) -> LLMClient:
