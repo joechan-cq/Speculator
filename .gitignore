@@ -54,6 +54,9 @@ Kronos/
 .env
 .env.local
 
+# LLM secrets (API keys) — copy from config/llm.yaml.example
+config/llm.yaml
+
 # Jupyter Notebook
 .ipynb_checkpoints
 

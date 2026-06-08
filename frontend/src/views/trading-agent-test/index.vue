@@ -14,8 +14,24 @@
       <div class="flex gap-1.5">
         <Button size="sm" variant="outline" @click="clearData('logs')">清除日志</Button>
         <Button size="sm" variant="outline" @click="clearData('decisions')">清除决策</Button>
-        <Button size="sm" variant="outline" @click="clearData('all')">清除全部</Button>
+        <Button size="sm" variant="destructive" @click="showResetDialog = true">重置 Agent</Button>
       </div>
+
+      <!-- 重置确认 Dialog -->
+      <Dialog v-model="showResetDialog">
+        <DialogContent class="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>重置 Agent 状态</DialogTitle>
+            <DialogDescription>
+              将清空所有决策记录、订单、盈亏快照、唤醒任务和日志，Agent 下次启动时从零开始。此操作不可撤销。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" @click="showResetDialog = false">取消</Button>
+            <Button variant="destructive" :loading="resetting" @click="resetAgent">确认重置</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
 
     <!-- Main content -->
@@ -141,7 +157,7 @@
 <script setup>
 import { ref, computed, reactive, onMounted, onUnmounted, nextTick, watch } from 'vue'
 import { Monitor, Video, Loader2 } from 'lucide-vue-next'
-import { Button, Badge, Switch } from '@/components/ui'
+import { Button, Badge, Switch, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui'
 import { useToast } from '@/components/ui/use-toast.js'
 import request from '@/utils/request'
 
@@ -434,6 +450,8 @@ function fmtTime(iso) {
 const serviceRunning = ref(false)
 const serviceStatus = ref('idle')
 const wakeupTasks = ref([])
+const showResetDialog = ref(false)
+const resetting = ref(false)
 let statusTimer = null
 
 const statusLabel = computed(() => ({ idle:'空闲', running:'运行中', completed:'已完成', error:'异常' }[serviceStatus.value] || serviceStatus.value))
@@ -473,6 +491,21 @@ async function clearData(scope) {
   await request({ url: `/trading/history?scope=${scope}`, method: 'delete' }).catch(() => {})
   if (scope !== 'decisions') logs.value = []
   toast({ title: '已清除' })
+}
+
+async function resetAgent() {
+  resetting.value = true
+  try {
+    await request({ url: '/trading/reset', method: 'post' })
+    logs.value = []
+    wakeupTasks.value = []
+    toast({ title: 'Agent 已重置，下次启动将从零开始' })
+    showResetDialog.value = false
+  } catch (e) {
+    toast({ title: '重置失败', description: e.message, variant: 'destructive' })
+  } finally {
+    resetting.value = false
+  }
 }
 
 function fmtWakeup(iso) {

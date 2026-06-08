@@ -15,41 +15,58 @@ config = get_config()
 class ConfigService:
     """配置管理服务"""
     
+    # llm/agent_llm 的读写路由到独立文件
+    _LLM_SECTIONS = ('llm', 'agent_llm')
+
     def __init__(self, config_path: Optional[str] = None):
         """
         初始化配置服务
-        
+
         Args:
             config_path: 配置文件路径
         """
         if config_path is None:
-            # 默认使用 config/config.yaml
             self.config_path = Path(__file__).parent.parent.parent / "config" / "config.yaml"
         else:
             self.config_path = Path(config_path)
-        
-        # 确保配置文件存在
+
+        self.llm_config_path = self.config_path.parent / "llm.yaml"
+
         if not self.config_path.exists():
             logger.warning(f"配置文件不存在：{self.config_path}")
     
+    def _load_yaml(self, path: Path) -> Dict[str, Any]:
+        """安全加载 YAML 文件，不存在时返回空字典"""
+        try:
+            if path.exists():
+                with open(path, 'r', encoding='utf-8') as f:
+                    return yaml.safe_load(f) or {}
+        except Exception as e:
+            logger.error(f"读取配置失败 {path}：{e}")
+        return {}
+
     def get_config(self, key: Optional[str] = None) -> Any:
         """
-        获取配置值
-        
+        获取配置值。llm / agent_llm 节从 llm.yaml 读取，其余从 config.yaml 读取。
+
         Args:
-            key: 配置键（使用点分隔，如 'llm.provider'）
-            
+            key: 配置键（使用点分隔，如 'llm.api_key'）
+
         Returns:
             配置值
         """
         try:
-            with open(self.config_path, 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
-            
+            config = self._load_yaml(self.config_path)
+
+            # 合并 llm.yaml 中的敏感节
+            llm_data = self._load_yaml(self.llm_config_path)
+            for section in self._LLM_SECTIONS:
+                if section in llm_data:
+                    config[section] = llm_data[section]
+
             if key is None:
                 return config
-            
-            # 解析嵌套键
+
             keys = key.split('.')
             value = config
             for k in keys:
@@ -58,89 +75,52 @@ class ConfigService:
                 else:
                     return None
             return value
-            
+
         except Exception as e:
             logger.error(f"读取配置失败：{e}")
             return None
     
     def update_config(self, key: str, value: Any, save: bool = True) -> bool:
         """
-        更新配置值
-        
-        Args:
-            key: 配置键（使用点分隔，如 'llm.api_key'）
-            value: 新值
-            save: 是否立即保存到文件
-            
-        Returns:
-            bool: 是否成功
+        更新单个配置值。llm.* / agent_llm.* 写入 llm.yaml，其余写入 config.yaml。
         """
-        try:
-            # 读取配置
-            with open(self.config_path, 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
-            
-            # 解析嵌套键并更新
-            keys = key.split('.')
-            current = config
-            
-            # 遍历到倒数第二层
-            for k in keys[:-1]:
-                if k not in current:
-                    current[k] = {}
-                current = current[k]
-            
-            # 设置值
-            current[keys[-1]] = value
-            
-            # 保存配置
-            if save:
-                self._save_config(config)
-            
-            logger.info(f"配置已更新：{key} = {value}")
-            return True
-            
-        except Exception as e:
-            logger.error(f"更新配置失败：{e}")
-            return False
-    
+        return self.update_batch({key: value}, save)
+
     def update_batch(self, updates: Dict[str, Any], save: bool = True) -> bool:
         """
-        批量更新配置
-        
-        Args:
-            updates: 更新字典 {key: value}
-            save: 是否立即保存
-            
-        Returns:
-            bool: 是否成功
+        批量更新配置。llm.* / agent_llm.* 写入 llm.yaml，其余写入 config.yaml。
         """
         try:
-            # 读取配置
-            with open(self.config_path, 'r', encoding='utf-8') as f:
-                config = yaml.safe_load(f)
-            
-            # 批量更新
-            for key, value in updates.items():
+            def _is_llm_key(k: str) -> bool:
+                return any(k == s or k.startswith(s + '.') for s in self._LLM_SECTIONS)
+
+            main_updates = {k: v for k, v in updates.items() if not _is_llm_key(k)}
+            llm_updates = {k: v for k, v in updates.items() if _is_llm_key(k)}
+
+            def _apply(config: Dict, key: str, value: Any) -> None:
                 keys = key.split('.')
-                current = config
-                
-                # 遍历到倒数第二层
+                cur = config
                 for k in keys[:-1]:
-                    if k not in current:
-                        current[k] = {}
-                    current = current[k]
-                
-                # 设置值
-                current[keys[-1]] = value
-            
-            # 保存配置
-            if save:
-                self._save_config(config)
-            
+                    cur = cur.setdefault(k, {})
+                cur[keys[-1]] = value
+
+            if main_updates:
+                config = self._load_yaml(self.config_path)
+                for key, value in main_updates.items():
+                    _apply(config, key, value)
+                if save:
+                    self._save_config(config)
+
+            if llm_updates:
+                llm_config = self._load_yaml(self.llm_config_path)
+                for key, value in llm_updates.items():
+                    _apply(llm_config, key, value)
+                if save:
+                    self._save_llm_config(llm_config)
+
             logger.info(f"批量配置已更新：{len(updates)} 项")
             return True
-            
+
         except Exception as e:
             logger.error(f"批量更新配置失败：{e}")
             return False
@@ -172,7 +152,13 @@ class ConfigService:
             )
         
         logger.info(f"配置已保存到：{self.config_path}")
-    
+
+    def _save_llm_config(self, config: Dict[str, Any]) -> None:
+        """保存 LLM 敏感配置到 llm.yaml"""
+        with open(self.llm_config_path, 'w', encoding='utf-8') as f:
+            yaml.dump(config, f, allow_unicode=True, default_flow_style=False, sort_keys=False)
+        logger.info(f"LLM 配置已保存到：{self.llm_config_path}")
+
     def get_llm_config(self) -> Dict[str, Any]:
         """获取大模型配置（情绪分析）"""
         config = self.get_config('llm')

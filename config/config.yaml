@@ -50,28 +50,6 @@ ports:
   api: 8188
   flower: 5556
   redis: 6379
-llm:
-  model: qwen3.6-flash-2026-04-16
-  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  temperature: 0.1
-  max_tokens: 500
-  api_key: ***REMOVED***
-  sentiment_prompt: "你是一位专业的财经新闻分析师。请对以下新闻进行情绪分析：\n\n【新闻标题】\n{title}\n\n【新闻内容】\n{content}\n\
-    \n【新闻来源】\n{source}\n\n请从以下维度进行分析：\n\n1. **情绪标签**（四选一）：\n   - 正面：利好消息，可能推动股价/市场上涨\n\
-    \   - 中性：客观报道，无明显倾向\n   - 负面：利空消息，可能导致股价/市场下跌\n   - 无关：新闻与经济、金融、股市无关\n\n2. **情绪得分**（-1.0\
-    \ 到 1.0）：\n   - -1.0：极度负面\n   - 0.0：完全中性\n   - 1.0：极度正面\n   请根据情绪强度给出精确分数\n\n\
-    3. **重要性得分**（0.0 到 1.0）：\n   若情绪标签为“无关”，则重要性直接为0；\n   综合考虑：\n   - 影响范围（公司/行业/宏观经济）\n\
-    \   - 时效性（历史/预期/实时）\n   - 来源权威性（自媒体/一般媒体/权威媒体/官方）\n   - 内容深度（快讯/一般报道/深度分析）\n\n\
-    4. **关键词**（3-5 个）：\n   提取新闻的核心关键词\n\n请严格按以下 JSON 格式返回：\n{{\n  \"sentiment_label\"\
-    : \"正面/中性/负面/无关\",\n  \"sentiment_score\": 0.75,\n  \"importance_score\": 0.68,\n\
-    \  \"keywords\": [\"关键词 1\", \"关键词 2\", \"关键词 3\"]\n}}\n"
-agent_llm:
-  api_key: ***REMOVED***
-  base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
-  model: qwen3.6-flash-2026-04-16
-  max_tokens: 15000
-  temperature: 0.2
-  timeout: 300
 mcp:
   enabled: true
   servers:

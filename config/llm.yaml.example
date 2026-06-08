@@ -1,0 +1,15 @@
+llm:
+  model: Qwen/Qwen2.5-72B-Instruct
+  base_url: https://api.siliconflow.cn/v1
+  temperature: 0.1
+  max_tokens: 500
+  api_key: YOUR_API_KEY_HERE
+  sentiment_prompt: ""   # 留空则使用内置情绪分析提示词
+
+agent_llm:
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api.siliconflow.cn/v1
+  model: Qwen/Qwen2.5-72B-Instruct
+  max_tokens: 15000
+  temperature: 0.2
+  timeout: 300

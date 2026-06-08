@@ -83,6 +83,14 @@ async def clear_history(scope: str = Query("logs", description="logs | decisions
     return result
 
 
+@router.post("/reset")
+async def reset_agent():
+    """重置 Agent 所有状态：清空全部决策、订单、盈亏快照、唤醒任务及日志"""
+    service = get_trading_service()
+    result = service.clear_history("all")
+    return result
+
+
 # ------------------------------------------------------------------
 # Video WebSocket — forwards raw H.264 NAL bytes from scrcpy
 # ------------------------------------------------------------------
