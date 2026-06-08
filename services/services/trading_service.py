@@ -339,18 +339,18 @@ class TradingService:
                     Decision, OrderStatus, RiskValidation, KeyEvent,
                     PnlSnapshot, PnlPosition,
                 )
+                from src.agents.trading_agent.database.schedule_models import WakeupTask
                 engine = create_engine("sqlite:///data/trading_agent.sqlite")
                 Session = sessionmaker(bind=engine)
                 with Session() as session:
                     if scope == "decisions":
-                        # cascade handles related rows via ORM relationships
                         session.query(OrderStatus).delete()
                         session.query(RiskValidation).delete()
                         session.query(KeyEvent).delete()
                         session.query(Decision).delete()
-                    else:
+                    else:  # all
                         for model in [OrderStatus, RiskValidation, KeyEvent,
-                                      PnlPosition, PnlSnapshot, Decision]:
+                                      PnlPosition, PnlSnapshot, Decision, WakeupTask]:
                             session.query(model).delete()
                     session.commit()
             return {"success": True}

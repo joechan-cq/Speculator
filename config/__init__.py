@@ -161,8 +161,16 @@ class Config:
             with open(config_path_obj, 'r', encoding='utf-8') as f:
                 self._config = yaml.safe_load(f) or {}
         else:
-            # 如果配置文件不存在，使用默认配置
             self._config = {}
+
+        # 合并 llm.yaml（含 API Key，不入 git）
+        llm_path = config_path_obj.parent / "llm.yaml"
+        if llm_path.exists():
+            with open(llm_path, 'r', encoding='utf-8') as f:
+                llm_data = yaml.safe_load(f) or {}
+            for section in ('llm', 'agent_llm'):
+                if section in llm_data:
+                    self._config[section] = llm_data[section]
         
         # 初始化各模块配置
         self.database = self._load_database_config()
