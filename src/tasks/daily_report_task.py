@@ -78,8 +78,8 @@ class DailyReportTask(BaseTask):
             try:
                 from services.services.config_service import get_config_service
                 config_service = get_config_service()
-                llm_config = config_service.get_agent_llm_config()
-                
+                llm_config = config_service.get_daily_report_llm_config()
+
                 # 创建 LLM 客户端
                 llm_client = LLMClient(
                     api_key=llm_config.get('api_key'),
@@ -87,9 +87,9 @@ class DailyReportTask(BaseTask):
                     model=llm_config.get('model', 'gpt-3.5-turbo'),
                     max_tokens=llm_config.get('max_tokens', 2000),
                     temperature=llm_config.get('temperature', 0.7),
-                    timeout=300
+                    timeout=llm_config.get('timeout', 300),
                 )
-                
+
                 daily_report_task_logger.info(f"日报任务 LLM 配置加载成功：model={llm_config.get('model', 'unknown')}")
             except Exception as e:
                 daily_report_task_logger.error(f"加载 LLM 配置失败：{e}")

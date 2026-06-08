@@ -248,6 +248,7 @@ class TradingService:
         self._agent_task = asyncio.create_task(self._run_agent())
 
         from src.agents.trading_agent.wakeup_service import wakeup_service
+        wakeup_service.llm_client = self._create_trading_llm_client()
         wakeup_service.start()
 
         return {"success": True}
@@ -270,10 +271,24 @@ class TradingService:
         from src.agents.trading_agent.wakeup_service import wakeup_service
         await wakeup_service.stop()
 
+    def _create_trading_llm_client(self):
+        """创建交易 Agent 专用 LLM 客户端"""
+        from src.agents.llm_client import LLMClient
+        from services.services.config_service import get_config_service
+        cfg = get_config_service().get_trading_agent_llm_config()
+        return LLMClient(
+            api_key=cfg.get('api_key'),
+            base_url=cfg.get('base_url', 'https://api.openai.com/v1'),
+            model=cfg.get('model', 'gpt-3.5-turbo'),
+            max_tokens=cfg.get('max_tokens', 15000),
+            temperature=cfg.get('temperature', 0.2),
+            timeout=cfg.get('timeout', 300),
+        )
+
     async def _run_agent(self) -> None:
         try:
             from src.agents.trading_agent.trading_agent import TradingAgent
-            agent = TradingAgent()
+            agent = TradingAgent(llm_client=self._create_trading_llm_client())
             async for event in agent.analyze_and_trade(symbol=""):
                 log_entry = self._event_to_log(event)
                 if log_entry:

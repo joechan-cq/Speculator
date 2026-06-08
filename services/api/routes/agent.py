@@ -32,6 +32,19 @@ class LLMConfigRequest(BaseModel):
     model: str = "gpt-3.5-turbo"
     max_tokens: int = 2000
     temperature: float = 0.7
+    timeout: int = 300
+
+
+_AGENT_CONFIG_GETTERS = {
+    'stock-analyst': 'get_stock_analyst_llm_config',
+    'daily-report':  'get_daily_report_llm_config',
+    'trading-agent': 'get_trading_agent_llm_config',
+}
+_AGENT_CONFIG_SETTERS = {
+    'stock-analyst': 'update_stock_analyst_llm_config',
+    'daily-report':  'update_daily_report_llm_config',
+    'trading-agent': 'update_trading_agent_llm_config',
+}
 
 
 @router.post("/analyze")
@@ -149,6 +162,55 @@ async def update_llm_config(config: LLMConfigRequest):
             
     except Exception as e:
         logger.error(f"更新 LLM 配置失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/config/{agent_type}")
+async def get_agent_type_config(agent_type: str):
+    """
+    获取指定 Agent 的 LLM 配置
+
+    agent_type: stock-analyst | daily-report | trading-agent
+    """
+    if agent_type not in _AGENT_CONFIG_GETTERS:
+        raise HTTPException(status_code=404, detail=f"未知 agent 类型：{agent_type}")
+    try:
+        from services.services.config_service import get_config_service
+        config_service = get_config_service()
+        cfg = getattr(config_service, _AGENT_CONFIG_GETTERS[agent_type])()
+        return {"code": 200, "message": "获取成功", "data": cfg}
+    except Exception as e:
+        logger.error(f"获取 {agent_type} LLM 配置失败：{e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/config/{agent_type}/llm")
+async def update_agent_type_config(agent_type: str, config: LLMConfigRequest):
+    """
+    更新指定 Agent 的 LLM 配置
+
+    agent_type: stock-analyst | daily-report | trading-agent
+    """
+    if agent_type not in _AGENT_CONFIG_SETTERS:
+        raise HTTPException(status_code=404, detail=f"未知 agent 类型：{agent_type}")
+    try:
+        from services.services.config_service import get_config_service
+        config_service = get_config_service()
+        getattr(config_service, _AGENT_CONFIG_SETTERS[agent_type])({
+            "api_key": config.api_key,
+            "base_url": config.base_url,
+            "model": config.model,
+            "max_tokens": config.max_tokens,
+            "temperature": config.temperature,
+            "timeout": config.timeout,
+        })
+        return {
+            "code": 200,
+            "message": "配置更新成功",
+            "data": {"model": config.model, "configured": bool(config.api_key)},
+        }
+    except Exception as e:
+        logger.error(f"更新 {agent_type} LLM 配置失败：{e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
