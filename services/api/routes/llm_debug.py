@@ -364,7 +364,7 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
                 tool_defs.append({
                     "type": "function",
                     "function": {
-                        "name": f"{tool.name}.{impl}",
+                        "name": f"{tool.name}__{impl}",
                         "description": desc,
                         "parameters": {
                             "type": "object",
@@ -508,9 +508,9 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
             except json.JSONDecodeError:
                 args = {}
 
-            # 解析 tool.method 格式
-            if "." in tool_name:
-                prefix, method = tool_name.split(".", 1)
+            # 解析 tool__method 格式（双下划线分隔，避免点号被 API 拒绝）
+            if "__" in tool_name:
+                prefix, method = tool_name.split("__", 1)
             else:
                 prefix, method = tool_name, tool_name
 

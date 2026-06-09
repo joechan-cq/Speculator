@@ -167,7 +167,7 @@ class LLMClient:
             
             logger.info(f"调用 LLM: {self.model}")
             
-            async with session.post(url, json=params, headers=headers, timeout=self.timeout) as response:
+            async with session.post(url, json=params, headers=headers, timeout=aiohttp.ClientTimeout(total=self.timeout)) as response:
                 if response.status != 200:
                     error_text = await response.text()
                     logger.error(f"LLM API 请求失败：{response.status} - {error_text}")
@@ -239,7 +239,7 @@ class LLMClient:
             
             url = f"{self.base_url}/chat/completions"
             
-            async with session.post(url, json=params, headers=headers, timeout=self.timeout) as response:
+            async with session.post(url, json=params, headers=headers, timeout=aiohttp.ClientTimeout(total=self.timeout)) as response:
                 if response.status != 200:
                     error_text = await response.text()
                     logger.error(f"LLM API 请求失败：{response.status}")
@@ -356,7 +356,7 @@ class LLMClient:
                 
                 logger.info(f"调用 LLM（带工具）: {self.model}, 工具数：{len(tools)}, 尝试：{attempt + 1}/{self.max_retries + 1}")
                 
-                async with session.post(url, json=params, headers=headers, timeout=self.timeout) as response:
+                async with session.post(url, json=params, headers=headers, timeout=aiohttp.ClientTimeout(total=self.timeout)) as response:
                     if response.status != 200:
                         error_text = await response.text()
                         logger.error(f"LLM API 请求失败：{response.status} - {error_text}")
