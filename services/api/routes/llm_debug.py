@@ -172,9 +172,8 @@ async def debug_chat(req: DebugChatRequest):
             logger.info("=" * 60)
             
             llm_config = _debug_config.get("llm_config")
-            if not llm_config or not llm_config.get("api_key"):
-                logger.warning("⚠️ 未配置 LLM API Key")
-                yield f"data: {json.dumps({'type': 'error', 'message': '请先在设置中配置 LLM API Key'}, ensure_ascii=False)}\n\n"
+            if not llm_config:
+                yield f"data: {json.dumps({'type': 'error', 'message': '请先保存 LLM 配置'}, ensure_ascii=False)}\n\n"
                 return
 
             enabled_tool_names = req.enabled_tools or _debug_config.get("enabled_tools", [])
@@ -269,13 +268,7 @@ async def _build_tools(enabled_tool_names: List[str], enabled_mcp_servers: List[
                 logger.warning(f"⚠️  MCP Server '{mcp_config.name}' 未找到工具")
                 
         except Exception as e:
-            logger.error(f"❌ 加载 MCP Server 失败：{e}")
-            import traceback
-            traceback.print_exc()
-    
-    # 保存 MCP loader 到全局，供后续工具调用使用
-    global _mcp_loader
-    _mcp_loader = mcp_loader
+            logger.error(f"❌ 加载 MCP Server 失败：{e}", exc_info=True)
     
     return tools, mcp_tool_infos
 
@@ -285,8 +278,7 @@ def _build_system_prompt(tools, mcp_tool_infos=None):
     prompt = """你是一个智能助手，可以使用工具来帮助用户完成任务。
 
 工具使用规则：
-- 工具调用格式：{"tool": "工具名", "method": "方法名", "args": {参数}}
-- 工具返回结果后，基于结果进行分析和回答
+- 通过 function calling 调用工具，工具返回结果后基于结果进行分析和回答
 - **重要：如果某个工具执行失败，最多重试 1 次。如果重试后仍然失败，停止调用该工具并告知用户失败原因**
 - **避免无限循环：不要反复调用同一个失败的工具**
 - **操作后必须确认：每次执行控制类操作（如点击、输入、滑动）后，必须调用 screenshot 工具确认手机状态是否符合预期**
@@ -309,12 +301,24 @@ def _build_system_prompt(tools, mcp_tool_infos=None):
         for tool in tools:
             prompt += f"\n### {tool.name}\n"
             prompt += f"{tool.description}\n"
-            if hasattr(tool, 'tools') and tool.tools:
-                for t in tool.tools:
-                    name, desc, _, params, _ = t  # type: ignore[assignment]
-                    prompt += f"- {name}: {desc}\n"
-                    if params:
-                        prompt += f"  参数：{params}\n"
+            from src.agents.base_tool import ToolDef
+            for entry in tool.tools:
+                if isinstance(entry, ToolDef):
+                    sub_name, desc, params = entry.name, entry.description, entry.params
+                else:
+                    sub_name, desc, _, params, *_ = entry
+                params_parts = []
+                for k, v in params.items():
+                    if isinstance(v, dict):
+                        p_type = v.get("type", "string")
+                        p_desc = v.get("description", "")
+                        optional = "default" in v
+                        params_parts.append(f"{k} ({p_type}{'，可选' if optional else ''}): {p_desc}")
+                    else:
+                        params_parts.append(f"{k}: {v}")
+                prompt += f"- {sub_name}: {desc}\n"
+                if params_parts:
+                    prompt += f"  参数：{', '.join(params_parts)}\n"
     
     # MCP 工具
     if mcp_tool_infos:
@@ -336,48 +340,43 @@ def _build_system_prompt(tools, mcp_tool_infos=None):
 
 
 async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGenerator[Dict[str, Any], None]:
-    """调用 LLM 并处理工具调用"""
-    import httpx
+    """调用 LLM 并处理工具调用（基于 OpenAI SDK）"""
     from datetime import datetime
+    from openai import AsyncOpenAI
     from src.agents.llm_client import log_token_usage
 
     session_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
 
+    api_key  = llm_config.get("api_key", "")
     base_url = llm_config.get("base_url", "").rstrip("/")
-    if not base_url:
-        base_url = "https://api.siliconflow.cn/v1"
+    model    = llm_config.get("model", "")
 
-    api_key = llm_config.get("api_key", "")
-    model = llm_config.get("model", "Qwen/Qwen2.5-7B-Instruct")
+    if not api_key:
+        yield {"type": "error", "message": "未配置 API Key，请先在设置中填写"}
+        return
+    if not base_url:
+        yield {"type": "error", "message": "未配置 Base URL，请先在设置中填写"}
+        return
+    if not model:
+        yield {"type": "error", "message": "未配置模型名称，请先在设置中填写"}
+        return
+
     temperature = llm_config.get("temperature", 0.1)
-    max_tokens = llm_config.get("max_tokens", 500)
-    
+    max_tokens  = llm_config.get("max_tokens", 500)
+
     logger.info(f"🤖 LLM 配置: model={model}, temperature={temperature}, max_tokens={max_tokens}")
     logger.info(f"🔗 Base URL: {base_url}")
-    
+
+    client = AsyncOpenAI(api_key=api_key, base_url=base_url, timeout=120)
+
     # 构建工具定义（OpenAI 格式）
     tool_defs = []
     for tool in tools:
-        if hasattr(tool, 'tools') and tool.tools:
-            for t in tool.tools:
-                _, desc, impl, params, _ = t  # type: ignore[assignment]
-                tool_defs.append({
-                    "type": "function",
-                    "function": {
-                        "name": f"{tool.name}__{impl}",
-                        "description": desc,
-                        "parameters": {
-                            "type": "object",
-                            "properties": params,
-                            "required": list(params.keys())
-                        }
-                    }
-                })
-    
+        tool_defs.extend(tool.to_openai_tools())
+
     if tool_defs:
         logger.info(f"📦 工具定义：{[td['function']['name'] for td in tool_defs]}")
-    
-    # 添加 MCP 工具定义
+
     if mcp_tool_infos:
         for tool_info in mcp_tool_infos:
             tool_defs.append({
@@ -395,100 +394,66 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
         logger.info(f"🔌 MCP 工具定义：{[ti.name for ti in mcp_tool_infos]}")
 
     max_iterations = 5
-    failed_tool_retry_count = {}  # 记录失败工具的重试次数
-    
+    failed_tool_retry_count: Dict[str, int] = {}
+
     for iteration in range(max_iterations):
         logger.info(f"\n{'='*40}")
         logger.info(f"🔄 第 {iteration + 1} 轮对话")
         logger.info(f"{'='*40}")
-        
-        payload = {
-            "model": model,
-            "messages": messages,
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
+
+        create_kwargs: Dict[str, Any] = dict(
+            model=model,
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            stream=True,
+            stream_options={"include_usage": True},
+        )
         if tool_defs:
-            payload["tools"] = tool_defs
+            create_kwargs["tools"] = tool_defs
 
-        headers = {
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json"
-        }
-
-        url = f"{base_url}/chat/completions"
         assistant_content = ""
-        tool_calls_buffer = []
-        _usage: Dict[str, Any] = {}
+        # index -> {id, name, arguments}
+        tool_calls_acc: Dict[int, Dict[str, str]] = {}
+        usage: Dict[str, Any] = {}
 
-        logger.info(f"📤 发送请求到 LLM...")
-        async with httpx.AsyncClient(timeout=120) as client:
-            async with client.stream("POST", url, json=payload, headers=headers) as response:
-                if response.status_code != 200:
-                    error_text = await response.aread()
-                    logger.error(f"❌ LLM 请求失败: {response.status_code} {error_text.decode()}")
-                    yield {"type": "error", "message": f"LLM 请求失败: {response.status_code} {error_text.decode()}"}
-                    return
+        logger.info("📤 发送请求到 LLM...")
+        try:
+            stream = await client.chat.completions.create(**create_kwargs)
+            async for chunk in stream:
+                if chunk.usage:
+                    usage = chunk.usage.model_dump()
+                if not chunk.choices:
+                    continue
+                delta = chunk.choices[0].delta
 
-                async for line in response.aiter_lines():
-                    if line.startswith("data: "):
-                        data_str = line[6:]
-                        if data_str.strip() == "[DONE]":
-                            break
-                        try:
-                            data = json.loads(data_str)
-                            if data.get("usage"):
-                                _usage = data["usage"]
-                            choices = data.get("choices", [])
-                            if not choices:
-                                continue
-                            choice = choices[0]
-                            delta = choice.get("delta", {})
+                if delta.content:
+                    assistant_content += delta.content
+                    yield {"type": "content", "delta": delta.content}
 
-                            # 处理内容
-                            if "content" in delta and delta["content"]:
-                                content = delta["content"]
-                                assistant_content += content
-                                yield {"type": "content", "delta": content}
+                if delta.tool_calls:
+                    for tc in delta.tool_calls:
+                        idx = tc.index
+                        if idx not in tool_calls_acc:
+                            tool_calls_acc[idx] = {"id": "", "name": "", "arguments": ""}
+                        if tc.id:
+                            tool_calls_acc[idx]["id"] += tc.id
+                        if tc.function:
+                            if tc.function.name:
+                                tool_calls_acc[idx]["name"] += tc.function.name
+                            if tc.function.arguments:
+                                tool_calls_acc[idx]["arguments"] += tc.function.arguments
 
-                            # 处理工具调用
-                            if "tool_calls" in delta and delta["tool_calls"]:
-                                for tc in delta["tool_calls"]:
-                                    idx = tc.get("index", 0)
-                                    if idx >= len(tool_calls_buffer):
-                                        tool_calls_buffer.append({
-                                            "name": "",
-                                            "arguments": "",
-                                            "_last_args": ""  # 记录上一次的 arguments 用于增量计算
-                                        })
-                                    
-                                    func = tc.get("function", {})
-                                    if func.get("name"):
-                                        tool_calls_buffer[idx]["name"] += func["name"]
-                                    if func.get("arguments"):
-                                        new_args = func["arguments"]
-                                        last_args = tool_calls_buffer[idx].get("_last_args", "")
-                                        
-                                        # 处理增量：如果新值包含旧值，只追加增量部分
-                                        if new_args.startswith(last_args):
-                                            increment = new_args[len(last_args):]
-                                            tool_calls_buffer[idx]["arguments"] += increment
-                                        else:
-                                            # 如果不匹配，直接追加（兼容真正的增量模式）
-                                            tool_calls_buffer[idx]["arguments"] += new_args
-                                        
-                                        tool_calls_buffer[idx]["_last_args"] = new_args
+        except Exception as e:
+            logger.error(f"❌ LLM 请求失败: {e}")
+            yield {"type": "error", "message": f"LLM 请求失败: {e}"}
+            return
 
-                        except json.JSONDecodeError:
-                            continue
+        if usage:
+            log_token_usage(f"llm_debug_iteration_{iteration + 1}", model, usage, session_id=session_id)
 
-        # 记录本轮 token 用量
-        if _usage:
-            log_token_usage(f"llm_debug_iteration_{iteration + 1}", model, _usage, session_id=session_id)
+        tool_calls_buffer = list(tool_calls_acc.values())
 
-        # 检查是否有工具调用
         if not tool_calls_buffer:
             logger.info("✅ LLM 返回最终答案，无工具调用")
             logger.info(f"📝 回答内容: {assistant_content[:200]}..." if len(assistant_content) > 200 else f"📝 回答内容: {assistant_content}")
@@ -497,36 +462,41 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
 
         # 执行工具调用
         logger.info(f"🔧 LLM 请求调用 {len(tool_calls_buffer)} 个工具:")
-        messages.append({"role": "assistant", "content": assistant_content})
-        
+        messages.append({
+            "role": "assistant",
+            "content": assistant_content or None,
+            "tool_calls": [
+                {"id": tc["id"], "type": "function",
+                 "function": {"name": tc["name"], "arguments": tc["arguments"]}}
+                for tc in tool_calls_buffer
+            ]
+        })
+
         for tc in tool_calls_buffer:
             tool_name = tc.get("name", "")
-            args_str = tc.get("arguments", "{}")
-            
+            args_str  = tc.get("arguments", "{}")
+            tool_call_id = tc.get("id", tool_name)
+
             try:
                 args = json.loads(args_str) if args_str else {}
             except json.JSONDecodeError:
                 args = {}
 
-            # 解析 tool__method 格式（双下划线分隔，避免点号被 API 拒绝）
+            # 解析 tool__method 格式
             if "__" in tool_name:
                 prefix, method = tool_name.split("__", 1)
             else:
                 prefix, method = tool_name, tool_name
 
-            # 检查工具失败重试次数
             retry_count = failed_tool_retry_count.get(tool_name, 0)
             if retry_count >= 1:
                 logger.warning(f"  ⛔ 工具 {tool_name} 已达到最大重试次数，跳过执行")
-                yield {
-                    "type": "tool_blocked", 
-                    "tool": tool_name, 
-                    "message": f"工具 {tool_name} 已失败 {retry_count} 次，不再重试"
-                }
-                # 添加系统提示阻止继续调用
+                yield {"type": "tool_blocked", "tool": tool_name, "message": f"工具 {tool_name} 已失败 {retry_count} 次，不再重试"}
+                # 必须补一条 tool 响应，否则 assistant 消息里的 tool_call_id 悬空，下轮请求会报 400
                 messages.append({
-                    "role": "system",
-                    "content": f"⚠️ 工具 {tool_name} 已失败 {retry_count} 次，请不要再次调用该工具。请基于已有信息回答用户。"
+                    "role": "tool",
+                    "tool_call_id": tool_call_id,
+                    "content": json.dumps({"error": f"工具已达到最大重试次数，跳过执行"}, ensure_ascii=False)
                 })
                 continue
 
@@ -534,81 +504,63 @@ async def _call_llm(llm_config, messages, tools, mcp_tool_infos=None) -> AsyncGe
             logger.info(f"     参数: {json.dumps(args, ensure_ascii=False)}")
             yield {"type": "tool_call", "tool": tool_name, "arguments": args}
 
-            # 查找对应工具并执行
             result = await _execute_tool(tools, prefix, method, args, mcp_tool_infos)
-            
+
             success = "error" not in result
             logger.info(f"  {'✅' if success else '❌'} 工具执行{'成功' if success else '失败'}")
             if success:
-                # 不打印完整的 base64 数据
                 result_display = {k: v for k, v in result.items() if k != 'screenshot_base64'}
                 if 'screenshot_base64' in result:
                     result_display['screenshot_base64'] = '<base64 image data>'
                 logger.info(f"     结果: {json.dumps(result_display, ensure_ascii=False)}")
-                # 成功后重置重试计数
                 failed_tool_retry_count.pop(tool_name, None)
             else:
                 logger.info(f"     错误: {result.get('error')}")
-                # 记录失败次数
                 failed_tool_retry_count[tool_name] = retry_count + 1
                 logger.info(f"     📊 失败次数: {failed_tool_retry_count[tool_name]}/1")
-            
+
             yield {"type": "tool_result", "tool": tool_name, "success": success, "result": result}
-            
-            # 构建工具结果消息
-            # 如果包含截图数据，转换为多模态格式供 VLM 分析
+
             if "screenshot_base64" in result:
-                tool_message = {
+                # 先满足 tool_call_id，再追加图片供 VLM 分析
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call_id,
+                    "content": json.dumps({k: v for k, v in result.items() if k != 'screenshot_base64'}, ensure_ascii=False)
+                })
+                messages.append({
                     "role": "user",
                     "content": [
-                        {
-                            "type": "image_url",
-                            "image_url": {
-                                "url": f"data:image/png;base64,{result['screenshot_base64']}"
-                            }
-                        },
-                        {
-                            "type": "text",
-                            "text": f"这是截图结果：{json.dumps({k: v for k, v in result.items() if k != 'screenshot_base64'}, ensure_ascii=False)}"
-                        }
+                        {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{result['screenshot_base64']}"}},
+                        {"type": "text", "text": "以上是截图内容，请分析当前屏幕状态。"}
                     ]
-                }
+                })
             else:
-                tool_message = {
+                messages.append({
                     "role": "tool",
-                    "tool_call_id": tool_name,
+                    "tool_call_id": tool_call_id,
                     "content": json.dumps(result, ensure_ascii=False)
-                }
-            
-            messages.append(tool_message)
-            
-            # 控制类操作成功后，自动截图确认操作结果
+                })
+
             control_methods = ['tap', 'input_text', 'swipe', 'press_key', 'scroll']
             if success and method in control_methods:
-                logger.info(f"  📸 控制操作完成，等待 2 秒后截图确认状态...")
-                # 等待 2 秒让页面动画完成后再截图
+                logger.info("  📸 控制操作完成，等待 2 秒后截图确认状态...")
                 screenshot_result = await _execute_tool(tools, 'android_control', 'screenshot', {"delay": 2})
-                
+
                 if "screenshot_base64" in screenshot_result:
-                    logger.info(f"  ✅ 截图确认成功")
-                    screenshot_message = {
+                    logger.info("  ✅ 截图确认成功")
+                    messages.append({
                         "role": "user",
                         "content": [
-                            {
-                                "type": "image_url",
-                                "image_url": {
-                                    "url": f"data:image/png;base64,{screenshot_result['screenshot_base64']}"
-                                }
-                            },
-                            {
-                                "type": "text",
-                                "text": f"操作后的屏幕状态：{json.dumps({k: v for k, v in screenshot_result.items() if k != 'screenshot_base64'}, ensure_ascii=False)}"
-                            }
+                            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{screenshot_result['screenshot_base64']}"}},
+                            {"type": "text", "text": f"操作后的屏幕状态：{json.dumps({k: v for k, v in screenshot_result.items() if k != 'screenshot_base64'}, ensure_ascii=False)}"}
                         ]
-                    }
-                    messages.append(screenshot_message)
+                    })
                 else:
                     logger.warning(f"  ⚠️ 截图确认失败：{screenshot_result.get('error')}")
+
+    logger.warning(f"⚠️ 超过最大迭代次数（{max_iterations}），强制终止")
+    yield {"type": "error", "message": f"超过最大迭代次数（{max_iterations}），请检查工具调用是否陷入循环"}
 
 
 async def _execute_tool(tools, tool_name, method, args, mcp_tool_infos=None):

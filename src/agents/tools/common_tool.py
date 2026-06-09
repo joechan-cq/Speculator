@@ -54,7 +54,9 @@ class CommonTool(BaseTool):
             "calculate",
             "计算数学表达式（支持加减乘除、幂、平方根等）",
             "calculate_expression",
-            {"expression": "数学表达式字符串（如 '2 + 3 * 4', 'sqrt(16)', '2^10'）"},
+            {
+                "expression": {"type": "string", "description": "数学表达式字符串（如 '2 + 3 * 4', 'sqrt(16)', '2^10'）"},
+            },
             {"expression": "原始表达式", "result": "计算结果"}
         ),
     ]
@@ -248,10 +250,7 @@ class CommonTool(BaseTool):
         }
         
         def eval_node(node) -> float:
-            if isinstance(node, ast.Num):  # 数字
-                val = node.n
-                return float(val) if isinstance(val, (int, float)) else 0.0
-            elif isinstance(node, ast.Constant):  # Python 3.8+
+            if isinstance(node, ast.Constant):
                 val = node.value
                 return float(val) if isinstance(val, (int, float)) else 0.0
             elif isinstance(node, ast.BinOp):  # 二元运算

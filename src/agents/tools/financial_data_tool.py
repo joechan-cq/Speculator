@@ -35,35 +35,48 @@ class FinancialDataTool(BaseTool):
             "balance_sheet",
             "获取资产负债表",
             "get_balance_sheet",
-            {"symbol": "股票代码（如 '600519'）", "report_type": "报表类型（report=按报告期，yearly=按年度）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码（如 '600519'）"},
+                "report_type": {"type": "string", "enum": ["report", "yearly"], "description": "报表类型（report=按报告期，yearly=按年度）", "default": "report"},
+            },
             {"symbol": "股票代码", "report_type": "报表类型", "count": "数据条数", "data": "资产负债表数据列表"}
         ),
         (
             "income_statement",
             "获取利润表",
             "get_income_statement",
-            {"symbol": "股票代码", "report_type": "报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "report_type": {"type": "string", "enum": ["report", "yearly", "quarterly"], "description": "报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）", "default": "report"},
+            },
             {"symbol": "股票代码", "report_type": "报表类型", "count": "数据条数", "data": "利润表数据列表"}
         ),
         (
             "cash_flow",
             "获取现金流量表",
             "get_cash_flow",
-            {"symbol": "股票代码", "report_type": "报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "report_type": {"type": "string", "enum": ["report", "yearly", "quarterly"], "description": "报表类型（report=按报告期，yearly=按年度，quarterly=按单季度）", "default": "report"},
+            },
             {"symbol": "股票代码", "report_type": "报表类型", "count": "数据条数", "data": "现金流量表数据列表"}
         ),
         (
             "indicators",
             "获取主要财务指标",
             "get_indicators",
-            {"symbol": "股票代码"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+            },
             {"symbol": "股票代码", "count": "数据条数", "data": "财务指标数据列表"}
         ),
         (
             "abstract",
             "获取财务摘要数据",
             "get_abstract",
-            {"symbol": "股票代码"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+            },
             {"symbol": "股票代码", "count": "数据条数", "data": "财务摘要数据列表"}
         ),
     ]

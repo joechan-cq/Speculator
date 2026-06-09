@@ -37,28 +37,39 @@ class ValuationTool(BaseTool):
             "metrics",
             "获取股票综合估值指标（PE/PB/PS/PEG）",
             "get_metrics",
-            {"symbol": "股票代码"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+            },
             {"symbol": "股票代码", "data": "估值数据（pe/pe_ttm/pb/ps/peg/pcf）"}
         ),
         (
             "pe_percentile",
             "计算当前 PE 在历史中的分位点（默认 36 个月/3 年，返回汇总数值，不含原始列表）",
             "get_pe_percentile",
-            {"symbol": "股票代码", "months": "历史月数（默认 36 个月即 3 年，建议不低于 24）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "months": {"type": "integer", "description": "历史月数（建议不低于 24）", "default": 36},
+            },
             {"symbol": "股票代码", "months": "实际月数", "data": "分位点数据（current_pe/percentile/pe_min/pe_max/pe_median）", "analysis": "评级结论（valuation_level/suggestion）"}
         ),
         (
             "pe_history",
             "获取历史 PE 原始列表（默认 3 个月，数据量较大）",
             "get_pe_history",
-            {"symbol": "股票代码", "months": "历史月数（默认 3 个月）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "months": {"type": "integer", "description": "历史月数", "default": 3},
+            },
             {"symbol": "股票代码", "months": "实际月数", "count": "数据条数", "data": "历史 PE 列表（数据日期/市盈率 TTM/市盈率）"}
         ),
         (
             "valuation_range",
             "获取估值区间与评级（默认 36 个月历史，返回汇总结论，不含原始列表）",
             "get_pe_valuation_range",
-            {"symbol": "股票代码", "months": "历史月数（默认 36 个月即 3 年）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "months": {"type": "integer", "description": "历史月数", "default": 36},
+            },
             {"symbol": "股票代码", "months": "实际月数", "data": "估值结论（current_pe/percentile/valuation_level/suggestion/pe_range）"}
         ),
     ]

@@ -16,22 +16,18 @@ class ToolDef:
     """
     工具定义（推荐替代 5-tuple）
 
-    Example:
-        tools = [
-            ToolDef(
-                name="quote",
-                description="获取股票实时行情",
-                method_name="get_quote",
-                params={"symbol": "股票代码"},
-                returns={"current_price": "当前价格"},
-            )
-        ]
+    params 中每个值应为 JSON Schema property 对象，例如：
+        {"symbol": {"type": "string", "description": "股票代码"}}
+        {"days":   {"type": "integer", "description": "天数", "default": 60}}
+        {"period": {"type": "string", "enum": ["daily", "weekly"], "description": "周期"}}
+
+    有 "default" 键的参数视为可选，不加入 required 列表。
     """
     name: str
     description: str
     method_name: str
-    params: Dict[str, str] = field(default_factory=dict)
-    returns: Dict[str, str] = field(default_factory=dict)
+    params: Dict[str, Any] = field(default_factory=dict)
+    returns: Dict[str, Any] = field(default_factory=dict)
 
 
 class BaseTool(ABC):
@@ -66,6 +62,46 @@ class BaseTool(ABC):
                 result[method_name] = method
             else:
                 logger.warning(f"{self.__class__.__name__}: 工具方法 '{method_name}' 未找到")
+        return result
+
+    def to_openai_tools(self) -> List[Dict[str, Any]]:
+        """返回 OpenAI function calling 格式的工具定义列表。
+
+        params 中有 "default" 键的参数视为可选，不加入 required 列表。
+        """
+        result = []
+        for entry in self.tools:
+            if isinstance(entry, ToolDef):
+                description = entry.description
+                method_name = entry.method_name
+                params = entry.params
+            else:
+                _, description, method_name, params, *_ = entry
+
+            properties: Dict[str, Any] = {}
+            required: List[str] = []
+            for k, v in params.items():
+                if isinstance(v, dict):
+                    properties[k] = v
+                    if "default" not in v:
+                        required.append(k)
+                else:
+                    # 兼容旧格式：纯字符串描述，视为必填 string
+                    properties[k] = {"type": "string", "description": str(v)}
+                    required.append(k)
+
+            result.append({
+                "type": "function",
+                "function": {
+                    "name": f"{self.name}__{method_name}",
+                    "description": description,
+                    "parameters": {
+                        "type": "object",
+                        "properties": properties,
+                        "required": required,
+                    },
+                },
+            })
         return result
 
     def get_info(self) -> Dict[str, Any]:
