@@ -45,28 +45,36 @@ class IndustryTool(BaseTool):
             "quote",
             "获取行业实时行情",
             "get_quote",
-            {"industry_name": "行业名称（如 '银行'、'新能源'）"},
+            {
+                "industry_name": {"type": "string", "description": "行业名称（如 '银行'、'新能源'）"},
+            },
             {"industry_name": "行业名称", "data": "行业行情数据"}
         ),
         (
             "fund_flow",
             "获取行业资金流向",
             "get_fund_flow",
-            {"rank_type": "排行类型（即时/3 日排行/5 日排行/10 日排行/20 日排行）"},
+            {
+                "rank_type": {"type": "string", "enum": ["即时", "3日排行", "5日排行", "10日排行", "20日排行"], "description": "排行类型", "default": "即时"},
+            },
             {"rank_type": "排行类型", "count": "行业数量", "data": "行业资金流向数据列表"}
         ),
         (
             "rank",
             "获取行业排行榜",
             "get_rank",
-            {"rank_type": "排行榜类型（rise=涨幅，fall=跌幅，volume=成交量，turnover=成交额）"},
+            {
+                "rank_type": {"type": "string", "enum": ["rise", "fall", "volume", "turnover"], "description": "排行榜类型（rise=涨幅，fall=跌幅，volume=成交量，turnover=成交额）", "default": "rise"},
+            },
             {"rank_type": "排行榜类型", "count": "行业数量", "data": "行业排行榜数据"}
         ),
         (
             "stock_industry",
             "查询股票所属行业",
             "get_stock_industry",
-            {"symbol": "股票代码"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+            },
             {"symbol": "股票代码", "industry": "所属行业名称"}
         ),
     ]

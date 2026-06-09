@@ -42,8 +42,8 @@ class AndroidControlTool(BaseTool):
             "截取当前屏幕，返回截图的 base64 编码。截图后由 LLM 自行分析页面内容。默认等待 2 秒后截图以等待页面动画完成",
             "screenshot",
             {
-                "save_path": "可选，截图保存路径（默认不保存）",
-                "delay": "可选，截图前等待时间（秒），用于等待动画完成（默认 2 秒）"
+                "save_path": {"type": "string", "description": "截图保存路径", "default": ""},
+                "delay": {"type": "number", "description": "截图前等待时间（秒），用于等待动画完成", "default": 2},
             },
             {
                 "success": "截图是否成功",
@@ -57,8 +57,8 @@ class AndroidControlTool(BaseTool):
             "点击屏幕指定坐标或百分比位置",
             "tap",
             {
-                "x": "X 坐标对于屏幕宽度的百分比（0.0-1.0）",
-                "y": "Y 坐标对于屏幕高度的百分比（0.0-1.0）"
+                "x": {"type": "number", "description": "X 坐标对于屏幕宽度的百分比（0.0-1.0）"},
+                "y": {"type": "number", "description": "Y 坐标对于屏幕高度的百分比（0.0-1.0）"},
             },
             {"success": "操作是否成功", "position": "实际点击位置"}
         ),
@@ -66,7 +66,9 @@ class AndroidControlTool(BaseTool):
             "input_text",
             "在当前位置输入文本",
             "input_text",
-            {"text": "要输入的文本内容"},
+            {
+                "text": {"type": "string", "description": "要输入的文本内容"},
+            },
             {"success": "操作是否成功", "text": "输入的文本"}
         ),
         (
@@ -74,12 +76,12 @@ class AndroidControlTool(BaseTool):
             "滑动屏幕，支持百分比坐标",
             "swipe",
             {
-                "x1": "起始 X 坐标或百分比",
-                "y1": "起始 Y 坐标或百分比",
-                "x2": "结束 X 坐标或百分比",
-                "y2": "结束 Y 坐标或百分比",
-                "duration": "滑动持续时间（毫秒，默认 200）",
-                "use_percent": "是否使用百分比坐标（默认 True）"
+                "x1": {"type": "number", "description": "起始 X 坐标（0.0-1.0 百分比）"},
+                "y1": {"type": "number", "description": "起始 Y 坐标（0.0-1.0 百分比）"},
+                "x2": {"type": "number", "description": "结束 X 坐标（0.0-1.0 百分比）"},
+                "y2": {"type": "number", "description": "结束 Y 坐标（0.0-1.0 百分比）"},
+                "duration": {"type": "integer", "description": "滑动持续时间（毫秒）", "default": 200},
+                "use_percent": {"type": "boolean", "description": "是否使用百分比坐标", "default": True},
             },
             {"success": "操作是否成功"}
         ),
@@ -87,14 +89,18 @@ class AndroidControlTool(BaseTool):
             "press_key",
             "发送系统按键",
             "press_key",
-            {"key": "按键名称（back/home/recent）"},
+            {
+                "key": {"type": "string", "enum": ["back", "home", "recent"], "description": "按键名称"},
+            },
             {"success": "操作是否成功", "key": "按下的键"}
         ),
         (
             "wait",
             "等待指定时间（秒）",
             "wait",
-            {"seconds": "等待时间（秒）"},
+            {
+                "seconds": {"type": "number", "description": "等待时间（秒）"},
+            },
             {"waited": "实际等待时间"}
         ),
         (

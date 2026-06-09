@@ -37,11 +37,11 @@ class KlinePredictorTool(BaseTool):
             "预测股票未来 K 线",
             "predict",
             {
-                "symbol": "股票代码（如 '600519'）",
-                "pred_len": "预测长度（K 线数量，默认 7）",
-                "period": "K 线周期（daily/weekly/monthly，默认 daily）",
-                "temperature": "采样温度（0.1-2.0，越高越随机，默认 1.0）",
-                "top_p": "Top P 参数（0.1-1.0，默认 0.9）"
+                "symbol": {"type": "string", "description": "股票代码（如 '600519'）"},
+                "pred_len": {"type": "integer", "description": "预测长度（K 线数量）", "default": 7},
+                "period": {"type": "string", "enum": ["daily", "weekly", "monthly"], "description": "K 线周期", "default": "daily"},
+                "temperature": {"type": "number", "description": "采样温度（0.1-2.0，越高越随机）", "default": 1.0},
+                "top_p": {"type": "number", "description": "Top P 参数（0.1-1.0）", "default": 0.9},
             },
             {
                 "symbol": "股票代码",
@@ -57,7 +57,10 @@ class KlinePredictorTool(BaseTool):
             "quick_predict",
             "快速预测（使用默认参数）",
             "quick_predict",
-            {"symbol": "股票代码", "pred_len": "预测长度（默认 7）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "pred_len": {"type": "integer", "description": "预测长度", "default": 7},
+            },
             {"symbol": "股票代码", "predictions": "预测数据", "trend": "趋势"}
         ),
     ]

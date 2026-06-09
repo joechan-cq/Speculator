@@ -35,42 +35,60 @@ class MarketDataTool(BaseTool):
             "quote",
             "获取单个股票实时行情",
             "get_quote",
-            {"symbol": "股票代码（如 '600519'）", "use_cache": "是否使用缓存（默认 True）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码（如 '600519'）"},
+                "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
+            },
             {"symbol": "股票代码", "name": "股票名称", "current_price": "当前价格", "change_percent": "涨跌幅（%）", "change_amount": "涨跌额", "volume": "成交量", "turnover": "成交额", "high": "最高价", "low": "最低价", "open": "开盘价", "prev_close": "昨收价"}
         ),
         (
             "kline",
             "获取 K 线数据",
             "get_kline",
-            {"symbol": "股票代码", "period": "周期（daily/weekly/monthly）", "days": "天数", "use_cache": "是否使用缓存"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "period": {"type": "string", "enum": ["daily", "weekly", "monthly"], "description": "K 线周期", "default": "daily"},
+                "days": {"type": "integer", "description": "天数", "default": 60},
+                "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
+            },
             {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表"}
         ),
         (
             "info",
             "获取股票基本信息",
             "get_stock_info",
-            {"symbol": "股票代码", "use_cache": "是否使用缓存"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
+            },
             {"code": "股票代码", "name": "股票名称", "market": "市场", "industry": "行业"}
         ),
         (
             "batch_quote",
             "批量获取行情",
             "get_batch_quote",
-            {"symbols": "股票代码列表", "use_cache": "是否使用缓存"},
+            {
+                "symbols": {"type": "array", "items": {"type": "string"}, "description": "股票代码列表"},
+                "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
+            },
             {"count": "成功获取的股票数量", "quotes": "行情数据字典"}
         ),
         (
             "sector_quote",
             "获取板块行情",
             "get_sector_quote",
-            {"sector_name": "板块名称（如 '沪深A股'）"},
+            {
+                "sector_name": {"type": "string", "description": "板块名称（如 '沪深A股'）"},
+            },
             {"sector_name": "板块名称", "latest_price": "最新价", "change_percent": "涨跌幅（%）", "change_amount": "涨跌额", "volume": "成交量", "turnover": "成交额", "rise_count": "上涨家数", "fall_count": "下跌家数"}
         ),
         (
             "summary",
             "获取股票数据摘要（便捷方法，含行情/基本信息/近30日K线汇总）",
             "get_summary",
-            {"symbol": "股票代码"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+            },
             {"symbol": "股票代码", "quote": "实时行情（current_price/change_percent等）", "info": "基本信息（name/industry等）", "kline_summary": "K线摘要（count/start_date/end_date/latest_close/price_change）"}
         ),
         (
@@ -91,21 +109,29 @@ class MarketDataTool(BaseTool):
             "sector_rank",
             "获取板块排行榜",
             "get_sector_rank",
-            {"rank_type": "排行榜类型（rise/fall/fund_flow）", "top_n": "返回前 N 个"},
+            {
+                "rank_type": {"type": "string", "enum": ["rise", "fall", "fund_flow"], "description": "排行榜类型（rise=涨幅，fall=跌幅，fund_flow=资金流）"},
+                "top_n": {"type": "integer", "description": "返回前 N 个", "default": 10},
+            },
             {"rank_type": "排行榜类型", "sectors": "板块列表"}
         ),
         (
             "main_force_flow",
             "获取主力资金流向；target_type=stock 时返回近5日趋势，target_type=industry 时返回行业排行",
             "get_main_force_flow",
-            {"target_type": "目标类型（industry/stock，默认 industry）", "symbol": "target_type=stock 时填股票代码，industry 时可为空"},
+            {
+                "target_type": {"type": "string", "enum": ["industry", "stock"], "description": "目标类型（industry=行业排行，stock=个股近5日趋势）", "default": "industry"},
+                "symbol": {"type": "string", "description": "target_type=stock 时填股票代码，industry 时可为空", "default": ""},
+            },
             {"target_type": "目标类型", "latest": "（stock）最新一日：main_force_net_inflow/super_large_net_inflow/large_net_inflow", "trend": "（stock）近5日：daily列表 + consecutive_outflow_3d + consecutive_inflow_3d", "sectors": "（industry）行业资金流列表：name/main_force_net_inflow"}
         ),
         (
             "dragon_tiger_list",
             "获取龙虎榜数据",
             "get_dragon_tiger_list",
-            {"symbol": "股票代码"},
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+            },
             {"symbol": "股票代码", "buy_seats": "前5大买入席位（seat_name/buy_amount）", "sell_seats": "前5大卖出席位（seat_name/sell_amount）"}
         ),
         (
@@ -119,7 +145,9 @@ class MarketDataTool(BaseTool):
             "margin_data",
             "获取个股融资融券数据（近5个交易日），包含融资余额、融资占流通市值比、融券余量趋势",
             "get_margin_data",
-            {"symbol": "股票代码（如 '600519'）"},
+            {
+                "symbol": {"type": "string", "description": "股票代码（如 '600519'）"},
+            },
             {"symbol": "股票代码", "exchange": "交易所（SSE/SZSE）", "latest": "最新一日（date/margin_balance/margin_buy/short_volume）", "trend": "近5日趋势（days/balances列表/description）", "margin_ratio": "融资占流通市值比（%，>8%为高杠杆）", "risk_level": "融资风险等级"}
         ),
     ]

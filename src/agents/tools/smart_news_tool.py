@@ -61,9 +61,9 @@ class SmartNewsTool(BaseTool):
             "查询个股新闻。优先返回本地已采集数据（含情绪分析），若指定时间内本地无数据则实时采集后返回（无情绪数据）",
             "get_stock_news",
             {
-                "symbol": "股票代码（如 '600519'）",
-                "hours": "查询最近 N 小时内的新闻（默认 24）",
-                "limit": "返回数量上限（默认 20）",
+                "symbol": {"type": "string", "description": "股票代码（如 '600519'）"},
+                "hours": {"type": "integer", "description": "查询最近 N 小时内的新闻", "default": 24},
+                "limit": {"type": "integer", "description": "返回数量上限", "default": 20},
             },
             {
                 "symbol": "股票代码",
@@ -77,9 +77,9 @@ class SmartNewsTool(BaseTool):
             "查询板块新闻。优先返回本地已采集数据（含情绪分析），若指定时间内本地无数据则实时采集后返回（无情绪数据）",
             "get_sector_news",
             {
-                "sector_name": "板块名称（如 '新能源'）",
-                "hours": "查询最近 N 小时内的新闻（默认 24）",
-                "limit": "返回数量上限（默认 20）",
+                "sector_name": {"type": "string", "description": "板块名称（如 '新能源'）"},
+                "hours": {"type": "integer", "description": "查询最近 N 小时内的新闻", "default": 24},
+                "limit": {"type": "integer", "description": "返回数量上限", "default": 20},
             },
             {
                 "sector_name": "板块名称",
@@ -93,9 +93,9 @@ class SmartNewsTool(BaseTool):
             "查询市场级新闻（财经/宏观/期货等）。优先返回本地已采集数据，若指定时间内本地无数据则实时采集后返回",
             "get_market_news",
             {
-                "hours": "查询最近 N 小时内的新闻（默认 24）",
-                "source": "实时采集时使用的数据源（caixin/eastmoney_all/baidu_economic/cctv/futures，默认 caixin）",
-                "limit": "返回数量上限（默认 20）",
+                "hours": {"type": "integer", "description": "查询最近 N 小时内的新闻", "default": 24},
+                "source": {"type": "string", "enum": ["caixin", "eastmoney_all", "baidu_economic", "cctv", "futures"], "description": "实时采集时使用的数据源", "default": "caixin"},
+                "limit": {"type": "integer", "description": "返回数量上限", "default": 20},
             },
             {
                 "has_sentiment": "是否含情绪分析",
