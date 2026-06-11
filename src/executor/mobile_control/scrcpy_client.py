@@ -206,34 +206,41 @@ class ScrcpyClient:
         self._server_conn = self.device.shell(shell_cmd, stream=True)
         print(f"[scrcpy] shell 连接类型：{type(self._server_conn).__name__}, 属性：{[a for a in dir(self._server_conn) if not a.startswith('_')][:10]}")
 
-        # 后台线程：用 read_until_close 拿到服务器全部输出（含崩溃前的错误）
+        # 后台线程：实时逐行打印服务端输出，不等进程退出
         def _drain() -> None:
             conn = self._server_conn
             try:
-                # 优先用 read_until_close（拿完整输出）
-                if hasattr(conn, 'read_until_close'):
-                    raw = conn.read_until_close()  # type: ignore[union-attr]
-                    if raw:
-                        text = raw.decode('utf-8', errors='replace') if isinstance(raw, bytes) else str(raw)
-                        print(f"[scrcpy-server 完整输出]\n{text.strip()}")
-                    else:
-                        print("[scrcpy-server] 无输出（进程已退出或无 stdout）")
-                    return
-                # 降级：逐块读
                 read = getattr(conn, 'read', None)
                 if read is None:
-                    print("[scrcpy] 警告：server 连接无可用读方法")
+                    # 降级：read_until_close（只在退出时才能拿到输出）
+                    if hasattr(conn, 'read_until_close'):
+                        raw = conn.read_until_close()  # type: ignore[union-attr]
+                        if raw:
+                            text = raw.decode('utf-8', errors='replace') if isinstance(raw, bytes) else str(raw)
+                            print(f"[scrcpy-server 完整输出]\n{text.strip()}")
+                        else:
+                            print("[scrcpy-server] 无输出（进程已退出或无 stdout）")
+                    else:
+                        print("[scrcpy] 警告：server 连接无可用读方法")
                     return
                 buf = b""
-                while self._running:
-                    data = read(4096)
+                while True:
+                    try:
+                        data = read(4096)
+                    except Exception as e:
+                        print(f"[scrcpy] drain read 异常：{e}")
+                        break
                     if not data:
                         print("[scrcpy] server 输出流关闭")
                         break
                     buf += data
                     while b"\n" in buf:
                         line, buf = buf.split(b"\n", 1)
-                        print(f"[scrcpy-server] {line.decode('utf-8', errors='replace').strip()}")
+                        decoded = line.decode('utf-8', errors='replace').strip()
+                        if decoded:
+                            print(f"[scrcpy-server] {decoded}")
+                if buf.strip():
+                    print(f"[scrcpy-server] {buf.decode('utf-8', errors='replace').strip()}")
             except Exception as e:
                 print(f"[scrcpy] drain 线程异常：{e}")
 
@@ -282,10 +289,9 @@ class ScrcpyClient:
         self._video_thread.start()
         print("视频流接收线程已启动")  # callback signature: (nal_data: bytes, pts: int)
     
-    def _recv_exact(self, n: int, timeout: float = 10.0) -> Optional[bytes]:
+    def _recv_exact(self, n: int, timeout: float = 30.0) -> Optional[bytes]:
         """从 video_socket 精确读取 n 字节，超时或断开返回 None"""
         if self.video_socket is None:
-            print(f"[scrcpy] _recv_exact({n}): video_socket 为 None")
             return None
         self.video_socket.settimeout(timeout)
         data = b""
@@ -293,14 +299,14 @@ class ScrcpyClient:
             try:
                 chunk = self.video_socket.recv(n - len(data))
                 if not chunk:
-                    print(f"[scrcpy] _recv_exact({n}): 收到空数据（连接被对端关闭），已读 {len(data)} 字节")
+                    print(f"[scrcpy] 视频 socket 已断开，已读 {len(data)}/{n} 字节")
                     return None
                 data += chunk
             except socket.timeout:
-                print(f"[scrcpy] _recv_exact({n}): {timeout}s 超时，已读 {len(data)} 字节")
+                print(f"[scrcpy] 等待帧超时（{timeout}s）")
                 return None
             except Exception as e:
-                print(f"[scrcpy] _recv_exact({n}): 异常 {type(e).__name__}: {e}，已读 {len(data)} 字节")
+                print(f"[scrcpy] recv 异常：{e}")
                 return None
         return data if len(data) == n else None
 
