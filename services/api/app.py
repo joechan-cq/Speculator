@@ -103,8 +103,8 @@ async def startup_event():
     # 初始化数据库和任务
     SystemInitializer.initialize_all()
 
-    # 连接 MCP 客户端（必须在 async 环境中执行，进程已由 initialize_all 启动）
-    await SystemInitializer.init_mcp_clients()
+    # 连接 MCP 客户端（后台启动，不阻塞服务器就绪）
+    asyncio.create_task(SystemInitializer.init_mcp_clients())
 
     # 启动任务调度器
     from src.tasks.scheduler import scheduler
@@ -147,6 +147,13 @@ async def heartbeat_task():
 async def shutdown_event():
     """应用关闭时执行"""
     services_logger.info("Speculator API 服务关闭")
+
+    # 断开 scrcpy 设备连接，避免 drain 线程阻塞在死掉的 ADB socket 上
+    try:
+        from services.services.trading_service import get_trading_service
+        get_trading_service().disconnect_device()
+    except Exception:
+        pass
 
     # 停止任务调度器
     from src.tasks.scheduler import scheduler

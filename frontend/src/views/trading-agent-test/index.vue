@@ -257,13 +257,23 @@ function startVideo() {
         if (msg.type === 'meta') {
           if (msg.width) _videoWidth = msg.width
           if (msg.height) _videoHeight = msg.height
+        } else if (msg.type === 'error') {
+          toast({ title: msg.message || '视频流已断开', variant: 'destructive' })
+          videoActive.value = false
+          videoReady.value = false
         }
       } catch {}
       return
     }
     feedFrame(new Uint8Array(ev.data))
   }
-  videoWs.onclose = () => { videoActive.value = false; videoReady.value = false }
+  videoWs.onclose = () => {
+    if (videoActive.value) {
+      toast({ title: '视频连接已断开', variant: 'destructive' })
+    }
+    videoActive.value = false
+    videoReady.value = false
+  }
   videoWs.onerror = () => toast({ title: '视频连接失败', variant: 'destructive' })
   videoActive.value = true
 }
@@ -458,17 +468,15 @@ const statusLabel = computed(() => ({ idle:'空闲', running:'运行中', comple
 const statusTag = computed(() => ({ idle:'secondary', running:'success', completed:'default', error:'destructive' }[serviceStatus.value] || 'secondary'))
 
 async function fetchStatus() {
-  try {
-    const res = await request({ url: '/trading/status', method: 'get' })
-    const d = res.data || {}
-    serviceRunning.value = !!d.service_running
-    serviceStatus.value = d.service_status || 'idle'
-    wakeupTasks.value = d.wakeup_tasks || []
-    if (d.device_connected && !deviceConnected.value) {
-      deviceConnected.value = true
-      connectedSerial.value = d.device_serial || null
-    }
-  } catch {}
+  const res = await request({ url: '/trading/status', method: 'get' })
+  const d = res.data || {}
+  serviceRunning.value = !!d.service_running
+  serviceStatus.value = d.service_status || 'idle'
+  wakeupTasks.value = d.wakeup_tasks || []
+  if (d.device_connected && !deviceConnected.value) {
+    deviceConnected.value = true
+    connectedSerial.value = d.device_serial || null
+  }
 }
 
 async function startTrading() {
@@ -547,13 +555,21 @@ function getLogTypeClass(type) {
 
 // ---- Lifecycle ----
 onMounted(async () => {
-  await Promise.all([refreshDevices(), fetchStatus()])
+  // 等后端就绪再初始化，最多重试 20 次（每次间隔 1s）
+  for (let i = 0; i < 20; i++) {
+    try {
+      await Promise.all([refreshDevices(), fetchStatus()])
+      break
+    } catch {
+      await new Promise(r => setTimeout(r, 1000))
+    }
+  }
   try {
     const res = await request({ url: '/trading/logs', method: 'get' })
     logs.value = res.logs || []
   } catch {}
   startLogStream()
-  statusTimer = setInterval(fetchStatus, 5000)
+  statusTimer = setInterval(async () => { try { await fetchStatus() } catch {} }, 5000)
 })
 
 onUnmounted(() => {
