@@ -50,6 +50,7 @@ class ScrcpyClient:
         self.video_width: int = 0
         self.video_height: int = 0
         self._stream_header_read: bool = False
+        self._on_stream_error: Optional[Callable[[str], None]] = None
         
     def _check_server_alive(self) -> None:
         """诊断：打印服务器进程和 Unix socket 状态"""
@@ -67,7 +68,7 @@ class ScrcpyClient:
         except Exception:
             pass
 
-    def connect(self, max_size: int = 1080, max_fps: int = 25, bit_rate: int = 1500000) -> bool:
+    def connect(self, max_size: int = 1280, max_fps: int = 25, bit_rate: int = 2_000_000) -> bool:
         """
         连接到 Scrcpy 服务
         
@@ -212,7 +213,6 @@ class ScrcpyClient:
             try:
                 read = getattr(conn, 'read', None)
                 if read is None:
-                    # 降级：read_until_close（只在退出时才能拿到输出）
                     if hasattr(conn, 'read_until_close'):
                         raw = conn.read_until_close()  # type: ignore[union-attr]
                         if raw:
@@ -223,10 +223,21 @@ class ScrcpyClient:
                     else:
                         print("[scrcpy] 警告：server 连接无可用读方法")
                     return
+                # 给底层 socket 设 2s 超时，拔设备后不会永久阻塞
+                try:
+                    underlying = getattr(conn, 'conn', None)
+                    if underlying and hasattr(underlying, 'settimeout'):
+                        underlying.settimeout(2.0)
+                except Exception:
+                    pass
                 buf = b""
                 while True:
                     try:
                         data = read(4096)
+                    except socket.timeout:
+                        if not self._running:
+                            break
+                        continue
                     except Exception as e:
                         print(f"[scrcpy] drain read 异常：{e}")
                         break
@@ -358,7 +369,10 @@ class ScrcpyClient:
             except Exception as e:
                 print(f"接收视频流错误：{e}")
                 break
-    
+
+        if self._running and self._on_stream_error:
+            self._on_stream_error("视频流连接断开")
+
     def get_screenshot(self):
         """
         获取屏幕截图

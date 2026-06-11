@@ -50,6 +50,7 @@ class TradingService:
         self._video_height: int = 0
         # Async callbacks (called from event loop)
         self._log_callbacks: List[Callable[[Dict], Any]] = []
+        self._video_error_callbacks: List[Callable[[str], None]] = []
 
     # ------------------------------------------------------------------
     # State helpers
@@ -125,6 +126,13 @@ class TradingService:
         if cb in self._video_callbacks:
             self._video_callbacks.remove(cb)
 
+    def add_video_error_callback(self, cb: Callable[[str], None]) -> None:
+        self._video_error_callbacks.append(cb)
+
+    def remove_video_error_callback(self, cb: Callable[[str], None]) -> None:
+        if cb in self._video_error_callbacks:
+            self._video_error_callbacks.remove(cb)
+
     # ------------------------------------------------------------------
     # Device management
     # ------------------------------------------------------------------
@@ -154,7 +162,7 @@ class TradingService:
 
             client = ScrcpyClient(serial=serial)
             ok: bool = await asyncio.to_thread(  # type: ignore[assignment]
-                client.connect, 720, 30, 2_000_000
+                client.connect, 720, 25, 2_000_000
             )
             if not ok:
                 return {"success": False, "error": "scrcpy 连接失败"}
@@ -175,6 +183,16 @@ class TradingService:
                 for cb in list(self._video_callbacks):
                     loop.call_soon_threadsafe(cb, nal_data)
 
+            def on_stream_error(msg: str) -> None:
+                self._push_log({
+                    "time": datetime.now().isoformat(),
+                    "type": "error",
+                    "message": f"视频流异常：{msg}",
+                })
+                for cb in list(self._video_error_callbacks):
+                    loop.call_soon_threadsafe(cb, msg)
+
+            client._on_stream_error = on_stream_error
             client.start_video_stream(on_frame)
 
             self._scrcpy_client = client

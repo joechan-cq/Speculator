@@ -121,7 +121,18 @@ async def video_ws(websocket: WebSocket):
             except Exception:
                 pass
 
+    err_msg: list = []
+
+    def on_stream_error_sync(msg: str) -> None:
+        err_msg.clear()
+        err_msg.append(msg)
+        try:
+            queue.put_nowait(None)  # sentinel: triggers error notification in recv loop
+        except asyncio.QueueFull:
+            pass
+
     service.add_video_callback(on_frame_sync)
+    service.add_video_error_callback(on_stream_error_sync)
     services_logger.info("视频 WebSocket 已连接")
 
     # Send metadata so frontend can configure decoder with correct dimensions
@@ -135,6 +146,12 @@ async def video_ws(websocket: WebSocket):
     try:
         while True:
             data = await queue.get()
+            if data is None:
+                await websocket.send_text(json.dumps({
+                    "type": "error",
+                    "message": err_msg[0] if err_msg else "视频流已断开",
+                }, ensure_ascii=False))
+                break
             await websocket.send_bytes(data)
     except WebSocketDisconnect:
         pass
@@ -142,6 +159,7 @@ async def video_ws(websocket: WebSocket):
         services_logger.error(f"视频 WebSocket 错误：{e}")
     finally:
         service.remove_video_callback(on_frame_sync)
+        service.remove_video_error_callback(on_stream_error_sync)
         services_logger.info("视频 WebSocket 已断开")
 
 
