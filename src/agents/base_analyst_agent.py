@@ -20,7 +20,6 @@ from .tools import (
 from .tools.smart_news_tool import SmartNewsTool
 from .mcp.tool_loader import global_tool_loader
 from .llm_client import LLMClient
-from .skills import A_SHARE_KNOWLEDGE
 
 from src.monitor.logger import agent_logger as logger
 
@@ -46,8 +45,6 @@ class BaseAnalystAgent(ReActAgent):
     enable_mcp = True
     mcp_servers_config: Optional[List[str]] = None
 
-    # 是否将 A 股知识手册注入 system prompt（子类可覆盖为 False 关闭）
-    enable_financial_skill = True
     
     def __init__(
         self,
@@ -195,11 +192,7 @@ class BaseAnalystAgent(ReActAgent):
             logger.warning(f"注册自定义工具失败：{e}")
     
     def _build_system_message(self) -> str:
-        """构建最终的 system message（基础 prompt + 可选金融技能）"""
-        msg = self.system_prompt.strip()
-        if self.enable_financial_skill:
-            msg = f"{msg}\n\n{A_SHARE_KNOWLEDGE}"
-        return msg
+        return self.system_prompt.strip()
 
     def run(self, task: str, **kwargs) -> AgentResult:
         """
