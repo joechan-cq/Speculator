@@ -6,9 +6,12 @@ Android 设备控制工具 - 提供屏幕截图、点击、输入、滑动等操
 """
 
 from typing import Any, Dict, Optional
+from pathlib import Path
 import time
 import base64
 import io
+
+_SCREENSHOT_SAVE_DIR = Path(__file__).resolve().parents[3] / "data" / "screenshots"
 
 from PIL.Image import Resampling
 
@@ -40,17 +43,21 @@ class AndroidControlTool(BaseTool):
     tools = [
         (
             "screenshot",
-            "截取当前屏幕，返回截图的 base64 编码。截图后由 LLM 自行分析页面内容。默认等待 2 秒后截图以等待页面动画完成",
+            "截取当前屏幕，返回截图的 base64 编码。width=360 用于页面识别（token 少），width=540 用于读取价格/代码等文字（默认）。ocr=true 时额外返回文字识别结果（归一化坐标）",
             "screenshot",
             {
-                "save_path": {"type": "string", "description": "截图保存路径", "default": ""},
+                "width": {"type": "integer", "description": "截图宽度（像素）：360=页面识别，540=文字识别", "default": 540, "enum": [360, 540]},
+                "ocr": {"type": "boolean", "description": "是否对截图执行 OCR 文字识别(基于原图，而非缩放后的图片)，返回带归一化坐标的文字结果", "default": False},
+                "save": {"type": "boolean", "description": "是否将截图保存到本地，返回文件名", "default": False},
                 "delay": {"type": "number", "description": "截图前等待时间（秒），用于等待动画完成", "default": 0},
             },
             {
                 "success": "截图是否成功",
                 "width": "截图宽度（像素）",
                 "height": "截图高度（像素）",
-                "screenshot_base64": "截图的 base64 编码（PNG 格式）"
+                "screenshot_base64": "截图的 base64 编码（JPEG 格式）",
+                "ocr_results": "OCR 文字识别结果列表（仅 ocr=true 时返回）：[{text, score, box:[x1,y1,x2,y2]}]，坐标已归一化到 0-1",
+                "saved_filename": "已保存的文件名（仅 save=true 时返回）"
             }
         ),
         (
@@ -103,6 +110,16 @@ class AndroidControlTool(BaseTool):
                 "seconds": {"type": "number", "description": "等待时间（秒）"},
             },
             {"waited": "实际等待时间"}
+        ),
+        (
+            "launch_app",
+            "启动指定 APP 并将其切换到前台；若已在前台则直接返回，不重复启动。叩富简投包名：com.tech.koufu，首次启动有约 5 秒广告，wait 参数控制等待时长",
+            "launch_app",
+            {
+                "package": {"type": "string", "description": "APP 包名", "default": "com.tech.koufu"},
+                "wait": {"type": "number", "description": "启动后等待时间（秒），用于跳过启动广告", "default": 5.0},
+            },
+            {"success": "是否成功", "was_already_open": "启动前是否已在前台", "waited": "实际等待秒数"}
         ),
         (
             "connect",
@@ -179,6 +196,49 @@ class AndroidControlTool(BaseTool):
                 "message": f"连接异常：{str(e)}"
             }
     
+    def launch_app(self, package: str = "com.tech.koufu", wait: float = 5.0) -> Dict[str, Any]:
+        """
+        启动或切换到指定 APP
+
+        Args:
+            package: APP 包名
+            wait: 启动后等待秒数（用于跳过启动广告）
+
+        Returns:
+            操作结果
+        """
+        try:
+            if not self._ensure_connected():
+                return {"error": "设备未连接"}
+
+            assert self.controller is not None
+
+            device = self.controller.client.device
+            if device is None:
+                return {"error": "ADB 设备未初始化"}
+
+            # 检查 APP 是否已在前台
+            focus_output = device.shell("dumpsys window | grep mCurrentFocus")
+            already_open = package in focus_output
+
+            if already_open:
+                logger.info(f"APP {package} 已在前台，无需重新启动")
+                return {"success": True, "was_already_open": True, "waited": 0}
+
+            logger.info(f"启动 APP：{package}")
+            device.shell(f"monkey -p {package} -c android.intent.category.LAUNCHER 1")
+
+            wait = float(wait)
+            if wait > 0:
+                logger.info(f"等待 {wait} 秒（启动广告）...")
+                time.sleep(wait)
+
+            return {"success": True, "was_already_open": False, "waited": wait}
+
+        except Exception as e:
+            logger.error(f"启动 APP 失败：{e}")
+            return {"error": f"启动失败：{str(e)}"}
+
     def disconnect(self) -> Dict[str, Any]:
         """
         断开设备连接
@@ -198,16 +258,18 @@ class AndroidControlTool(BaseTool):
             logger.error(f"断开连接异常：{e}")
             return {"success": False, "message": f"断开异常：{str(e)}"}
     
-    def screenshot(self, save_path: Optional[str] = None, delay: float = 0) -> Dict[str, Any]:
+    def screenshot(self, save: bool = False, delay: float = 0, width: int = 540, ocr: bool = False) -> Dict[str, Any]:
         """
         截取当前屏幕，返回截图数据供 LLM 分析
-        
+
         Args:
-            save_path: 可选，截图保存路径
-            delay: 截图前等待时间（秒），用于等待动画完成（默认不等待）
-        
+            save: 是否将截图保存到本地固定目录，返回文件名
+            delay: 截图前等待时间（秒），用于等待动画完成
+            width: 目标宽度（像素）；360=页面识别，540=文字识别
+            ocr: 是否对原图执行 OCR，返回归一化坐标的文字结果
+
         Returns:
-            截图数据（包含 base64 编码，压缩到 540p JPEG）
+            截图数据（包含 base64 编码，JPEG 格式；save=True 时含 saved_filename；ocr=True 时含 ocr_results）
         """
         try:
             if not self._ensure_connected():
@@ -226,14 +288,40 @@ class AndroidControlTool(BaseTool):
             if screenshot is None:
                 return {"error": "截图失败"}
 
-            # 压缩到 540p 以节省 token
-            target_width = 540
+            # OCR 在原图上执行（压缩前），坐标归一化到 0-1
+            ocr_results = None
+            if ocr:
+                try:
+                    import numpy as np
+                    from src.ocr.ocr import perform_ocr
+                    orig_w, orig_h = screenshot.width, screenshot.height
+                    img_array = np.array(screenshot.convert("RGB"))
+                    raw_results, _ = perform_ocr(img_array)
+                    ocr_results = [
+                        {
+                            "text": item["text"],
+                            "score": item["score"],
+                            "box": [
+                                round(item["box"][0] / orig_w, 4),
+                                round(item["box"][1] / orig_h, 4),
+                                round(item["box"][2] / orig_w, 4),
+                                round(item["box"][3] / orig_h, 4),
+                            ],
+                        }
+                        for item in raw_results
+                    ]
+                    logger.info(f"OCR 完成，识别到 {len(ocr_results)} 个文字块")
+                except Exception as e:
+                    logger.error(f"OCR 失败：{e}")
+                    ocr_results = []
+
+            target_width = int(width) if width in (360, 540) else 540
             orig_size = f"{screenshot.width}x{screenshot.height}"
             if int(screenshot.width) > target_width:
                 ratio = target_width / int(screenshot.width)
                 target_height = int(int(screenshot.height) * ratio)
                 screenshot = screenshot.resize((target_width, target_height), Resampling.LANCZOS)
-                logger.info(f"截图已压缩: {orig_size} -> {screenshot.width}x{screenshot.height} JPEG")
+                logger.info(f"截图已压缩: {orig_size} -> {screenshot.width}x{screenshot.height} ({target_width}p)")
 
             # 转换为 JPEG base64
             if screenshot.mode in ("RGBA", "P"):
@@ -241,21 +329,26 @@ class AndroidControlTool(BaseTool):
             buffered = io.BytesIO()
             screenshot.save(buffered, format="JPEG", quality=100)
             screenshot_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
-            
-            result = {
+
+            result: Dict[str, Any] = {
                 "success": True,
                 "width": screenshot.width,
                 "height": screenshot.height,
                 "screenshot_base64": screenshot_base64
             }
-            
-            if save_path:
-                screenshot.save(save_path)
-                result["saved_path"] = save_path
-                logger.info(f"截图已保存到：{save_path}")
-            
+
+            if ocr_results is not None:
+                result["ocr_results"] = ocr_results
+
+            if save:
+                _SCREENSHOT_SAVE_DIR.mkdir(parents=True, exist_ok=True)
+                filename = time.strftime("screenshot_%Y%m%d_%H%M%S.jpg")
+                screenshot.save(_SCREENSHOT_SAVE_DIR / filename)
+                result["saved_filename"] = filename
+                logger.info(f"截图已保存：{filename}")
+
             return result
-            
+
         except Exception as e:
             logger.error(f"截图失败：{e}")
             return {"error": f"截图失败：{str(e)}"}

@@ -95,6 +95,7 @@ class SimpleTaskScheduler:
             services_logger.info(f"调度器启动：已重置 {reset_count} 个过期任务的下次执行时间")
 
     async def stop(self):
+        services_logger.info("调度器 stop() 开始，设置 running=False")
         self.running = False
         if self._task:
             self._task.cancel()
@@ -102,17 +103,25 @@ class SimpleTaskScheduler:
                 await self._task
             except asyncio.CancelledError:
                 pass
-        services_logger.info("任务调度器已停止")
+        services_logger.info("调度器 stop() 完成，_run task 已结束")
 
     async def _run(self):
+        services_logger.info(f"调度器 _run 启动，task id={id(asyncio.current_task())}")
         while self.running:
             try:
                 await self._check_and_execute_tasks()
+                await asyncio.sleep(self.check_interval)
             except asyncio.CancelledError:
-                break
+                services_logger.info("调度器 _run 收到 CancelledError，正常退出")
+                raise
             except Exception as e:
-                services_logger.error(f"调度器执行出错：{e}")
-            await asyncio.sleep(self.check_interval)
+                import traceback
+                services_logger.error(
+                    f"调度器执行出错（running={self.running}）：{e}\n{traceback.format_exc()}"
+                )
+                if self.running:
+                    await asyncio.sleep(self.check_interval)
+        services_logger.info("调度器 _run while 循环正常结束（running=False）")
 
     def _is_task_running(self, task_id: int) -> bool:
         try:
@@ -127,6 +136,8 @@ class SimpleTaskScheduler:
         return False
 
     async def _check_and_execute_tasks(self):
+        if not self.running:
+            return
         now = datetime.now()
         cfg = get_config()
         db = get_database(cfg.database.path)
