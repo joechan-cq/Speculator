@@ -6,12 +6,11 @@ Market Data Tool
 """
 
 from typing import Any, Dict, List
-import logging
 
 from ..base_tool import BaseTool
 from ...market_data import MarketData, Stock
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class MarketDataTool(BaseTool):

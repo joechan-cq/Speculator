@@ -4,14 +4,13 @@ Common Tool
 """
 
 from typing import Any, Dict
-import logging
 from datetime import datetime
 import re
 
 from ..base_tool import BaseTool
 import ast
 import operator
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 class CommonTool(BaseTool):
     """

@@ -5,13 +5,12 @@
 """
 
 from typing import Any, Optional, List
-import logging
 
 from ..base_analyst_agent import BaseAnalystAgent
 from ..llm_client import LLMClient
 from .prompts import AI_STOCK_ANALYST_PROMPT
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class AIStockAnalystAgent(BaseAnalystAgent):

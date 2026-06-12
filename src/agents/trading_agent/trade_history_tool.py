@@ -4,12 +4,11 @@ Trade History Tool
 """
 
 from typing import Any, Dict, List, Optional
-import logging
 from datetime import datetime
 
 from ..base_tool import BaseTool
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class TradeHistoryTool(BaseTool):

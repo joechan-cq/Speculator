@@ -6,9 +6,8 @@ Tool 基类 - 所有工具的抽象基类
 from abc import ABC
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Tuple, Callable, Optional, Union
-import logging
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 @dataclass

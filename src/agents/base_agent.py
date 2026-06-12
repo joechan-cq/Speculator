@@ -5,11 +5,10 @@ Agent 基类 - 所有智能体的抽象基类
 
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
-import logging
 
 from .base_tool import BaseTool, ToolRegistry
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class BaseAgent(ABC):

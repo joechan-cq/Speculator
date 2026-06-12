@@ -10,7 +10,6 @@
 from typing import Any, Dict, Optional, List, Callable, Awaitable
 from pathlib import Path
 import asyncio
-import logging
 import json
 from datetime import datetime, timezone, timedelta
 
@@ -19,7 +18,7 @@ from ..tools import AndroidControlTool
 from .risk_validator import RiskValidator
 from .trade_history_tool import TradeHistoryTool
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 CST = timezone(timedelta(hours=8))

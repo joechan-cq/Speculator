@@ -5,7 +5,6 @@ from datetime import datetime, timedelta
 from typing import List, Dict, Any
 from sqlalchemy import or_
 from celery import shared_task
-from celery.utils.log import get_task_logger
 import json
 
 from src.sentiment.analyzer import SentimentAnalyzer
@@ -15,7 +14,7 @@ from src.storage.redis_client import get_redis_client
 from config import get_config
 from src.monitor.logger import sentiment_logger
 
-logger = get_task_logger(__name__)
+from src.monitor.logger import sentiment_logger as logger
 config = get_config()
 
 # Redis 连接（用于状态存储）

@@ -64,15 +64,16 @@ class Logger:
             # 彩色格式（仅用于控制台）
             Logger._color_formatter = colorlog.ColoredFormatter(
                    fmt='[%(log_color)s%(levelname)s%(reset)s] '
-                       '[%(cyan)s%(name)s%(reset)s] - '
+                       '[%(cyan)s%(name)s%(reset)s] '
+                       '[%(cyan)sPID:%(process)d%(reset)s] - '
                        '%(log_color)s%(message)s',
                    datefmt='%Y-%m-%d %H:%M:%S',
                    log_colors=COLOR_CONFIG
                )
-            
+
             # 普通格式（用于文件和控制台无 colorlog 时）
             Logger._normal_formatter = logging.Formatter(
-                fmt='[%(asctime)s.%(msecs)03d] [%(levelname)s] [%(name)s] - %(message)s',
+                fmt='[%(asctime)s.%(msecs)03d] [%(levelname)s] [%(name)s] [%(process)d] - %(message)s',
                 datefmt='%Y-%m-%d %H:%M:%S'
             )
         

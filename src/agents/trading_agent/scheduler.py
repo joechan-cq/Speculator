@@ -5,7 +5,6 @@ TradingAgent 调用此模块将唤醒请求持久化到数据库，
 """
 import json
 import uuid
-import logging
 from datetime import datetime
 from typing import Any, Dict, Optional
 
@@ -14,7 +13,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .database.schedule_models import WakeupTask
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 DEFAULT_DB_URL = "sqlite:///data/trading_agent.sqlite"
 

@@ -4,7 +4,6 @@
 """
 from datetime import datetime
 from celery import shared_task
-from celery.utils.log import get_task_logger
 import json
 from typing import cast
 
@@ -13,7 +12,7 @@ from src.collector.collect_task_config_service import TaskConfigService
 from src.storage.redis_client import get_redis_client
 from config import get_config
 
-logger = get_task_logger(__name__)
+from src.monitor.logger import collector_logger as logger
 config = get_config()
 
 # Redis 连接（用于状态存储）

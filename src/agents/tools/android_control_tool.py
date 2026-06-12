@@ -6,7 +6,6 @@ Android 设备控制工具 - 提供屏幕截图、点击、输入、滑动等操
 """
 
 from typing import Any, Dict, Optional
-import logging
 import time
 import base64
 import io
@@ -15,7 +14,7 @@ from ..base_tool import BaseTool
 from ...executor.mobile_control.device_controller import DeviceController
 from config import get_config
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 config = get_config()
 
 
