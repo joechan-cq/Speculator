@@ -261,6 +261,9 @@ function startVideo() {
   _spsNal = null
   _ppsNal = null
   _frameTs = 0
+  // Mark active synchronously so the deviceConnected watcher's !videoActive guard
+  // prevents a second startVideo() call before the WebSocket onopen fires.
+  videoActive.value = true
 
   decoder = new VideoDecoder({
     output(frame) {
@@ -285,7 +288,7 @@ function startVideo() {
   videoWs.binaryType = 'arraybuffer'
 
   videoWs.onopen = () => {
-    videoActive.value = true
+    // videoActive is already set to true synchronously in startVideo()
   }
 
   videoWs.onmessage = ev => {

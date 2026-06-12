@@ -156,6 +156,7 @@ class SimpleTaskScheduler:
                     sa_update(SentimentTaskConfig)
                     .where(SentimentTaskConfig.id == task.id)
                     .values(next_run=new_next_run)
+                    .execution_options(synchronize_session=False)
                 )
                 task.next_run = new_next_run  # type: ignore[assignment]
                 session.expunge(task)  # detach before commit so attributes aren't expired
@@ -175,6 +176,7 @@ class SimpleTaskScheduler:
                     sa_update(CollectorTaskConfig)
                     .where(CollectorTaskConfig.id == task.id)
                     .values(next_run=new_next_run)
+                    .execution_options(synchronize_session=False)
                 )
                 task.next_run = new_next_run  # type: ignore[assignment]
                 session.expunge(task)  # detach before commit so attributes aren't expired
@@ -193,6 +195,7 @@ class SimpleTaskScheduler:
                     sa_update(DailyReportConfig)
                     .where(DailyReportConfig.id == task.id)
                     .values(next_run=new_next_run)
+                    .execution_options(synchronize_session=False)
                 )
                 task.next_run = new_next_run  # type: ignore[assignment]
                 session.expunge(task)  # detach before commit so attributes aren't expired
