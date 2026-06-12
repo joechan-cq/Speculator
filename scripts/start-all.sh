@@ -69,6 +69,9 @@ cleanup() {
     [[ -n $WORKER_PID ]] && pkill -9 -P "$WORKER_PID" 2>/dev/null || true
     pkill -9 -f "uvicorn.*services.api.app" 2>/dev/null
     pkill -9 -f "vite.*frontend" 2>/dev/null
+    # uvicorn --reload 的 worker 子进程通过 multiprocessing.spawn 启动，命令行不含 "uvicorn"，需通过端口清理
+    STALE=$(lsof -ti :8188 2>/dev/null)
+    [[ -n $STALE ]] && kill -9 $STALE 2>/dev/null || true
     
     echo ""
     echo "✅ 所有服务已停止"
