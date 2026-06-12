@@ -158,15 +158,6 @@ async def video_ws(websocket: WebSocket):
         "height": service._video_height,
     }))
 
-    # If there is a cached keyframe (e.g. page reload while streaming),
-    # send it immediately so the frontend gets a picture right away.
-    if service._last_keyframe_packet:
-        got_keyframe = True
-        try:
-            queue.put_nowait(service._last_keyframe_packet)
-        except asyncio.QueueFull:
-            pass
-
     try:
         while True:
             # Use a timeout so we can send periodic pings even when there are
