@@ -729,7 +729,33 @@ class ReActAgent(ABC):
                 role="assistant",
                 content=response.get("content", "")
             )
-    
+
+    async def _call_llm_stream(self, tools: Optional[List[Dict[str, Any]]] = None):
+        """
+        流式调用 LLM
+
+        Yields:
+            {"type": "content_delta", "delta": "..."}  — 文本片段
+            {"type": "llm_done", "message": AgentMessage, "usage": {...}}  — 完成
+        """
+        messages = [msg.to_dict() for msg in self._messages]
+        if tools is None:
+            tools = self.get_available_tools()
+
+        async for event in self.llm_client.chat_with_tools_stream(messages=messages, tools=tools):
+            if event["type"] == "content_delta":
+                yield event
+            elif event["type"] == "result":
+                usage = event.get("usage", {})
+                self._last_usage = usage
+                tool_calls = event.get("tool_calls")
+                content = event.get("content", "")
+                if tool_calls:
+                    message = AgentMessage(role="assistant", tool_calls=tool_calls)
+                else:
+                    message = AgentMessage(role="assistant", content=content)
+                yield {"type": "llm_done", "message": message, "usage": usage}
+
     async def execute_stream(
         self,
         user_input: str,

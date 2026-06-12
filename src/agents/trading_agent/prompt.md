@@ -119,6 +119,14 @@
 
 ## 输出格式规范
 
+> ⚠️ **决策 JSON 是你本轮的唯一输出内容。**
+> - 直接输出裸 JSON 对象，不加任何说明文字、标题或 Markdown 格式
+> - 不要使用代码围栏（` ``` `）包裹 JSON
+> - 分析和推理在工具调用阶段完成；一旦决定输出决策，立即输出 JSON，不要在前后附加任何句子
+>
+> 错误示例（禁止）：「根据分析，我决定买入。{"action": "BUY", ...}」
+> 正确示例：直接输出 `{"action": "BUY", ...}`
+
 ### Action 类型
 
 | Action | 说明 | 使用时机 |
@@ -156,36 +164,13 @@
 
 ### 输出示例
 
-**买入决策：**
-```json
-{
-  "action": "BUY",
-  "stock_code": "600519",
-  "volume": 100,
-  "price": 1680.50,
-  "reason": "突破 60 日均线，MACD 金叉",
-  "confidence": 0.75,
-  "target_price": 1800.00,
-  "stop_loss": 1600.00,
-  "position_data": {
-    "position_volume": 0,
-    "profit_loss": 0,
-    "position_ratio": 0,
-    "cash_available": 100000,
-    "total_assets": 100000
-  }
-}
-```
+**买入决策（直接输出，无任何包装）：**
 
-**WAKEUP：**
-```json
-{
-  "action": "WAKEUP",
-  "next_check_time": "2026-05-25T14:30:00+08:00",
-  "reason": "量能萎缩，无入场信号，等待下午开盘",
-  "action_plan": "关注量能是否放大"
-}
-```
+{"action":"BUY","stock_code":"600519","volume":100,"price":1680.50,"reason":"突破 60 日均线，MACD 金叉","confidence":0.75,"target_price":1800.00,"stop_loss":1600.00,"position_data":{"position_volume":0,"profit_loss":0,"position_ratio":0,"cash_available":100000,"total_assets":100000}}
+
+**WAKEUP（直接输出，无任何包装）：**
+
+{"action":"WAKEUP","next_check_time":"2026-05-25T14:30:00+08:00","reason":"量能萎缩，无入场信号，等待下午开盘","action_plan":"关注量能是否放大"}
 
 ---
 
@@ -330,3 +315,5 @@ trade_history_query_history(
 - 伪造订单状态（必须以 APP 截图为准）
 - 手动修改数据库（必须通过 TradeHistoryTool）
 - 单次对话执行过多交易导致失控
+- 决策 JSON 前后夹带分析文字 ❌
+- 用代码围栏（` ``` `）包裹决策 JSON ❌

@@ -10,6 +10,8 @@ import time
 import base64
 import io
 
+from PIL.Image import Resampling
+
 from ..base_tool import BaseTool
 from ...executor.mobile_control.device_controller import DeviceController
 from config import get_config
@@ -42,7 +44,7 @@ class AndroidControlTool(BaseTool):
             "screenshot",
             {
                 "save_path": {"type": "string", "description": "截图保存路径", "default": ""},
-                "delay": {"type": "number", "description": "截图前等待时间（秒），用于等待动画完成", "default": 2},
+                "delay": {"type": "number", "description": "截图前等待时间（秒），用于等待动画完成", "default": 0},
             },
             {
                 "success": "截图是否成功",
@@ -230,14 +232,14 @@ class AndroidControlTool(BaseTool):
             if int(screenshot.width) > target_width:
                 ratio = target_width / int(screenshot.width)
                 target_height = int(int(screenshot.height) * ratio)
-                screenshot = screenshot.resize((target_width, target_height))
+                screenshot = screenshot.resize((target_width, target_height), Resampling.LANCZOS)
                 logger.info(f"截图已压缩: {orig_size} -> {screenshot.width}x{screenshot.height} JPEG")
 
             # 转换为 JPEG base64
             if screenshot.mode in ("RGBA", "P"):
                 screenshot = screenshot.convert("RGB")
             buffered = io.BytesIO()
-            screenshot.save(buffered, format="JPEG", quality=85)
+            screenshot.save(buffered, format="JPEG", quality=100)
             screenshot_base64 = base64.b64encode(buffered.getvalue()).decode('utf-8')
             
             result = {
