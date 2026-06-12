@@ -6,7 +6,7 @@ import asyncio
 import json
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
-from pydantic import BaseModel  # kept for ConnectRequest
+from pydantic import BaseModel
 
 from services.services.trading_service import get_trading_service
 from src.monitor.logger import services_logger
@@ -38,7 +38,8 @@ async def connect_device(req: ConnectRequest):
 @router.post("/device/disconnect")
 async def disconnect_device():
     service = get_trading_service()
-    service.disconnect_device()
+    # disconnect_device() is blocking (joins video thread); run in thread pool
+    await asyncio.to_thread(service.disconnect_device)
     return {"success": True}
 
 
@@ -77,7 +78,8 @@ async def get_logs():
 
 
 @router.delete("/history")
-async def clear_history(scope: str = Query("logs", description="logs | decisions | all")):
+async def clear_history(scope: str = Query("logs",
+                                           description="logs | decisions | all")):
     service = get_trading_service()
     result = service.clear_history(scope)
     return result
@@ -85,82 +87,135 @@ async def clear_history(scope: str = Query("logs", description="logs | decisions
 
 @router.post("/reset")
 async def reset_agent():
-    """重置 Agent 所有状态：清空全部决策、订单、盈亏快照、唤醒任务及日志"""
     service = get_trading_service()
     result = service.clear_history("all")
     return result
 
 
 # ------------------------------------------------------------------
-# Video WebSocket — forwards raw H.264 NAL bytes from scrcpy
+# Video WebSocket
+#
+# Protocol (server → client):
+#   Text: {"type": "meta",   "width": N, "height": N}   — sent on open
+#   Text: {"type": "ping"}                               — keepalive every 5s
+#   Text: {"type": "error",  "message": "..."}          — stream error
+#   Bytes: raw H.264 Annex-B data                       — video frames
+#
+# The frontend should ignore unknown message types. If the server sends
+# {"type": "error"} the client should treat the device as disconnected.
 # ------------------------------------------------------------------
 
 @router.websocket("/video")
 async def video_ws(websocket: WebSocket):
     await websocket.accept()
     service = get_trading_service()
-    queue: asyncio.Queue = asyncio.Queue(maxsize=60)
 
+    # Queue used to pass data from video thread → event loop → WebSocket.
+    # None is a sentinel that means "stream error, close with error message".
+    queue: asyncio.Queue = asyncio.Queue(maxsize=60)
+    error_message: list = []   # holds the error string when sentinel arrives
+
+    # Track whether we have received a keyframe yet; drop frames until then
+    # so the decoder always starts from a clean state.
     got_keyframe = False
 
-    def on_frame_sync(data: bytes) -> None:
+    def on_frame(data: bytes) -> None:
+        """Called in the event loop via call_soon_threadsafe."""
         nonlocal got_keyframe
         if not got_keyframe:
-            # Wait for a fresh keyframe — data starts with SPS (NAL type 7) when config is prepended
-            is_key = len(data) > 4 and data[0:4] == b'\x00\x00\x00\x01' and (data[4] & 0x1f) in (5, 7)
-            if not is_key:
+            # Wait for a keyframe before sending anything.
+            # The combined SPS+PPS+IDR packet starts with the SPS start code.
+            if not _is_keyframe_start(data):
                 return
             got_keyframe = True
         try:
             queue.put_nowait(data)
         except asyncio.QueueFull:
-            # If queue is full, drop oldest frame to make room for keyframe
+            # Drop oldest non-keyframe to make room; always accept keyframes
             try:
                 queue.get_nowait()
                 queue.put_nowait(data)
             except Exception:
                 pass
 
-    err_msg: list = []
-
-    def on_stream_error_sync(msg: str) -> None:
-        err_msg.clear()
-        err_msg.append(msg)
+    def on_error(msg: str) -> None:
+        """Called in the event loop via call_soon_threadsafe."""
+        error_message.clear()
+        error_message.append(msg)
         try:
-            queue.put_nowait(None)  # sentinel: triggers error notification in recv loop
+            queue.put_nowait(None)  # sentinel
         except asyncio.QueueFull:
             pass
 
-    service.add_video_callback(on_frame_sync)
-    service.add_video_error_callback(on_stream_error_sync)
+    service.add_video_callback(on_frame)
+    service.add_video_error_callback(on_error)
     services_logger.info("视频 WebSocket 已连接")
 
-    # Send metadata so frontend can configure decoder with correct dimensions
-    meta = json.dumps({
+    # Send stream metadata so the frontend can configure WebCodecs
+    await websocket.send_text(json.dumps({
         "type": "meta",
         "width": service._video_width,
         "height": service._video_height,
-    })
-    await websocket.send_text(meta)
+    }))
+
+    # If there is a cached keyframe (e.g. page reload while streaming),
+    # send it immediately so the frontend gets a picture right away.
+    if service._last_keyframe_packet:
+        got_keyframe = True
+        try:
+            queue.put_nowait(service._last_keyframe_packet)
+        except asyncio.QueueFull:
+            pass
 
     try:
         while True:
-            data = await queue.get()
-            if data is None:
+            # Use a timeout so we can send periodic pings even when there are
+            # no video frames (e.g. static screen).  The ping also lets us
+            # detect a dead WebSocket connection without waiting for a frame.
+            try:
+                item = await asyncio.wait_for(queue.get(), timeout=5.0)
+            except asyncio.TimeoutError:
+                # Send ping to check if the client is still alive
+                try:
+                    await websocket.send_text(json.dumps({"type": "ping"}))
+                except Exception:
+                    break  # client disconnected
+                continue
+
+            if item is None:
+                # Stream error sentinel — notify client then close
                 await websocket.send_text(json.dumps({
                     "type": "error",
-                    "message": err_msg[0] if err_msg else "视频流已断开",
+                    "message": error_message[0] if error_message else "视频流已断开",
                 }, ensure_ascii=False))
                 break
-            await websocket.send_bytes(data)
+
+            await websocket.send_bytes(item)
+
     except WebSocketDisconnect:
         pass
     except Exception as e:
         services_logger.error(f"视频 WebSocket 错误：{e}")
     finally:
-        service.remove_video_callback(on_frame_sync)
-        service.remove_video_error_callback(on_stream_error_sync)
+        service.remove_video_callback(on_frame)
+        service.remove_video_error_callback(on_error)
         services_logger.info("视频 WebSocket 已断开")
+
+
+def _is_keyframe_start(data: bytes) -> bool:
+    """Return True if data starts with SPS (NAL type 7) or IDR (NAL type 5)
+    preceded by a 3- or 4-byte Annex-B start code."""
+    if len(data) < 5:
+        return False
+    # 4-byte start code: 00 00 00 01
+    if data[:4] == b"\x00\x00\x00\x01":
+        nal_type = data[4] & 0x1F
+        return nal_type in (5, 7)
+    # 3-byte start code: 00 00 01
+    if data[:3] == b"\x00\x00\x01":
+        nal_type = data[3] & 0x1F
+        return nal_type in (5, 7)
+    return False
 
 
 # ------------------------------------------------------------------
@@ -173,7 +228,7 @@ async def logs_stream_ws(websocket: WebSocket):
     service = get_trading_service()
     queue: asyncio.Queue = asyncio.Queue(maxsize=200)
 
-    # push existing logs first
+    # Push existing logs first
     for log in service.get_logs():
         await websocket.send_text(json.dumps(log, ensure_ascii=False))
 
@@ -187,8 +242,15 @@ async def logs_stream_ws(websocket: WebSocket):
     services_logger.info("日志流 WebSocket 已连接")
     try:
         while True:
-            log = await queue.get()
-            await websocket.send_text(json.dumps(log, ensure_ascii=False))
+            try:
+                log = await asyncio.wait_for(queue.get(), timeout=30.0)
+                await websocket.send_text(json.dumps(log, ensure_ascii=False))
+            except asyncio.TimeoutError:
+                # Keepalive — verify the client is still connected
+                try:
+                    await websocket.send_text(json.dumps({"type": "ping"}))
+                except Exception:
+                    break
     except WebSocketDisconnect:
         pass
     except Exception as e:

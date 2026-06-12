@@ -187,10 +187,15 @@ async function refreshDevices() {
 }
 
 async function connectDevice() {
-  if (!selectedSerial.value) return
+  if (!selectedSerial.value || connecting.value) return
   connecting.value = true
+  stopVideo()  // clean up any previous session
   try {
-    const res = await request({ url: '/trading/device/connect', method: 'post', data: { serial: selectedSerial.value } })
+    const res = await request({
+      url: '/trading/device/connect',
+      method: 'post',
+      data: { serial: selectedSerial.value },
+    })
     if (res.success) {
       deviceConnected.value = true
       connectedSerial.value = selectedSerial.value
@@ -199,40 +204,64 @@ async function connectDevice() {
     } else {
       toast({ title: res.error || '连接失败', variant: 'destructive' })
     }
-  } catch (e) { toast({ title: e.message || '连接失败', variant: 'destructive' }) }
-  finally { connecting.value = false }
+  } catch (e) {
+    toast({ title: e.message || '连接失败', variant: 'destructive' })
+  } finally {
+    connecting.value = false
+  }
 }
 
 async function disconnectDevice() {
+  // Stop video first so the WebSocket closes cleanly before the backend tears down
   stopVideo()
-  await request({ url: '/trading/device/disconnect', method: 'post' }).catch(() => {})
+  deviceConnected.value = false
+  connectedSerial.value = null
+  try {
+    await request({ url: '/trading/device/disconnect', method: 'post' })
+  } catch {}
+}
+
+// Mark device as disconnected and stop video — called from multiple error paths
+function handleDeviceDisconnect(reason) {
+  if (reason) toast({ title: reason, variant: 'destructive' })
+  stopVideo()
   deviceConnected.value = false
   connectedSerial.value = null
 }
 
-// ---- Video (WebCodecs) ----
+// ---- Video (WebCodecs H.264 decoder) ----
 const videoCanvas = ref(null)
-const videoActive = ref(false)
-const videoReady = ref(false)
+const videoActive = ref(false)   // true while WebSocket is open
+const videoReady = ref(false)    // true once first frame is rendered
 const webCodecsSupported = ref(typeof VideoDecoder !== 'undefined')
+
 let videoWs = null
 let decoder = null
 let ctx2d = null
+// H.264 decoder state
 let _configured = false
 let _videoWidth = 720
 let _videoHeight = 1280
-let _spsNal = null   // raw SPS bytes (no start code)
-let _ppsNal = null   // raw PPS bytes (no start code)
-let _frameTs = 0     // monotonic timestamp counter (microseconds)
+let _spsNal = null   // raw SPS bytes (without start code)
+let _ppsNal = null   // raw PPS bytes (without start code)
+let _frameTs = 0     // synthetic monotonic PTS (microseconds)
 
 function startVideo() {
-  if (!webCodecsSupported.value) { toast({ title: '需要 Chrome 94+', variant: 'warning' }); return }
+  if (!webCodecsSupported.value) {
+    toast({ title: '需要 Chrome 94+ 才能解码视频', variant: 'warning' })
+    return
+  }
+
+  // Always clean up previous session before starting a new one
+  _teardownVideo()
+
   _configured = false
   _videoWidth = 720
   _videoHeight = 1280
   _spsNal = null
   _ppsNal = null
   _frameTs = 0
+
   decoder = new VideoDecoder({
     output(frame) {
       const c = videoCanvas.value
@@ -246,44 +275,79 @@ function startVideo() {
       frame.close()
       videoReady.value = true
     },
-    error(e) { console.warn('VideoDecoder error:', e); _configured = false },
+    error(e) {
+      console.warn('[video] VideoDecoder error:', e)
+      _configured = false
+    },
   })
+
   videoWs = new WebSocket(wsUrl('/api/trading/video'))
   videoWs.binaryType = 'arraybuffer'
+
+  videoWs.onopen = () => {
+    videoActive.value = true
+  }
+
   videoWs.onmessage = ev => {
     if (typeof ev.data === 'string') {
-      try {
-        const msg = JSON.parse(ev.data)
-        if (msg.type === 'meta') {
-          if (msg.width) _videoWidth = msg.width
-          if (msg.height) _videoHeight = msg.height
-        } else if (msg.type === 'error') {
-          toast({ title: msg.message || '视频流已断开', variant: 'destructive' })
-          videoActive.value = false
-          videoReady.value = false
-        }
-      } catch {}
+      // JSON control message
+      let msg
+      try { msg = JSON.parse(ev.data) } catch { return }
+
+      if (msg.type === 'meta') {
+        if (msg.width) _videoWidth = msg.width
+        if (msg.height) _videoHeight = msg.height
+      } else if (msg.type === 'error') {
+        // Server-side stream error (e.g. device unplugged)
+        handleDeviceDisconnect(msg.message || '视频流已断开')
+      }
+      // 'ping' and unknown types: ignore
       return
     }
+
+    // Binary data → H.264 frame
     feedFrame(new Uint8Array(ev.data))
   }
-  videoWs.onclose = () => {
+
+  videoWs.onclose = ev => {
+    // Only show a toast for unexpected closes (not triggered by stopVideo / handleDeviceDisconnect)
     if (videoActive.value) {
       toast({ title: '视频连接已断开', variant: 'destructive' })
+      deviceConnected.value = false
+      connectedSerial.value = null
     }
     videoActive.value = false
     videoReady.value = false
   }
-  videoWs.onerror = () => toast({ title: '视频连接失败', variant: 'destructive' })
-  videoActive.value = true
+
+  videoWs.onerror = () => {
+    // onerror is always followed by onclose; only show toast if still active
+    if (videoActive.value) {
+      toast({ title: '视频连接失败', variant: 'destructive' })
+    }
+  }
 }
 
 function stopVideo() {
-  videoWs?.close(); videoWs = null
-  try { decoder?.close() } catch {}; decoder = null
-  if (ctx2d && videoCanvas.value) ctx2d.clearRect(0, 0, videoCanvas.value.width, videoCanvas.value.height)
+  // Close WebSocket — will trigger onclose, but videoActive is already false so no toast
   videoActive.value = false
   videoReady.value = false
+  if (videoWs) {
+    videoWs.onclose = null  // suppress the onclose toast
+    videoWs.onerror = null
+    videoWs.onmessage = null
+    videoWs.close()
+    videoWs = null
+  }
+  _teardownVideo()
+}
+
+function _teardownVideo() {
+  try { decoder?.close() } catch {}
+  decoder = null
+  if (ctx2d && videoCanvas.value) {
+    ctx2d.clearRect(0, 0, videoCanvas.value.width, videoCanvas.value.height)
+  }
   ctx2d = null
   _configured = false
   _spsNal = null
@@ -394,9 +458,11 @@ function feedFrame(data) {
 
 watch(deviceConnected, v => {
   if (v) {
+    // Start video if it isn't already running (e.g. page reload while connected)
     if (!videoActive.value) startVideo()
   } else {
-    _configured = false
+    // Device disconnected — always clean up video (stopVideo is idempotent)
+    stopVideo()
   }
 })
 
@@ -443,6 +509,7 @@ function startLogStream() {
   logWs.onmessage = ev => {
     try {
       const log = JSON.parse(ev.data)
+      if (log.type === 'ping') return  // server keepalive, ignore
       logs.value.push(log)
       if (logs.value.length > 500) logs.value.splice(0, logs.value.length - 500)
       if (autoScroll.value) scrollToBottom()
@@ -476,6 +543,9 @@ async function fetchStatus() {
   if (d.device_connected && !deviceConnected.value) {
     deviceConnected.value = true
     connectedSerial.value = d.device_serial || null
+  } else if (!d.device_connected && deviceConnected.value) {
+    deviceConnected.value = false
+    connectedSerial.value = null
   }
 }
 

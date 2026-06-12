@@ -96,6 +96,10 @@ async def startup_event():
     # 初始化 Celery 配置（确保 API 服务使用正确的 Redis broker）
     from services.celery_config import celery_app
     services_logger.info("Celery 应用已初始化")
+
+    # 向 TradingService 注入当前事件循环，供跨线程回调使用
+    from services.services.trading_service import get_trading_service
+    get_trading_service().set_event_loop(asyncio.get_event_loop())
     
     # 使用 src 层的系统初始化模块
     from src.system_init import SystemInitializer
@@ -148,10 +152,10 @@ async def shutdown_event():
     """应用关闭时执行"""
     services_logger.info("Speculator API 服务关闭")
 
-    # 断开 scrcpy 设备连接，避免 drain 线程阻塞在死掉的 ADB socket 上
+    # 断开 scrcpy 设备连接（在线程池中运行，避免 join 阻塞 event loop）
     try:
         from services.services.trading_service import get_trading_service
-        get_trading_service().disconnect_device()
+        await asyncio.to_thread(get_trading_service().disconnect_device)
     except Exception:
         pass
 
