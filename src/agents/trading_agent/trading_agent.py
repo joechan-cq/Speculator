@@ -198,17 +198,17 @@ def load_system_prompt() -> str:
 class TradingAgent(BaseAnalystAgent):
     """
     交易 Agent
-    
+
     在 BaseAnalystAgent 的基础上增加了：
     - AndroidControlTool：用于控制 Android 设备执行交易操作
     - TradeHistoryTool：用于保存和查询交易记录
     - 单次对话完整流程（保持对话记忆）
-    
+
     适用于：
     - 股票分析和决策
     - 自动化交易执行
     """
-    
+
     name = "trading_agent"
     description = "交易 Agent，具备股票分析能力和 Android 设备控制能力，可以执行自动化交易"
     
@@ -280,7 +280,7 @@ class TradingAgent(BaseAnalystAgent):
         # 本次 session 内风控通过的交易次数（防止 LLM 漏写库时频率失控）
         self._session_trade_count = 0
 
-        # 加载 skills 知识库
+        # 加载 skills 知识库（会在 _build_system_message 中注入）
         self.skills_knowledge = self._load_skills()
         
         # 初始化唤醒写入器（只写 DB，执行由 WakeupService 负责）
@@ -932,25 +932,27 @@ class TradingAgent(BaseAnalystAgent):
             logger.warning(f"自动保存决策失败（不影响交易执行）：{e}")
 
     def _load_skills(self) -> str:
-        """
-        加载 skills 知识库
-        
-        Returns:
-            知识库内容字符串
-        """
+        """加载 trading_agent/skills/ 下所有 .md 文件。"""
         skills_path = Path(__file__).parent / "skills"
         knowledge = ""
-        
+
         if skills_path.exists():
-            for skill_file in skills_path.glob("*.md"):
+            for skill_file in sorted(skills_path.glob("*.md")):
                 try:
                     with open(skill_file, 'r', encoding='utf-8') as f:
                         knowledge += f"\n# {skill_file.name}\n{f.read()}\n"
-                    logger.info(f"已加载 skills 知识库：{skill_file.name}")
+                    logger.info(f"已加载 skill：{skill_file.name}")
                 except Exception as e:
-                    logger.warning(f"加载 skills 知识库失败：{skill_file.name}，{e}")
-        
+                    logger.warning(f"加载 skill 失败：{skill_file.name}，{e}")
+
         return knowledge
+
+    def _build_system_message(self) -> str:
+        """在父类 system message 基础上追加 trading_agent/skills/ 知识库。"""
+        msg = super()._build_system_message()
+        if self.skills_knowledge:
+            msg = f"{msg}\n\n{self.skills_knowledge}"
+        return msg
 
 
 def create_trading_agent(
