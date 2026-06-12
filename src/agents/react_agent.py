@@ -255,7 +255,14 @@ class ReActAgent(ABC):
                     param_type = type_map.get(param.annotation, "string")
 
                 is_required = param.default == inspect.Parameter.empty
-                description = param_desc.get(param_name, f"{param_name} 参数")
+                param_info = param_desc.get(param_name, f"{param_name} 参数")
+                if isinstance(param_info, dict):
+                    description = param_info.get("description", f"{param_name} 参数")
+                    # 如果 Python 类型注解缺失，优先用 schema 中声明的类型
+                    if param.annotation == inspect.Parameter.empty and "type" in param_info:
+                        param_type = param_info["type"]
+                else:
+                    description = param_info
 
                 parameters["properties"][param_name] = {
                     "type": param_type,
