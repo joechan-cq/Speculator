@@ -15,6 +15,7 @@ from datetime import datetime, timezone, timedelta
 
 from ..base_analyst_agent import BaseAnalystAgent
 from ..tools import AndroidControlTool
+from ..llm_client import log_token_usage
 from .risk_validator import RiskValidator
 from .trade_history_tool import TradeHistoryTool
 
@@ -506,7 +507,8 @@ class TradingAgent(BaseAnalystAgent):
             AgentMessage(role="user", content=initial_prompt)
         ]
 
-        logger.info(f"已初始化对话，消息数：{len(self._messages)}")
+        session_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
+        logger.info(f"已初始化对话，消息数：{len(self._messages)}，session_id：{session_id}")
 
         iteration = 0
         tool_calls_history = []
@@ -514,6 +516,9 @@ class TradingAgent(BaseAnalystAgent):
         consecutive_tool_errors = 0
         total_tool_calls = 0         # 本次 session 累计工具调用次数
         budget_warning_sent = False  # 80% 预算警告只发一次
+        _prev_prompt = 0
+        _cumul_prompt = 0
+        _cumul_completion = 0
 
         while iteration < max_iterations:
             iteration += 1
@@ -536,6 +541,21 @@ class TradingAgent(BaseAnalystAgent):
                 elif llm_event["type"] == "llm_done":
                     response = llm_event["message"]
                     self._last_usage = llm_event.get("usage", {})
+
+            _u = self._last_usage or {}
+            if _u:
+                _p = _u.get("prompt_tokens", 0)
+                _c = _u.get("completion_tokens", 0)
+                _delta_prompt = _p - _prev_prompt
+                _prev_prompt = _p
+                _cumul_prompt += _delta_prompt
+                _cumul_completion += _c
+                log_token_usage(
+                    f"trading_iteration_{iteration}", self.llm_client.model, _u,
+                    session_id=session_id,
+                    delta_prompt=_delta_prompt,
+                    cumul_total=_cumul_prompt + _cumul_completion,
+                )
 
             if thinking_content.strip():
                 logger.info(f"LLM 思考内容（第 {iteration} 轮）：\n{thinking_content[:500]}")

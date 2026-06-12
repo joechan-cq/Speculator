@@ -637,11 +637,7 @@ onMounted(async () => {
       await new Promise(r => setTimeout(r, 1000))
     }
   }
-  try {
-    const res = await request({ url: '/trading/logs', method: 'get' })
-    logs.value = res.logs || []
-  } catch {}
-  startLogStream()
+  startLogStream()  // WebSocket 会先推历史日志再推实时更新，无需单独 REST 预取
   statusTimer = setInterval(async () => { try { await fetchStatus() } catch {} }, 5000)
 })
 
