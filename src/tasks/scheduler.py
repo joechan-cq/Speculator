@@ -158,6 +158,7 @@ class SimpleTaskScheduler:
                     .values(next_run=new_next_run)
                 )
                 task.next_run = new_next_run  # type: ignore[assignment]
+                session.expunge(task)  # detach before commit so attributes aren't expired
                 sentiment_to_submit.append(task)
 
             for task in session.query(CollectorTaskConfig).filter(
@@ -176,6 +177,7 @@ class SimpleTaskScheduler:
                     .values(next_run=new_next_run)
                 )
                 task.next_run = new_next_run  # type: ignore[assignment]
+                session.expunge(task)  # detach before commit so attributes aren't expired
                 collector_to_submit.append(task)
 
             for task in session.query(DailyReportConfig).filter(
@@ -193,6 +195,7 @@ class SimpleTaskScheduler:
                     .values(next_run=new_next_run)
                 )
                 task.next_run = new_next_run  # type: ignore[assignment]
+                session.expunge(task)  # detach before commit so attributes aren't expired
                 daily_to_submit.append(task)
 
             session.commit()  # 在提交 Celery 之前确保 next_run 已写入 DB
