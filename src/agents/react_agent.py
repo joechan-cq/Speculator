@@ -7,7 +7,6 @@ from typing import Any, Dict, List, Optional, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
-import logging
 from abc import ABC
 
 import asyncio
@@ -18,7 +17,7 @@ from .llm_client import LLMClient, get_llm_client, log_token_usage
 from .session_log import create_session_log, finish_session_log, add_session_event
 from ..monitor.logger import get_agent_logger
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 agent_logger = get_agent_logger()
 
 

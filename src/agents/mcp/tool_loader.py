@@ -5,12 +5,11 @@ MCP Tool Loader - MCP 工具加载器
 """
 
 from typing import Any, Dict, List, Callable, Optional
-import logging
 
 from .client import MCPClient
 from .mcp_tool import MCPToolConfig
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class MCPToolInfo:

@@ -6,12 +6,11 @@ Industry Tool
 """
 
 from typing import Any, Dict
-import logging
 
 from ..base_tool import BaseTool
 from ...market_data.industry_data import IndustryDataService
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class IndustryTool(BaseTool):

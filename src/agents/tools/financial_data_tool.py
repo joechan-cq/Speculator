@@ -7,12 +7,11 @@ Financial Data Tool
 
 from typing import Any, Dict, List, Optional
 import pandas as pd
-import logging
 
 from ..base_tool import BaseTool
 from ...market_data.financial_data import FinancialDataService
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class FinancialDataTool(BaseTool):

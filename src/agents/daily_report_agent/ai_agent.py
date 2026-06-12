@@ -4,13 +4,12 @@
 """
 
 from typing import Any, Dict, Optional, List
-import logging
 
 from ..base_analyst_agent import BaseAnalystAgent
 from ..llm_client import LLMClient
 from .prompts import DAILY_REPORT_PROMPT
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class DailyReportAgent(BaseAnalystAgent):

@@ -7,12 +7,11 @@ Valuation Tool
 
 from typing import Any, Dict, List, Optional
 import pandas as pd
-import logging
 
 from ..base_tool import BaseTool
 from ...market_data.valuation_data import ValuationDataService
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class ValuationTool(BaseTool):

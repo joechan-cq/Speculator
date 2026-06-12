@@ -4,7 +4,6 @@ Agent 日志服务
 """
 
 from typing import Dict, List, Optional, Any
-import logging
 import json
 from datetime import datetime, timedelta
 

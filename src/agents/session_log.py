@@ -1,10 +1,9 @@
 """
 Agent 会话日志 - 写入数据库
 """
-import logging
 from datetime import datetime
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 def create_session_log(session_id: str, agent_name: str, initial_prompt: str):

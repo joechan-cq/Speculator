@@ -4,40 +4,16 @@ LLM 客户端封装 - 基于 OpenAI SDK
 """
 
 import os
-import logging
-from pathlib import Path
-from logging.handlers import TimedRotatingFileHandler
 from typing import Any, Dict, List, Optional, AsyncGenerator
 import asyncio
 
 import openai
 from openai import AsyncOpenAI
 
-logger = logging.getLogger(__name__)
-
-# 专用 token 用量 logger（写入 logs/token_usage/token_usage.log）
-_token_usage_logger: Optional[logging.Logger] = None
+from src.monitor.logger import agent_logger as logger, token_usage_logger as _token_usage_logger
 
 
-def _get_token_usage_logger() -> logging.Logger:
-    global _token_usage_logger
-    if _token_usage_logger is not None:
-        return _token_usage_logger
-    _token_usage_logger = logging.getLogger('token_usage')
-    if not _token_usage_logger.handlers:
-        log_dir = Path("logs/token_usage")
-        log_dir.mkdir(parents=True, exist_ok=True)
-        handler = TimedRotatingFileHandler(
-            filename=log_dir / "token_usage.log",
-            when='D', interval=1, backupCount=30, encoding='utf-8'
-        )
-        handler.setFormatter(logging.Formatter(
-            fmt='[%(asctime)s.%(msecs)03d] %(message)s',
-            datefmt='%Y-%m-%d %H:%M:%S'
-        ))
-        _token_usage_logger.addHandler(handler)
-        _token_usage_logger.setLevel(logging.INFO)
-        _token_usage_logger.propagate = False
+def _get_token_usage_logger():
     return _token_usage_logger
 
 

@@ -14,13 +14,12 @@ TradingService — 交易 Agent 后端单例
 """
 import asyncio
 import json
-import logging
 from datetime import datetime
 from typing import Optional, List, Dict, Any, Callable, cast
 
 from src.storage.redis_client import get_redis_client
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import services_logger as logger
 
 _REDIS_DB = 3
 _LOG_KEY = "trading:logs"

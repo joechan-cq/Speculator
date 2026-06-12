@@ -5,9 +5,8 @@
 from typing import List, Dict, Any
 from datetime import datetime
 from sqlalchemy import desc, case
-import logging
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
 from .models import Decision, RiskValidation, KeyEvent, OrderStatus, PnlSnapshot, PnlPosition

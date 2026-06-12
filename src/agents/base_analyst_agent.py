@@ -6,7 +6,6 @@
 """
 
 from typing import Any, Optional, List
-import logging
 
 from .react_agent import ReActAgent, AgentResult
 from .base_tool import BaseTool
@@ -23,7 +22,7 @@ from .mcp.tool_loader import global_tool_loader
 from .llm_client import LLMClient
 from .skills import A_SHARE_KNOWLEDGE
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class BaseAnalystAgent(ReActAgent):

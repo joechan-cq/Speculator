@@ -5,11 +5,10 @@ MCP Registry - MCP 工具注册表
 """
 
 from typing import Dict, List, Optional
-import logging
 
 from .mcp_tool import MCPTool, MCPToolConfig
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class MCPRegistry:

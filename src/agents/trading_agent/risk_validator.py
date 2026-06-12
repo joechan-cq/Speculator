@@ -4,9 +4,8 @@
 """
 from typing import Dict, Any, Optional, List
 from datetime import datetime
-import logging
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 
 class RiskValidator:

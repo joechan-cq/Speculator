@@ -7,7 +7,6 @@ wakeup_service.py — 交易 Agent 唤醒后台服务
     app.py shutdown → await wakeup_service.stop()
 """
 import asyncio
-import logging
 from datetime import datetime
 from typing import Any, Optional
 
@@ -16,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 
 from .database.schedule_models import WakeupTask
 
-logger = logging.getLogger(__name__)
+from src.monitor.logger import agent_logger as logger
 
 DEFAULT_DB_URL = "sqlite:///data/trading_agent.sqlite"
 DEFAULT_POLL_INTERVAL = 30  # 秒，无需更短——唤醒时间精度是分钟级
