@@ -63,3 +63,6 @@ tqdm==4.67.1
 safetensors==0.6.2
 aiohttp==3.13.5
 openai>=1.30.0
+
+rapidocr
+onnxruntime
