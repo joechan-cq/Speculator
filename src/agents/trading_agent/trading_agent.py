@@ -108,9 +108,7 @@ def parse_llm_output(content: str) -> Dict[str, Any]:
         
         logger.info(f"解析 LLM 输出：action={result['action']}, stock={result['stock_code']} {result['stock_name']}")
         
-    except json.JSONDecodeError as e:
-        logger.warning(f"JSON 解析失败：{e}，尝试从文本中提取")
-        # 如果直接解析失败，尝试从文本中提取 JSON
+    except json.JSONDecodeError:
         import re
         json_match = re.search(r'```json\s*(.+?)\s*```', content, re.DOTALL)
         if json_match:
@@ -138,7 +136,7 @@ def parse_llm_output(content: str) -> Dict[str, Any]:
             except Exception as e2:
                 logger.error(f"从代码块解析 JSON 失败：{e2}")
         else:
-            logger.error(f"无法从内容中提取 JSON：{content[:200]}")
+            logger.warning(f"无法从内容中提取 JSON：{content[:200]}")
     
     return result
 
@@ -297,7 +295,6 @@ class TradingAgent(BaseAnalystAgent):
     async def analyze_and_trade(
         self,
         symbol: str,
-        action: Optional[str] = None,
         **kwargs
     ):
         """
@@ -529,15 +526,25 @@ class TradingAgent(BaseAnalystAgent):
                 "iteration": iteration,
                 "message": f"第 {iteration} 轮决策"
             }
-            
-            yield {
-                "type": "thinking",
-                "message": "LLM 正在分析并给出决策..."
-            }
-            
-            # LLM 推理（可能调用工具）
-            response = await self._call_llm()
-            
+
+            # 流式 LLM 推理，收集思考内容
+            thinking_content = ""
+            response = None
+            async for llm_event in self._call_llm_stream():
+                if llm_event["type"] == "content_delta":
+                    thinking_content += llm_event["delta"]
+                elif llm_event["type"] == "llm_done":
+                    response = llm_event["message"]
+                    self._last_usage = llm_event.get("usage", {})
+
+            if thinking_content.strip():
+                logger.info(f"LLM 思考内容（第 {iteration} 轮）：\n{thinking_content[:500]}")
+                yield {"type": "thinking", "message": thinking_content}
+
+            if response is None:
+                yield {"type": "error", "message": "LLM 未返回响应"}
+                break
+
             # 处理响应
             if response.tool_calls:
                 # 预算耗尽：丢弃含 tool_calls 的 assistant 消息（不加入历史，避免无对应 tool result）
@@ -750,19 +757,19 @@ class TradingAgent(BaseAnalystAgent):
                         "message": feedback
                     }
                     continue
-        
-        # 超过最大迭代次数
-        logger.warning(f"超过最大迭代次数 {max_iterations}")
-        yield {
-            "type": "end",
-            "success": False,
-            "message": f"超过最大迭代次数：{max_iterations}",
-            "metadata": {
-                "iterations": iteration,
-                "tools_used": len(tool_calls_history),
-                "errors": errors
+        else:
+            # 超过最大迭代次数（while 条件耗尽，break 不会触发此块）
+            logger.warning(f"超过最大迭代次数 {max_iterations}")
+            yield {
+                "type": "end",
+                "success": False,
+                "message": f"超过最大迭代次数：{max_iterations}",
+                "metadata": {
+                    "iterations": iteration,
+                    "tools_used": len(tool_calls_history),
+                    "errors": errors
+                }
             }
-        }
     
     async def _execute_tools(self, tool_calls):
         """

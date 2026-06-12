@@ -241,6 +241,97 @@ class LLMClient:
             logger.error(f"LLM 调用失败：{e}")
             return {"content": f"错误：{str(e)}"}
 
+    async def chat_with_tools_stream(
+        self,
+        messages: List[Dict[str, str]],
+        tools: List[Dict[str, Any]],
+        system_prompt: Optional[str] = None,
+        **kwargs,
+    ) -> AsyncGenerator[Dict[str, Any], None]:
+        """
+        流式发送带工具调用的聊天请求
+
+        Yields:
+            {"type": "content_delta", "delta": "..."}  — 文本片段（LLM 思考过程）
+            {"type": "result", "tool_calls": [...] | None, "content": "...", "usage": {...}}  — 最终结果
+        """
+        if not self.api_key:
+            yield {"type": "result", "content": "错误：LLM_API_KEY 未配置", "tool_calls": None, "usage": {}}
+            return
+
+        all_messages = []
+        if system_prompt:
+            all_messages.append({"role": "system", "content": system_prompt})
+        all_messages.extend(messages)
+
+        create_kwargs: Dict[str, Any] = dict(
+            model=kwargs.get("model", self.model),
+            messages=all_messages,
+            max_tokens=kwargs.get("max_tokens", self.max_tokens),
+            temperature=kwargs.get("temperature", self.temperature),
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+        if tools:
+            create_kwargs["tools"] = tools
+            create_kwargs["tool_choice"] = "auto"
+
+        try:
+            client = self._get_client()
+            logger.info(f"调用 LLM（流式带工具）: {self.model}, 工具数：{len(tools)}")
+
+            content_parts: List[str] = []
+            tool_calls_acc: Dict[int, Dict[str, Any]] = {}
+            usage: Dict[str, Any] = {}
+
+            stream = await client.chat.completions.create(**create_kwargs)
+            async for chunk in stream:
+                if hasattr(chunk, 'usage') and chunk.usage:
+                    usage = chunk.usage.model_dump()
+
+                if not chunk.choices:
+                    continue
+
+                delta = chunk.choices[0].delta
+
+                if delta.content:
+                    content_parts.append(delta.content)
+                    yield {"type": "content_delta", "delta": delta.content}
+
+                if delta.tool_calls:
+                    for tc in delta.tool_calls:
+                        idx = tc.index
+                        if idx not in tool_calls_acc:
+                            tool_calls_acc[idx] = {
+                                "id": "",
+                                "type": "function",
+                                "function": {"name": "", "arguments": ""}
+                            }
+                        acc = tool_calls_acc[idx]
+                        if tc.id:
+                            acc["id"] = tc.id
+                        if tc.function:
+                            if tc.function.name:
+                                acc["function"]["name"] += tc.function.name
+                            if tc.function.arguments:
+                                acc["function"]["arguments"] += tc.function.arguments
+
+            full_content = "".join(content_parts)
+            if tool_calls_acc:
+                tool_calls = [tool_calls_acc[i] for i in sorted(tool_calls_acc.keys())]
+                logger.info(f"LLM 流式返回工具调用：{len(tool_calls)} 个")
+                yield {"type": "result", "tool_calls": tool_calls, "content": full_content, "usage": usage}
+            else:
+                logger.info(f"LLM 流式返回文本，长度：{len(full_content)}")
+                yield {"type": "result", "tool_calls": None, "content": full_content, "usage": usage}
+
+        except openai.APITimeoutError:
+            logger.error("LLM 流式请求超时")
+            yield {"type": "result", "content": "错误：请求超时，请重试", "tool_calls": None, "usage": {}}
+        except Exception as e:
+            logger.error(f"LLM 流式调用失败：{e}")
+            yield {"type": "result", "content": f"错误：{str(e)}", "tool_calls": None, "usage": {}}
+
     def sync_chat(
         self,
         messages: List[Dict[str, str]],
