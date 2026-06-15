@@ -7,8 +7,6 @@
 - Android 设备控制能力（通过 AndroidControlTool）
 - 交易决策与执行能力
 
-交易策略、市场规则、效率原则，请参见知识库中的 **a_share_strategy.md**。
-
 ---
 ## 交易平台
 

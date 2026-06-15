@@ -24,7 +24,7 @@ cleanup() {
     if [[ -n $API_PID ]]; then
         echo "⏹️  停止 API 服务 (PID: $API_PID)..."
         kill -TERM $API_PID 2>/dev/null
-        
+
         # 等待最多 5 秒
         for i in {1..5}; do
             if ! kill -0 $API_PID 2>/dev/null; then
@@ -32,13 +32,18 @@ cleanup() {
             fi
             sleep 1
         done
-        
+
         # 如果还在运行，强制杀死
         if kill -0 $API_PID 2>/dev/null; then
             echo "⚠️  API 服务未响应 SIGTERM，强制停止..."
             kill -9 $API_PID 2>/dev/null
         fi
         wait $API_PID 2>/dev/null
+
+        # --reload 会 spawn 子进程，通过进程组一起清理
+        if [[ -n $API_PGID ]]; then
+            kill -9 -- -$API_PGID 2>/dev/null || true
+        fi
     fi
     
     # 3. 停止 Celery Worker（必须先等进程退出，再清 broker 队列）
@@ -128,6 +133,7 @@ if [[ -n $STALE_PID ]]; then
 fi
 python -m uvicorn services.api.app:app --reload --host 0.0.0.0 --port 8188 &
 API_PID=$!
+API_PGID=$(ps -o pgid= -p $API_PID 2>/dev/null | tr -d ' ')
 echo "✅ API 服务已启动 (PID: $API_PID)"
 echo ""
 

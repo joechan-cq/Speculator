@@ -233,6 +233,14 @@ class TradeHistoryTool(BaseTool):
             now = datetime.now()
             snapshot_id = f"pnl_{now.strftime('%Y%m%d%H%M%S')}{now.microsecond // 1000:03d}"
 
+            # LLM 有时会把 positions 序列化成 JSON 字符串传过来，需先反序列化
+            if isinstance(positions, str):
+                import json as _json
+                try:
+                    positions = _json.loads(positions)
+                except Exception:
+                    positions = []
+
             success = self.db_manager.insert_pnl_snapshot(
                 snapshot_id=snapshot_id,
                 timestamp=now,
