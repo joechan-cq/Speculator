@@ -18,6 +18,7 @@ from ..tools import AndroidControlTool
 from ..llm_client import log_token_usage
 from .risk_validator import RiskValidator
 from .trade_history_tool import TradeHistoryTool
+from .decision_tool import SubmitDecisionTool
 
 from src.monitor.logger import agent_logger as logger
 
@@ -291,8 +292,21 @@ class TradingAgent(BaseAnalystAgent):
         except Exception as e:
             logger.warning(f"初始化 WakeupScheduler 失败：{e}")
         
+        # 初始化决策工具（schema 注册 + 处理逻辑封装）
+        self._decision_tool = SubmitDecisionTool(
+            wakeup_scheduler=self.wakeup_scheduler,
+            validate_risk_fn=self._validate_risk,
+        )
+        self.register_tool(
+            name=SubmitDecisionTool.TOOL_NAME,
+            description=SubmitDecisionTool.TOOL_DESCRIPTION,
+            parameters=SubmitDecisionTool.SCHEMA,
+            func=lambda **kwargs: kwargs,  # 占位；实际处理在主循环中拦截
+        )
+        logger.info("✅ 已注册 submit_decision 工具")
+
         logger.info(f"{self.name} 初始化完成")
-    
+
     async def analyze_and_trade(
         self,
         symbol: str,
@@ -570,13 +584,32 @@ class TradingAgent(BaseAnalystAgent):
 
             # 处理响应
             if response.tool_calls:
+                # submit_decision 优先拦截（决策专用，不占配额，即使预算耗尽也允许）
+                decision_call = next(
+                    (tc for tc in response.tool_calls
+                     if tc["function"]["name"] == "submit_decision"),
+                    None
+                )
+                if decision_call is not None:
+                    self._messages.append(response)
+                    session_ended = False
+                    async for event in self._decision_tool.process(
+                        decision_call, self._messages, symbol, iteration, tool_calls_history
+                    ):
+                        yield event
+                        if event.get("type") == "end":
+                            session_ended = True
+                    if session_ended:
+                        break
+                    continue
+
                 # 预算耗尽：丢弃含 tool_calls 的 assistant 消息（不加入历史，避免无对应 tool result）
-                # 直接在上一条 user/tool 消息后注入警告，LLM 下轮必须输出 WAKEUP
+                # 直接在上一条 user/tool 消息后注入警告，LLM 下轮必须调用 submit_decision
                 if total_tool_calls >= tool_call_budget:
                     logger.warning(f"工具调用预算已耗尽（{total_tool_calls}/{tool_call_budget}），拦截工具调用")
                     budget_msg = (
                         f"⚠️ 系统提醒：本次会话工具调用次数已达上限（{tool_call_budget} 次）。"
-                        f"你必须立即根据已有信息输出 WAKEUP，不得再调用任何工具。"
+                        f"你必须立即调用 submit_decision 输出决策（WAKEUP），不得再调用其他工具。"
                     )
                     self._messages.append(AgentMessage(role="user", content=budget_msg))
                     yield {"type": "warning", "message": budget_msg}
@@ -618,7 +651,7 @@ class TradingAgent(BaseAnalystAgent):
                     budget_warning_sent = True
                     warn_msg = (
                         f"⚠️ 系统提醒：已使用 {total_tool_calls}/{tool_call_budget} 次工具调用。"
-                        f"请根据已有信息尽快做出决策，避免超出预算。"
+                        f"请根据已有信息尽快调用 submit_decision 提交决策，避免超出预算。"
                     )
                     self._messages.append(AgentMessage(role="user", content=warn_msg))
                     yield {"type": "warning", "message": warn_msg}
@@ -637,7 +670,7 @@ class TradingAgent(BaseAnalystAgent):
                     self._consecutive_text_count = consecutive_text_count
                     if consecutive_text_count >= 3:
                         self._consecutive_text_count = 0
-                        feedback = "系统提醒：请直接输出 JSON 格式的决策（WAKEUP / BUY / SELL / CANCEL），不要继续输出分析文本。"
+                        feedback = "系统提醒：请调用 submit_decision 工具提交决策（WAKEUP / BUY / SELL / CANCEL），不要继续输出分析文本。"
                         self._messages.append(AgentMessage(role="user", content=feedback))
                         yield {"type": "warning", "message": feedback}
                     continue
