@@ -242,7 +242,7 @@ class ValuationDataService:
         self,
         symbol: str,
         months: int = 36
-    ) -> Dict[str, float]:
+    ) -> Dict[str, Any]:
         """
         获取pe估值区间（基于历史分位点）
         
@@ -261,7 +261,15 @@ class ValuationDataService:
             
             # 根据分位点判断估值水平
             percentile = pe_percentile["percentile"]
-            
+
+            # PE <= 0（亏损股），直接返回无效标记，不做分位比较
+            if percentile is None:
+                return {
+                    "current_pe": pe_percentile.get("current_pe"),
+                    "pe_invalid": True,
+                    "reason": pe_percentile.get("reason", "PE 数据无效，请改用 PB 或 PS 指标"),
+                }
+
             if percentile < 20:
                 level = "极度低估"
                 suggestion = "买入"

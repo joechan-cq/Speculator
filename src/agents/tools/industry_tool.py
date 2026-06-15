@@ -54,7 +54,7 @@ class IndustryTool(BaseTool):
             "获取行业资金流向",
             "get_fund_flow",
             {
-                "rank_type": {"type": "string", "enum": ["即时", "3日排行", "5日排行", "10日排行", "20日排行"], "description": "排行类型", "default": "即时"},
+                "rank_type": {"type": "string", "enum": ["即时", "3 日排行", "5 日排行", "10 日排行", "20 日排行"], "description": "排行类型", "default": "即时"},
             },
             {"rank_type": "排行类型", "count": "行业数量", "data": "行业资金流向数据列表"}
         ),
@@ -163,8 +163,13 @@ class IndustryTool(BaseTool):
             行业资金流向数据
         """
         try:
+            _valid = {"即时", "3 日排行", "5 日排行", "10 日排行", "20 日排行"}
+            if rank_type not in _valid:
+                logger.warning(f"未知 rank_type '{rank_type}'，回退为'即时'")
+                rank_type = "即时"
+
             logger.info(f"获取行业资金流向，类型：{rank_type}")
-            
+
             data_list = self.industry_service.get_industry_fund_flow(rank_type)
             
             if not data_list:

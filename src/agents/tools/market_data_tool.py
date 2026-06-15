@@ -312,8 +312,15 @@ class MarketDataTool(BaseTool):
             行情数据字典
         """
         try:
+            if isinstance(symbols, str):
+                import json as _json
+                try:
+                    symbols = _json.loads(symbols)
+                except Exception:
+                    symbols = [s.strip().strip('"\'') for s in symbols.strip('[]').split(',') if s.strip()]
+
             logger.info(f"批量获取 {len(symbols)} 只股票的行情...")
-            
+
             result = {}
             for symbol in symbols:
                 try:
