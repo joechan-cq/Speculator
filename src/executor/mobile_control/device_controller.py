@@ -232,15 +232,15 @@ class DeviceController:
     
     def back(self):
         """返回操作"""
-        self.client.press_keycode(4)  # KEYCODE_BACK
+        self.client.press_key(4)  # KEYCODE_BACK
     
     def home(self):
         """Home 键"""
-        self.client.press_keycode(3)  # KEYCODE_HOME
+        self.client.press_key(3)  # KEYCODE_HOME
     
     def recent_apps(self):
         """最近应用"""
-        self.client.press_keycode(187)  # KEYCODE_APP_SWITCH
+        self.client.press_key(187)  # KEYCODE_APP_SWITCH
     
     def disconnect(self):
         """断开连接"""
