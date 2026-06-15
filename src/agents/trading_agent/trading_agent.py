@@ -827,6 +827,28 @@ class TradingAgent(BaseAnalystAgent):
                 }
             }
     
+    async def _call_llm_stream(self, tools=None):
+        """覆盖基类，强制 tool_choice='required'，避免 LLM 输出纯文字导致空转轮次"""
+        from ..react_agent import AgentMessage
+        messages = [msg.to_dict() for msg in self._messages]
+        if tools is None:
+            tools = self.get_available_tools()
+        async for event in self.llm_client.chat_with_tools_stream(
+            messages=messages, tools=tools, tool_choice="required"
+        ):
+            if event["type"] == "content_delta":
+                yield event
+            elif event["type"] == "result":
+                usage = event.get("usage", {})
+                self._last_usage = usage
+                tool_calls = event.get("tool_calls")
+                content = event.get("content", "")
+                if tool_calls:
+                    message = AgentMessage(role="assistant", tool_calls=tool_calls)
+                else:
+                    message = AgentMessage(role="assistant", content=content)
+                yield {"type": "llm_done", "message": message, "usage": usage}
+
     def _strip_old_screenshot_images(self):
         """将历史截图消息中的 base64 图片数据移除，只保留最新截图的完整数据，节省 token"""
         screenshot_indices = [
