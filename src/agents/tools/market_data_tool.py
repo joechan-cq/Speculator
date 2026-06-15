@@ -77,7 +77,7 @@ class MarketDataTool(BaseTool):
             "获取板块行情",
             "get_sector_quote",
             {
-                "sector_name": {"type": "string", "description": "板块名称（如 '沪深A股'）"},
+                "sector_name": {"type": "string", "description": "行业板块名称，必须是 sector_rank 返回的具体行业名称（如 '半导体'、'银行'、'新能源车'），不可传市场名称（如'沪深A股'）"},
             },
             {"sector_name": "板块名称", "latest_price": "最新价", "change_percent": "涨跌幅（%）", "change_amount": "涨跌额", "volume": "成交量", "turnover": "成交额", "rise_count": "上涨家数", "fall_count": "下跌家数"}
         ),
