@@ -257,17 +257,22 @@ class ReActAgent(ABC):
                 is_required = param.default == inspect.Parameter.empty
                 param_info = param_desc.get(param_name, f"{param_name} 参数")
                 if isinstance(param_info, dict):
-                    description = param_info.get("description", f"{param_name} 参数")
-                    # 如果 Python 类型注解缺失，优先用 schema 中声明的类型
-                    if param.annotation == inspect.Parameter.empty and "type" in param_info:
-                        param_type = param_info["type"]
+                    # 将 param_info 中所有字段（enum、items、default 等）完整合并进 schema
+                    prop: Dict[str, Any] = {k: v for k, v in param_info.items() if k != "default"}
+                    # 如果 schema 中没有 type，使用 Python 类型注解推断的类型
+                    if "type" not in prop:
+                        prop["type"] = param_type
+                    if "description" not in prop:
+                        prop["description"] = f"{param_name} 参数"
+                    # 如果 schema 中声明了 type，以 schema 为准（覆盖注解推断）
+                    param_type = prop["type"]
                 else:
-                    description = param_info
+                    prop = {
+                        "type": param_type,
+                        "description": str(param_info)
+                    }
 
-                parameters["properties"][param_name] = {
-                    "type": param_type,
-                    "description": description
-                }
+                parameters["properties"][param_name] = prop
 
                 if is_required:
                     parameters["required"].append(param_name)

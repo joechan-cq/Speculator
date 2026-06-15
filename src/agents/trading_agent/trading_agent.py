@@ -532,6 +532,9 @@ class TradingAgent(BaseAnalystAgent):
                 "message": f"第 {iteration} 轮决策"
             }
 
+            # 发送给 LLM 前，将历史截图的 base64 图片数据移除，只保留最新一张
+            self._strip_old_screenshot_images()
+
             # 流式 LLM 推理，收集思考内容
             thinking_content = ""
             response = None
@@ -791,10 +794,26 @@ class TradingAgent(BaseAnalystAgent):
                 }
             }
     
+    def _strip_old_screenshot_images(self):
+        """将历史截图消息中的 base64 图片数据移除，只保留最新截图的完整数据，节省 token"""
+        screenshot_indices = [
+            i for i, msg in enumerate(self._messages)
+            if msg.role == "tool" and msg.name == "android_control_screenshot"
+        ]
+        for i in screenshot_indices[:-1]:
+            msg = self._messages[i]
+            try:
+                content = json.loads(msg.content or "{}")
+                if "screenshot_base64" in content:
+                    content.pop("screenshot_base64")
+                    msg.content = json.dumps(content, ensure_ascii=False)
+            except Exception:
+                pass
+
     async def _execute_tools(self, tool_calls):
         """
         执行工具调用
-        
+
         Args:
             tool_calls: 工具调用列表
         
