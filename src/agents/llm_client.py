@@ -274,7 +274,7 @@ class LLMClient:
         )
         if tools:
             create_kwargs["tools"] = tools
-            create_kwargs["tool_choice"] = "auto"
+            create_kwargs["tool_choice"] = kwargs.get("tool_choice", "auto")
 
         try:
             client = self._get_client()
