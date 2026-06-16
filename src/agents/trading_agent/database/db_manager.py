@@ -25,6 +25,13 @@ class TradingDBManager:
     def insert_decision(self, decision_data: Dict[str, Any]) -> bool:
         try:
             with self.db.session_scope() as session:
+                # 幂等：decision_id 已存在则跳过（风控通过时系统已自动保存，LLM 再调用不应报错）
+                existing = session.query(Decision).filter(
+                    Decision.decision_id == decision_data['decision_id']
+                ).first()
+                if existing:
+                    logger.info(f"决策 {decision_data['decision_id']} 已存在，跳过重复插入")
+                    return True
                 decision = Decision(
                     decision_id=decision_data['decision_id'],
                     timestamp=datetime.fromisoformat(decision_data['timestamp']) if isinstance(decision_data['timestamp'], str) else decision_data['timestamp'],
