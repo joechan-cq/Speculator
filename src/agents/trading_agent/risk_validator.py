@@ -20,10 +20,11 @@ class RiskValidator:
     """
     
     # 风控阈值
-    STOP_LOSS_THRESHOLD = -0.05  # 亏损 5% 必须卖出
+    STOP_LOSS_THRESHOLD = -0.1  # 亏损 10% 必须卖出
     MAX_POSITION_RATIO = 0.30  # 单股最大仓位 30%
     MIN_CASH_RATIO = 0.10  # 最小现金比例 10%
-    MAX_DAILY_TRADES = 2  # 单日最大交易次数
+    MAX_DAILY_TRADES = 5  # 单日最大交易次数
+    MAX_STOCK_COUNT = 3   # 最多同时持有 3 只股票
     
     def __init__(self, db_manager=None):
         """
@@ -74,6 +75,13 @@ class RiskValidator:
                 result['reject_reason'] = stop_loss_result['reason']
                 result['forced_action'] = 'SELL'  # 强制卖出
         
+        # 持仓股票数量检查（仅买入时需要）
+        if action == 'BUY' and position_data:
+            stock_count_result = self.check_stock_count(stock_code, position_data)
+            if not stock_count_result['passed']:
+                result['passed'] = False
+                result['reject_reason'] = stock_count_result['reason']
+
         # 仓位检查（仅买入时需要）
         if action == 'BUY' and position_data:
             position_result = self.check_position(position_data)
@@ -141,7 +149,22 @@ class RiskValidator:
             }
 
         return {'passed': True}
-    
+
+    def check_stock_count(self, stock_code: str, position: Dict[str, Any]) -> Dict[str, Any]:
+        """持仓股票数量检查：不超过 MAX_STOCK_COUNT 只"""
+        positions = position.get('positions', [])
+        if not isinstance(positions, list):
+            return {'passed': True}
+        existing_codes = {p.get('stock_code') for p in positions if p.get('stock_code')}
+        if stock_code in existing_codes:
+            return {'passed': True}  # 加仓已持有的票，不计入新增
+        if len(existing_codes) >= self.MAX_STOCK_COUNT:
+            return {
+                'passed': False,
+                'reason': f'当前已持有 {len(existing_codes)} 只股票，达到上限 {self.MAX_STOCK_COUNT} 只，禁止买入新标的',
+            }
+        return {'passed': True}
+
     def check_position(self, position: Dict[str, Any]) -> Dict[str, Any]:
         """
         仓位检查
