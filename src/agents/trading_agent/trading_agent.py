@@ -368,8 +368,8 @@ class TradingAgent(BaseAnalystAgent):
             # 执行交易循环（保持对话记忆）
             async for event in self._execute_trading_loop(
                 initial_prompt, symbol,
-                max_iterations=20,
-                tool_call_budget=kwargs.get('tool_call_budget', 15),
+                max_iterations=50,
+                tool_call_budget=kwargs.get('tool_call_budget', 20),
             ):
                 yield event
             
@@ -494,7 +494,7 @@ class TradingAgent(BaseAnalystAgent):
         initial_prompt: str,
         symbol: str,
         max_iterations: int = 50,
-        tool_call_budget: int = 15,
+        tool_call_budget: int = 20,
     ):
         """
         自定义执行循环 - 保持对话记忆
@@ -626,7 +626,9 @@ class TradingAgent(BaseAnalystAgent):
                         consecutive_tool_errors += 1
                     elif event.get('type') == 'tool_call' and event.get('success'):
                         consecutive_tool_errors = 0
-                        total_tool_calls += 1
+                        # android_control 工具不计入数据采集配额
+                        if not event['tool'].startswith('android_control_'):
+                            total_tool_calls += 1
                         tool_calls_history.append({
                             "tool": event['tool'],
                             "arguments": event['arguments']
@@ -827,28 +829,6 @@ class TradingAgent(BaseAnalystAgent):
                 }
             }
     
-    async def _call_llm_stream(self, tools=None):
-        """覆盖基类，强制 tool_choice='required'，避免 LLM 输出纯文字导致空转轮次"""
-        from ..react_agent import AgentMessage
-        messages = [msg.to_dict() for msg in self._messages]
-        if tools is None:
-            tools = self.get_available_tools()
-        async for event in self.llm_client.chat_with_tools_stream(
-            messages=messages, tools=tools, tool_choice="required"
-        ):
-            if event["type"] == "content_delta":
-                yield event
-            elif event["type"] == "result":
-                usage = event.get("usage", {})
-                self._last_usage = usage
-                tool_calls = event.get("tool_calls")
-                content = event.get("content", "")
-                if tool_calls:
-                    message = AgentMessage(role="assistant", tool_calls=tool_calls)
-                else:
-                    message = AgentMessage(role="assistant", content=content)
-                yield {"type": "llm_done", "message": message, "usage": usage}
-
     def _strip_old_screenshot_images(self):
         """将历史截图消息中的 base64 图片数据移除，只保留最新截图的完整数据，节省 token"""
         screenshot_indices = [

@@ -724,7 +724,10 @@ class MarketDataTool(BaseTool):
             exchange_rate = get_exchange_rate()
             
             result = {
-                "global_indices": global_indices_df.to_dict(orient="records") if not global_indices_df.empty else [],
+                "global_indices": (
+                    global_indices_df if isinstance(global_indices_df, list)
+                    else (global_indices_df.to_dict(orient="records") if not global_indices_df.empty else [])
+                ),
                 "commodities": commodities,
                 "exchange_rate": exchange_rate,
             }
