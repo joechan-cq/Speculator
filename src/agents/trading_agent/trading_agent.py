@@ -925,7 +925,8 @@ class TradingAgent(BaseAnalystAgent):
             风控反馈字符串
         """
         now = datetime.now()
-        decision_id = f"{symbol}_{now.strftime('%Y%m%d%H%M%S')}{now.microsecond // 1000:03d}"
+        id_prefix = symbol or parsed.get('stock_code', 'unknown')
+        decision_id = f"{id_prefix}_{now.strftime('%Y%m%d%H%M%S')}{now.microsecond // 1000:03d}"
         
         if self.risk_validator is None:
             return (

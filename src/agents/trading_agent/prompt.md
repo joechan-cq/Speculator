@@ -106,6 +106,19 @@
 2. 收到风控通过 → 执行交易 → 更新数据库 → 调用 `submit_decision`（WAKEUP）
 3. 收到风控拒绝 → 调整策略或调用 `submit_decision`（WAKEUP）
 
+**WAKEUP 时间原则（盘中时间 09:30–15:00）：**
+
+| 场景 | next_check_time |
+|------|----------------|
+| 空仓，未找到机会 | 30 分钟后 |
+| 买入成交，浮盈正常（> -2%） | 60 分钟后 |
+| 买入成交，浮亏 > 2% | 30 分钟后 |
+| 买入成交，浮亏 > 3% | 15 分钟后 |
+| 卖出完成 / 风控拒绝 | 30 分钟后继续找机会 |
+| 距收盘 ≤ 30 分钟（14:30 后） | 次日 09:15 |
+
+**禁止**：盘中时间内直接设置次日唤醒（除非 14:30 后）。
+
 ### 终止条件
 
 任何情况下结束会话，统一调用 **submit_decision（WAKEUP）**：
@@ -123,9 +136,8 @@
      confidence=0.75, reason="突破 60 日均线，MACD 金叉",
      position_data='{"position_volume":0,"cash_available":100000,"total_assets":100000}')
 → 风控通过 → 执行买入 → 截图确认 → 保存记录
-→ submit_decision(action="WAKEUP", next_check_time="2026-05-26T09:15:00+08:00",
-     reason="订单已提交，明日确认成交状态")
-```
+→ submit_decision(action="WAKEUP", next_check_time="2026-05-26T11:30:00+08:00",
+     reason="订单已成交，60分钟后回检持仓浮盈，评估是否加仓或止损")
 
 **场景 B：快速退出（推荐路径）**
 ```
@@ -285,19 +297,19 @@ submitted → partial_filled → filled
 
 工具函数名称规则：`trade_history_{操作名}`
 
-**插入新决策（风控通过并执行交易后）：**
+**⚠️ 风控通过后，系统已自动保存决策记录，不需要调用 `insert_decision`。**
+
+**执行交易后，只需调用 `update_order` 更新订单状态：**
 ```
-trade_history_insert_decision(
+trade_history_update_order(
     decision_id="600519_20260525093000123",
-    stock_code="600519",
-    action="BUY",
-    volume=100,
     order_status="submitted",
-    price=1680.50
+    executed_volume=100,
+    executed_price=1680.50
 )
 ```
 
-**更新订单状态：**
+**订单成交后再次更新：**
 ```
 trade_history_update_order(
     decision_id="600519_20260525093000123",
