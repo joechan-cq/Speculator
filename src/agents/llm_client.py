@@ -206,6 +206,8 @@ class LLMClient:
         if tools:
             create_kwargs["tools"] = tools
             create_kwargs["tool_choice"] = "auto"
+        if "extra_body" in kwargs:
+            create_kwargs["extra_body"] = kwargs["extra_body"]
 
         try:
             client = self._get_client()
@@ -281,6 +283,7 @@ class LLMClient:
             logger.info(f"调用 LLM（流式带工具）: {self.model}, 工具数：{len(tools)}")
 
             content_parts: List[str] = []
+            reasoning_parts: List[str] = []
             tool_calls_acc: Dict[int, Dict[str, Any]] = {}
             usage: Dict[str, Any] = {}
 
@@ -293,6 +296,11 @@ class LLMClient:
                     continue
 
                 delta = chunk.choices[0].delta
+
+                # reasoning_content（thinking 模式下的思考过程）
+                rc = getattr(delta, 'reasoning_content', None)
+                if rc:
+                    reasoning_parts.append(rc)
 
                 if delta.content:
                     content_parts.append(delta.content)
@@ -317,13 +325,14 @@ class LLMClient:
                                 acc["function"]["arguments"] += tc.function.arguments
 
             full_content = "".join(content_parts)
+            full_reasoning = "".join(reasoning_parts) or None
             if tool_calls_acc:
                 tool_calls = [tool_calls_acc[i] for i in sorted(tool_calls_acc.keys())]
                 logger.info(f"LLM 流式返回工具调用：{len(tool_calls)} 个")
-                yield {"type": "result", "tool_calls": tool_calls, "content": full_content, "usage": usage}
+                yield {"type": "result", "tool_calls": tool_calls, "content": full_content, "reasoning_content": full_reasoning, "usage": usage}
             else:
                 logger.info(f"LLM 流式返回文本，长度：{len(full_content)}")
-                yield {"type": "result", "tool_calls": None, "content": full_content, "usage": usage}
+                yield {"type": "result", "tool_calls": None, "content": full_content, "reasoning_content": full_reasoning, "usage": usage}
 
         except openai.APITimeoutError:
             logger.error("LLM 流式请求超时")
