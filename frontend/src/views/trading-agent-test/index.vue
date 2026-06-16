@@ -505,8 +505,12 @@ function scrollToBottom() {
 }
 
 let logWs = null
+let logWsUnmounted = false
+let logWsRetryTimer = null
 
 function startLogStream() {
+  if (logWsUnmounted) return
+  clearTimeout(logWsRetryTimer)
   logWs?.close()
   logWs = new WebSocket(wsUrl('/api/trading/logs/stream'))
   logWs.onmessage = ev => {
@@ -518,6 +522,12 @@ function startLogStream() {
       if (autoScroll.value) scrollToBottom()
     } catch {}
   }
+  logWs.onclose = () => {
+    if (!logWsUnmounted) {
+      logWsRetryTimer = setTimeout(startLogStream, 3000)
+    }
+  }
+  logWs.onerror = () => logWs?.close()
 }
 
 function fmtTime(iso) {
@@ -642,7 +652,9 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  logWsUnmounted = true
   clearInterval(statusTimer)
+  clearTimeout(logWsRetryTimer)
   logWs?.close(); logWs = null
   stopVideo()
 })

@@ -1,0 +1,226 @@
+"""
+Android Sub Agent
+Flash 模型驱动的 Android 设备控制子 Agent
+
+主 Agent (Pro) 将设备控制任务委托给本子 Agent，
+本子 Agent 使用轻量级 Flash 模型自主执行截图/点击/输入等操作序列，
+返回纯文字结果，截图 base64 不进入主 Agent 的 context，大幅降低 token 消耗。
+"""
+
+import asyncio
+import inspect
+import json
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from ..llm_client import LLMClient
+from ..tools.android_control_tool import AndroidControlTool
+from src.monitor.logger import agent_logger as logger
+
+
+_SYSTEM_PROMPT_BASE = """你是手机 APP 的设备操作助手。你接收的是**业务级任务**（如"进入持仓页面并返回持仓数据"、"市价买入 000063 2600 股"），你需要自主拆解为具体的截图/点击/输入操作序列来完成。
+
+## 工作方式
+1. 先截图（ocr=true）确认当前页面，判断当前所在位置
+2. 根据 OCR 结果定位目标元素，使用百分比坐标（0.0-1.0）执行操作
+3. 操作后截图确认结果，必要时重试
+4. 所有操作完成后，输出纯文字结果摘要，不再调用任何工具
+
+## 输出规范
+完成所有操作后，输出纯文字摘要（不再调用工具）：
+- 执行结果：成功 or 失败
+- 完整数据：持仓、成交价、数量、订单状态等，**不要省略字段**
+- 异常说明（如有）
+"""
+
+
+class AndroidSubAgent:
+    """
+    Flash 模型驱动的 Android 设备控制子 Agent。
+
+    接收自然语言任务，自主执行一系列 Android 控制操作，
+    返回纯文字结果，截图不传回主 Agent。
+    """
+
+    def __init__(
+        self,
+        parent_llm: LLMClient,
+        flash_model: Optional[str] = None,
+    ):
+        """
+        Args:
+            parent_llm: 主 Agent 的 LLM 客户端，用于复用 base_url / api_key
+            flash_model: Flash 模型名称，优先级：参数 > config_service > 环境变量 > parent_llm.model
+        """
+        cfg = self._load_config()
+        model    = flash_model or cfg.get("model")    or os.getenv("ANDROID_AGENT_MODEL") or parent_llm.model
+        api_key  = cfg.get("api_key")  or parent_llm.api_key
+        base_url = cfg.get("base_url") or parent_llm.base_url
+        self.llm_client = LLMClient(
+            model=model,
+            base_url=base_url,
+            api_key=api_key,
+            timeout=parent_llm.timeout,
+            max_tokens=4000,   # UI 操作不需要长输出，固定上限降低成本
+            temperature=parent_llm.temperature,
+        )
+        self._system_prompt = _SYSTEM_PROMPT_BASE + self._load_skills()
+        self.android_tool = AndroidControlTool()
+        self._tools: Dict[str, Dict[str, Any]] = {}
+        self._build_tools()
+        logger.info(f"AndroidSubAgent 初始化完成，模型：{model}")
+
+    @staticmethod
+    def _load_skills() -> str:
+        """加载 sub_agent_skills/ 下所有 .md 文件，拼成知识库追加到 prompt。"""
+        skills_dir = Path(__file__).parent / "sub_agent_skills"
+        knowledge = ""
+        if not skills_dir.exists():
+            return knowledge
+        for skill_file in sorted(skills_dir.glob("*.md")):
+            try:
+                knowledge += f"\n\n{skill_file.read_text(encoding='utf-8')}"
+                logger.info(f"AndroidSubAgent 已加载 skill：{skill_file.name}")
+            except Exception as e:
+                logger.warning(f"AndroidSubAgent 加载 skill 失败：{skill_file.name}，{e}")
+        return knowledge
+
+    @staticmethod
+    def _load_config() -> dict:
+        """从 config_service 读取 android_agent_llm 配置，失败时返回空 dict。"""
+        try:
+            from services.services.config_service import config_service
+            return config_service.get_android_agent_llm_config() or {}
+        except Exception:
+            return {}
+
+    # ------------------------------------------------------------------
+    # 工具注册
+    # ------------------------------------------------------------------
+
+    def _build_tools(self):
+        """从 AndroidControlTool.tools 元数据构建 OpenAI function schema。"""
+        type_map = {
+            str: "string", int: "integer", float: "number",
+            bool: "boolean", list: "array", dict: "object",
+        }
+        from ..base_tool import ToolDef
+        for entry in self.android_tool.tools:
+            if isinstance(entry, ToolDef):
+                tool_name, tool_desc, method_name, param_desc = (
+                    entry.name, entry.description, entry.method_name, entry.params
+                )
+            else:
+                tool_name, tool_desc, method_name, param_desc, _ = entry
+            full_name = f"android_control_{tool_name}"
+            method = getattr(self.android_tool, method_name, None)
+            if not method:
+                continue
+
+            sig = inspect.signature(method)
+            parameters: Dict[str, Any] = {"type": "object", "properties": {}, "required": []}
+
+            for pname, param in sig.parameters.items():
+                if pname == "self":
+                    continue
+                ptype = type_map.get(param.annotation, "string")
+                pinfo = param_desc.get(pname, {})
+                if isinstance(pinfo, dict):
+                    prop: Dict[str, Any] = {k: v for k, v in pinfo.items() if k != "default"}
+                    if "type" not in prop:
+                        prop["type"] = ptype
+                    if "description" not in prop:
+                        prop["description"] = pname
+                else:
+                    prop = {"type": ptype, "description": str(pinfo) or pname}
+                parameters["properties"][pname] = prop
+                if param.default == inspect.Parameter.empty:
+                    parameters["required"].append(pname)
+
+            self._tools[full_name] = {
+                "schema": {
+                    "type": "function",
+                    "function": {
+                        "name": full_name,
+                        "description": tool_desc,
+                        "parameters": parameters,
+                    },
+                },
+                "func": method,
+            }
+
+    def _get_openai_tools(self) -> List[Dict]:
+        return [t["schema"] for t in self._tools.values()]
+
+    # ------------------------------------------------------------------
+    # 工具执行
+    # ------------------------------------------------------------------
+
+    async def _call_tool(self, name: str, arguments_json: str) -> str:
+        try:
+            args = json.loads(arguments_json)
+            entry = self._tools.get(name)
+            if not entry:
+                return json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False)
+            func = entry["func"]
+            if asyncio.iscoroutinefunction(func):
+                result = await func(**args)
+            else:
+                result = await asyncio.to_thread(func, **args)
+            # 去掉截图 base64，只保留 OCR 文字和元数据
+            if isinstance(result, dict):
+                result = {k: v for k, v in result.items() if k != "screenshot_base64"}
+            return json.dumps(result, ensure_ascii=False)
+        except Exception as e:
+            logger.error(f"[AndroidSubAgent] 工具 {name} 执行失败：{e}")
+            return json.dumps({"error": str(e)}, ensure_ascii=False)
+
+    # ------------------------------------------------------------------
+    # 主入口
+    # ------------------------------------------------------------------
+
+    async def execute(self, task: str, max_iterations: int = 20) -> str:
+        """
+        执行设备控制任务，返回纯文字结果。
+
+        Args:
+            task: 自然语言任务描述
+            max_iterations: 最大迭代轮次
+
+        Returns:
+            任务执行结果的文字摘要（不含 base64 图片）
+        """
+        messages: List[Dict] = [
+            {"role": "system", "content": self._system_prompt},
+            {"role": "user", "content": task},
+        ]
+        tools = self._get_openai_tools()
+
+        for i in range(max_iterations):
+            logger.info(f"[AndroidSubAgent] 第 {i + 1} 轮")
+            response = await self.llm_client.chat_with_tools(messages=messages, tools=tools)
+
+            if "tool_calls" in response:
+                messages.append({
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": response["tool_calls"],
+                })
+                for tc in response["tool_calls"]:
+                    tool_name = tc["function"]["name"]
+                    logger.info(f"[AndroidSubAgent] 调用: {tool_name}")
+                    result = await self._call_tool(tool_name, tc["function"]["arguments"])
+                    messages.append({
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "name": tool_name,
+                        "content": result,
+                    })
+            else:
+                # LLM 输出纯文字 → 任务完成
+                final = response.get("content", "") or "任务完成"
+                logger.info(f"[AndroidSubAgent] 任务完成：{final[:100]}")
+                return final
+
+        return "任务执行超时（超过最大迭代次数）"

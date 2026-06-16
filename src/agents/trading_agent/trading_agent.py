@@ -14,8 +14,8 @@ import json
 from datetime import datetime, timezone, timedelta
 
 from ..base_analyst_agent import BaseAnalystAgent
-from ..tools import AndroidControlTool
-from ..llm_client import log_token_usage
+from ..llm_client import LLMClient, get_llm_client, log_token_usage
+from .android_agent_tool import AndroidAgentTool
 from .risk_validator import RiskValidator
 from .trade_history_tool import TradeHistoryTool
 from .decision_tool import SubmitDecisionTool
@@ -238,14 +238,15 @@ class TradingAgent(BaseAnalystAgent):
         """
         # 合并自定义工具
         merged_tools = list(custom_tools) if custom_tools else []
-        
-        # 添加 AndroidControlTool
+
+        # 添加 AndroidAgentTool（Flash 子 Agent，截图不进入主 Agent context）
         try:
-            android_tool = AndroidControlTool()
-            merged_tools.append(android_tool)
-            logger.info("✅ 已添加 AndroidControlTool 到 custom_tools")
+            parent_llm = llm_client or get_llm_client()
+            android_agent_tool = AndroidAgentTool(parent_llm=parent_llm)
+            merged_tools.append(android_agent_tool)
+            logger.info("✅ 已添加 AndroidAgentTool 到 custom_tools")
         except Exception as e:
-            logger.warning(f"添加 AndroidControlTool 失败：{e}")
+            logger.warning(f"添加 AndroidAgentTool 失败：{e}")
         
         # 添加 TradeHistoryTool
         try:
@@ -546,9 +547,6 @@ class TradingAgent(BaseAnalystAgent):
                 "message": f"第 {iteration} 轮决策"
             }
 
-            # 发送给 LLM 前，将历史截图的 base64 图片数据移除，只保留最新一张
-            self._strip_old_screenshot_images()
-
             # 流式 LLM 推理，收集思考内容
             thinking_content = ""
             response = None
@@ -626,8 +624,8 @@ class TradingAgent(BaseAnalystAgent):
                         consecutive_tool_errors += 1
                     elif event.get('type') == 'tool_call' and event.get('success'):
                         consecutive_tool_errors = 0
-                        # android_control 工具不计入数据采集配额
-                        if not event['tool'].startswith('android_control_'):
+                        # android_agent 属于执行操作，不计入数据采集配额
+                        if not event['tool'].startswith('android_agent_'):
                             total_tool_calls += 1
                         tool_calls_history.append({
                             "tool": event['tool'],
@@ -829,22 +827,6 @@ class TradingAgent(BaseAnalystAgent):
                 }
             }
     
-    def _strip_old_screenshot_images(self):
-        """将历史截图消息中的 base64 图片数据移除，只保留最新截图的完整数据，节省 token"""
-        screenshot_indices = [
-            i for i, msg in enumerate(self._messages)
-            if msg.role == "tool" and msg.name == "android_control_screenshot"
-        ]
-        for i in screenshot_indices[:-1]:
-            msg = self._messages[i]
-            try:
-                content = json.loads(msg.content or "{}")
-                if "screenshot_base64" in content:
-                    content.pop("screenshot_base64")
-                    msg.content = json.dumps(content, ensure_ascii=False)
-            except Exception:
-                pass
-
     async def _execute_tools(self, tool_calls):
         """
         执行工具调用

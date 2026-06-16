@@ -16,7 +16,7 @@ class ConfigService:
     """配置管理服务"""
     
     # 读写路由到 llm.yaml 的配置节
-    _LLM_SECTIONS = ('llm', 'stock_analyst_llm', 'daily_report_llm', 'trading_agent_llm')
+    _LLM_SECTIONS = ('llm', 'stock_analyst_llm', 'daily_report_llm', 'trading_agent_llm', 'android_agent_llm')
 
     def __init__(self, config_path: Optional[str] = None):
         """
@@ -231,6 +231,13 @@ class ConfigService:
 
     def update_trading_agent_llm_config(self, cfg: Dict[str, Any]) -> bool:
         return self._update_named_llm_config('trading_agent_llm', cfg)
+
+    def get_android_agent_llm_config(self) -> Dict[str, Any]:
+        """Android 子 Agent (Flash 模型) 的 LLM 配置"""
+        return self._get_named_llm_config('android_agent_llm')
+
+    def update_android_agent_llm_config(self, cfg: Dict[str, Any]) -> bool:
+        return self._update_named_llm_config('android_agent_llm', cfg)
 
     def get_agent_llm_config(self) -> Dict[str, Any]:
         """兼容旧代码：返回 stock_analyst_llm 配置"""

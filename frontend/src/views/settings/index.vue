@@ -139,6 +139,50 @@
           </div>
         </div>
       </Card>
+
+      <!-- Android 子 Agent 配置（仅 trading-agent 显示） -->
+      <template v-if="activeTab === 'trading_agent'">
+        <div class="flex items-center gap-2 mt-2">
+          <div class="h-px flex-1 bg-border"></div>
+          <span class="text-xs text-muted-foreground px-2">Android 子 Agent 配置</span>
+          <div class="h-px flex-1 bg-border"></div>
+        </div>
+
+        <div class="p-3 bg-muted/40 rounded-md text-sm text-muted-foreground border border-border">
+          Android 子 Agent 使用轻量级 Flash 模型负责截图识别和设备操作，
+          截图不进入主 Agent context，大幅降低 token 消耗。
+          API 密钥和 Base URL 默认继承主 Agent 配置，仅需配置模型名称。
+        </div>
+
+        <Card>
+          <div class="p-5 space-y-4">
+            <div class="space-y-1.5">
+              <Label>Flash 模型名称</Label>
+              <Input v-model="androidAgentConfig.model" placeholder="如：deepseek-chat（留空则使用主 Agent 模型）" />
+              <p class="text-xs text-muted-foreground">
+                对应环境变量 <code class="bg-muted px-1 rounded">ANDROID_AGENT_MODEL</code>。
+                推荐使用速度快、价格低的 Flash 模型，图像理解能力足够即可。
+              </p>
+            </div>
+
+            <div class="border-t border-border my-2"></div>
+
+            <div class="space-y-1.5">
+              <Label>API 密钥（可选）</Label>
+              <Input v-model="androidAgentConfig.api_key" type="password" placeholder="留空则继承主 Agent 的 API 密钥" />
+            </div>
+
+            <div class="space-y-1.5">
+              <Label>API 基础 URL（可选）</Label>
+              <Input v-model="androidAgentConfig.base_url" placeholder="留空则继承主 Agent 的 Base URL" />
+            </div>
+
+            <div class="flex gap-2 pt-2">
+              <Button @click="saveAndroidAgentConfig" :loading="savingAndroidAgent">保存子 Agent 配置</Button>
+            </div>
+          </div>
+        </Card>
+      </template>
     </div>
 
     <!-- System config tab -->
@@ -199,6 +243,7 @@ const { toast } = useToast()
 const activeTab = ref('sentiment_llm')
 const saving = ref(false)
 const savingAgent = ref(false)
+const savingAndroidAgent = ref(false)
 const loadingConfigs = ref(false)
 const systemConfigs = ref([])
 
@@ -257,6 +302,8 @@ const agentConfigs = reactive({
   daily_report:  { api_key: '', model: '', base_url: '', temperature: 0.7, max_tokens: 8000, timeout: 300 },
   trading_agent: { api_key: '', model: '', base_url: '', temperature: 0.2, max_tokens: 15000, timeout: 300 },
 })
+
+const androidAgentConfig = reactive({ model: '', api_key: '', base_url: '' })
 
 const currentAgentType = computed(() => agentTypes.find(t => t.key === activeTab.value) ?? null)
 const currentAgentConfig = computed(() => agentConfigs[activeTab.value] ?? null)
@@ -329,6 +376,16 @@ const loadConfig = async () => {
       // non-fatal: leave defaults
     }
   }
+
+  // 加载 Android 子 Agent 配置
+  try {
+    const res = await request.get('/agent/config/android-agent')
+    if (res.code === 200 && res.data) {
+      androidAgentConfig.model    = res.data.model    || ''
+      androidAgentConfig.api_key  = res.data.api_key  || ''
+      androidAgentConfig.base_url = res.data.base_url || ''
+    }
+  } catch { /* non-fatal */ }
 }
 
 const saveLLMConfig = async () => {
@@ -375,6 +432,20 @@ const saveCurrentAgentConfig = async () => {
   } catch (error) {
     toast({ title: '保存失败：' + (error.detail || error.message || '未知错误'), variant: 'destructive' })
   } finally { savingAgent.value = false }
+}
+
+const saveAndroidAgentConfig = async () => {
+  savingAndroidAgent.value = true
+  try {
+    const res = await request.post('/agent/config/android-agent/llm', {
+      model:    androidAgentConfig.model    || '',
+      api_key:  androidAgentConfig.api_key  || '',
+      base_url: androidAgentConfig.base_url || '',
+    })
+    if (res.code === 200) toast({ title: 'Android 子 Agent 配置已保存' })
+  } catch (error) {
+    toast({ title: '保存失败：' + (error.detail || error.message || '未知错误'), variant: 'destructive' })
+  } finally { savingAndroidAgent.value = false }
 }
 
 const resetPrompt = () => {
