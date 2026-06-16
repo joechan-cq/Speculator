@@ -12,6 +12,7 @@
         <Button variant="destructive" :disabled="!serviceRunning" @click="stopTrading" class="w-[120px]">停止</Button>
       </div>
       <div class="flex gap-1.5">
+        <Button size="sm" variant="outline" @click="openDbViewer">数据库</Button>
         <Button size="sm" variant="outline" @click="clearData('logs')">清除日志</Button>
         <Button size="sm" variant="outline" @click="clearData('decisions')">清除决策</Button>
         <Button size="sm" variant="destructive" @click="showResetDialog = true">重置 Agent</Button>
@@ -141,10 +142,17 @@
           <Badge variant="secondary">{{ wakeupTasks.length }}</Badge>
         </div>
         <div class="flex-1 overflow-y-auto py-1">
-          <div v-for="t in wakeupTasks" :key="t.task_id" class="flex items-center gap-1.5 px-3 py-1.5 border-b border-[#f0f2f5] dark:border-neutral-800">
-            <span class="font-mono font-semibold text-foreground min-w-[64px]">{{ t.symbol }}</span>
+          <div v-for="t in wakeupTasks" :key="t.task_id" class="group flex items-center gap-1.5 px-3 py-1.5 border-b border-[#f0f2f5] dark:border-neutral-800 hover:bg-muted/30">
+            <span class="font-mono font-semibold text-foreground min-w-[64px]">{{ t.symbol || '—' }}</span>
             <span class="flex-1 text-muted-foreground text-[11px]">{{ fmtWakeup(t.scheduled_time) }}</span>
-            <Badge :variant="t.status === 'running' ? 'warning' : 'secondary'" class="text-xs">{{ t.status }}</Badge>
+            <Badge :variant="t.status === 'running' ? 'warning' : 'secondary'" class="text-xs shrink-0">{{ t.status }}</Badge>
+            <button
+              class="opacity-0 group-hover:opacity-100 ml-1 text-muted-foreground hover:text-destructive transition-opacity"
+              title="删除任务"
+              @click="deleteWakeupTask(t.task_id)"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+            </button>
           </div>
           <div v-if="wakeupTasks.length === 0" class="text-center text-muted-foreground text-xs py-4">无待执行唤醒任务</div>
         </div>
@@ -152,6 +160,60 @@
 
     </div>
   </div>
+
+  <!-- DB Viewer Dialog（自定义 div，不用 DialogContent 避免样式冲突） -->
+  <Dialog v-model="showDbDialog">
+    <div class="relative z-50 flex flex-col bg-background border border-border rounded-xl shadow-xl overflow-hidden"
+         style="width: min(92vw, 1200px); height: 78vh;">
+      <!-- Header: title + tabs + close -->
+      <div class="flex items-center border-b border-border flex-shrink-0 px-4 bg-background">
+        <span class="text-sm font-semibold whitespace-nowrap pr-4 py-3 border-r border-border mr-2">数据库</span>
+        <div class="flex flex-1 overflow-x-auto" style="scrollbar-width:none">
+          <button
+            v-for="t in dbTables" :key="t.key"
+            :class="['px-3 py-3 text-xs font-medium border-b-2 -mb-px whitespace-nowrap transition-colors flex-shrink-0',
+              dbActiveTable === t.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground']"
+            @click="switchDbTable(t.key)"
+          >{{ t.label }}</button>
+        </div>
+        <button class="flex-shrink-0 pl-4 py-3 text-muted-foreground hover:text-foreground text-xl leading-none" @click="showDbDialog = false">×</button>
+      </div>
+      <!-- Table -->
+      <div class="flex-1 overflow-auto min-h-0">
+        <div v-if="dbLoading" class="flex items-center justify-center h-full text-muted-foreground text-sm">加载中...</div>
+        <div v-else-if="dbRows.length === 0" class="flex items-center justify-center h-full text-muted-foreground text-sm">暂无数据</div>
+        <table v-else class="text-xs border-collapse" style="width: max-content; min-width: 100%">
+          <thead class="sticky top-0 z-10">
+            <tr>
+              <th v-for="col in dbColumns" :key="col"
+                  class="px-3 py-2 text-left font-medium text-muted-foreground border-b border-border whitespace-nowrap bg-muted/80 backdrop-blur">
+                {{ col }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="(row, i) in dbRows" :key="i" class="border-b border-border hover:bg-muted/20">
+              <td v-for="col in dbColumns" :key="col"
+                  class="px-3 py-1.5 whitespace-nowrap font-mono text-[11px]"
+                  :title="String(row[col] ?? '')">
+                {{ row[col] ?? '—' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <!-- Pagination -->
+      <div class="flex items-center justify-between flex-shrink-0 px-4 py-2 border-t border-border text-xs text-muted-foreground bg-muted/20">
+        <span>共 {{ dbTotal }} 条</span>
+        <div class="flex items-center gap-1.5">
+          <Button size="sm" variant="outline" :disabled="dbPage <= 1" @click="dbPage--; loadDbTable()">上一页</Button>
+          <span class="px-2">第 {{ dbPage }} / {{ Math.ceil(dbTotal / dbPageSize) || 1 }} 页</span>
+          <Button size="sm" variant="outline" :disabled="dbPage * dbPageSize >= dbTotal" @click="dbPage++; loadDbTable()">下一页</Button>
+        </div>
+      </div>
+    </div>
+  </Dialog>
+
 </template>
 
 <script setup>
@@ -584,6 +646,16 @@ async function clearData(scope) {
   toast({ title: '已清除' })
 }
 
+async function deleteWakeupTask(taskId) {
+  try {
+    await request({ url: `/trading/wakeup/${taskId}`, method: 'delete' })
+    await fetchStatus()
+    toast({ title: '唤醒任务已删除' })
+  } catch (e) {
+    toast({ title: '删除失败：' + (e.message || '未知错误'), variant: 'destructive' })
+  }
+}
+
 async function resetAgent() {
   resetting.value = true
   try {
@@ -634,6 +706,56 @@ function getLogTypeClass(type) {
     system: `${base} text-[#4a6741] bg-[#eafaf1]`,
   }
   return map[type] || `${base} text-[#6c757d] bg-[#e9ecef]`
+}
+
+// ---- DB Viewer ----
+const showDbDialog = ref(false)
+const dbLoading = ref(false)
+const dbActiveTable = ref('decisions')
+const dbRows = ref([])
+const dbColumns = ref([])
+const dbTotal = ref(0)
+const dbPage = ref(1)
+const dbPageSize = 50
+
+const dbTables = [
+  { key: 'decisions',        label: '决策记录' },
+  { key: 'order_statuses',   label: '订单状态' },
+  { key: 'pnl_snapshots',    label: '盈亏快照' },
+  { key: 'pnl_positions',    label: '持仓明细' },
+  { key: 'wakeup_tasks',     label: '唤醒任务' },
+  { key: 'risk_validations', label: '风控记录' },
+  { key: 'key_events',       label: '关键事件' },
+]
+
+async function loadDbTable() {
+  dbLoading.value = true
+  try {
+    const res = await request({
+      url: `/trading/db/${dbActiveTable.value}`,
+      method: 'get',
+      params: { limit: dbPageSize, offset: (dbPage.value - 1) * dbPageSize },
+    })
+    dbTotal.value = res.total || 0
+    dbRows.value = res.rows || []
+    dbColumns.value = dbRows.value.length > 0 ? Object.keys(dbRows.value[0]) : []
+  } catch (e) {
+    toast({ title: '查询失败：' + (e.message || '未知错误'), variant: 'destructive' })
+  } finally {
+    dbLoading.value = false
+  }
+}
+
+function switchDbTable(key) {
+  dbActiveTable.value = key
+  dbPage.value = 1
+  loadDbTable()
+}
+
+function openDbViewer() {
+  showDbDialog.value = true
+  dbPage.value = 1
+  loadDbTable()
 }
 
 // ---- Lifecycle ----

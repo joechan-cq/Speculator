@@ -58,6 +58,9 @@ class WakeupScheduler:
         task_id = f"wakeup_{uuid.uuid4().hex[:8]}"
 
         with self.SessionLocal() as session:
+            # 写入前清除所有旧的 pending 任务，避免重复堆积
+            session.query(WakeupTask).filter(WakeupTask.status == "pending").delete()
+
             task = WakeupTask(
                 task_id=task_id,
                 symbol=symbol,

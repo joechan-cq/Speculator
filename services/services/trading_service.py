@@ -290,6 +290,24 @@ class TradingService:
         except Exception:
             return []
 
+    def cancel_wakeup_task(self, task_id: str) -> Dict:
+        """取消并删除指定唤醒任务"""
+        try:
+            from sqlalchemy import create_engine
+            from sqlalchemy.orm import sessionmaker
+            from src.agents.trading_agent.database.schedule_models import WakeupTask
+            engine = create_engine("sqlite:///data/trading_agent.sqlite")
+            Session = sessionmaker(bind=engine)
+            with Session() as session:
+                task = session.query(WakeupTask).filter(WakeupTask.task_id == task_id).first()
+                if not task:
+                    return {"success": False, "error": "任务不存在"}
+                session.delete(task)
+                session.commit()
+            return {"success": True}
+        except Exception as e:
+            return {"success": False, "error": str(e)}
+
     # ------------------------------------------------------------------
     # Trading lifecycle
     # ------------------------------------------------------------------
