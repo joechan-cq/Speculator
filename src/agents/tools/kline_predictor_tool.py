@@ -141,11 +141,11 @@ class KlinePredictorTool(BaseTool):
             
             # 根据周期自动设置历史数据天数
             lookback_map = {
-                "daily": 90,
+                "daily": 60,
                 "weekly": 180,
                 "monthly": 365
             }
-            lookback_days = lookback_map.get(period, 90)
+            lookback_days = lookback_map.get(period, 60)
             
             logger.info(f"开始预测股票 {symbol}，周期：{period}，预测长度：{pred_len}，历史天数：{lookback_days}")
             

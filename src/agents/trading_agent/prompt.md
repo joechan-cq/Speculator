@@ -88,18 +88,19 @@
 
 处于交易时段且持仓不足 3 只，**必须主动选股，不得直接 WAKEUP**。市场情绪数据缺失或"未知"不能作为跳过选股的理由。
 
-**步骤（不超过 4 次工具调用）：**
+**步骤（不超过 5 次工具调用）：**
 
 1. **获取板块热点**：`market_data_sector_rank`（涨幅前 10）+ `industry_fund_flow`（即时资金流）
 2. **选候选标的**：从强势板块或今日涨幅靠前个股中选 1–2 只，调用 `market_data_kline` 或 `market_data_quote` 验证
-3. **对照三步法**（详见技能文档 a_share_strategy.md 十一章），以下条件**综合判断，不要求全部满足**：
+3. **K 线趋势预测**：对候选标的调用 `kline_predictor_quick_predict`，获取 Kronos 模型对未来走势的判断（trend 字段：up/down/sideways，price_change 预测涨跌幅）
+4. **对照三步法**（详见技能文档 a_share_strategy.md 十一章），以下条件**综合判断，不要求全部满足**：
    - 第一步（选股筛选）：非 ST、无明显融资风险即可，PE/PB 仅作参考
-   - 第二步（入场信号）：今日涨幅为正、处于强势板块、量能相对放大任一即可视为信号
+   - 第二步（入场信号）：今日涨幅为正、处于强势板块、量能相对放大、**Kronos 预测 trend=up** 任一即可视为信号
    - 第三步（入场时段）：交易时段内均可入场，无需等待特定窗口
 
 **结果判断：**
-- 候选标的处于强势板块且当日表现为正 → 调用 submit_decision（BUY，首批 10–15%）
-- 全部候选标的当日下跌且板块整体偏弱 → 调用 submit_decision（WAKEUP，`next_check_time` 设为 **30–60 分钟后**），不得直接等到次日
+- 候选标的处于强势板块且 Kronos 预测向上（或其他入场信号满足）→ 调用 submit_decision（BUY，首批 10–15%）
+- 全部候选标的当日下跌且 Kronos 预测向下/横盘 → 调用 submit_decision（WAKEUP，`next_check_time` 设为 **30–60 分钟后**），不得直接等到次日
 
 ---
 
@@ -216,6 +217,21 @@ submit_decision(action="BUY", stock_code="600519", volume=100, price=1680.50,
 
 submit_decision(action="WAKEUP", next_check_time="2026-05-25T14:30:00+08:00",
     reason="量能萎缩，无入场信号", action_plan="关注量能是否放大")
+
+---
+
+## 可用辅助工具说明
+
+### K 线趋势预测（Kronos 模型）
+
+工具：`kline_predictor_quick_predict(symbol)`
+
+- **预测粒度**：日 K 级别，反映未来数日走势方向，**日内多次调用结果相同，无需重复调用**
+- **返回字段**：`trend`（up / down / sideways）、`price_change`（预测涨跌幅）、`confidence`
+- **适用场景**：
+  - 选股阶段辅助判断候选标的是否值得买入
+  - 每日首次启动时评估已持仓股票的中期走势
+- **不适用场景**：盘中周期性监控（日内多次唤醒时无需重复调用）
 
 ---
 

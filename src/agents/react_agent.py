@@ -61,13 +61,14 @@ class ToolDefinition:
 @dataclass
 class AgentMessage:
     """Agent 消息"""
-    
+
     role: str  # "user", "assistant", "tool", "system"
     content: Optional[str] = None
     tool_calls: Optional[List[Dict[str, Any]]] = None
     tool_call_id: Optional[str] = None
     name: Optional[str] = None
-    
+    reasoning_content: Optional[str] = None  # thinking 模式下的推理内容，tool call 时需回传
+
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
         msg: Dict[str, Any] = {"role": self.role}
@@ -79,6 +80,8 @@ class AgentMessage:
             msg["tool_call_id"] = self.tool_call_id
         if self.name is not None:
             msg["name"] = self.name
+        if self.reasoning_content is not None:
+            msg["reasoning_content"] = self.reasoning_content
         return msg
 
 
@@ -755,8 +758,14 @@ class ReActAgent(ABC):
                 self._last_usage = usage
                 tool_calls = event.get("tool_calls")
                 content = event.get("content", "")
+                reasoning_content = event.get("reasoning_content")
                 if tool_calls:
-                    message = AgentMessage(role="assistant", tool_calls=tool_calls)
+                    # reasoning_content 必须随 tool_calls 消息带回，否则 thinking 模式下上下文断裂
+                    message = AgentMessage(
+                        role="assistant",
+                        tool_calls=tool_calls,
+                        reasoning_content=reasoning_content,
+                    )
                 else:
                     message = AgentMessage(role="assistant", content=content)
                 yield {"type": "llm_done", "message": message, "usage": usage}

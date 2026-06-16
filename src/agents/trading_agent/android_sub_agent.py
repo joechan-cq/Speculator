@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from ..llm_client import LLMClient
+from ..llm_client import LLMClient, log_token_usage
 from ..tools.android_control_tool import AndroidControlTool
 from src.monitor.logger import agent_logger as logger
 
@@ -191,15 +191,27 @@ class AndroidSubAgent:
         Returns:
             任务执行结果的文字摘要（不含 base64 图片）
         """
+        session_id = f"android_sub_{id(self)}"
         messages: List[Dict] = [
             {"role": "system", "content": self._system_prompt},
             {"role": "user", "content": task},
         ]
         tools = self._get_openai_tools()
+        # 子 Agent 做机械 UI 操作，不需要 thinking，禁用以加快响应
+        call_kwargs = {"extra_body": {"thinking": {"type": "disabled"}}}
 
         for i in range(max_iterations):
             logger.info(f"[AndroidSubAgent] 第 {i + 1} 轮")
-            response = await self.llm_client.chat_with_tools(messages=messages, tools=tools)
+            response = await self.llm_client.chat_with_tools(messages=messages, tools=tools, **call_kwargs)
+
+            usage = response.get("usage", {})
+            if usage:
+                log_token_usage(
+                    f"android_sub_iteration_{i + 1}",
+                    self.llm_client.model,
+                    usage,
+                    session_id=session_id,
+                )
 
             if "tool_calls" in response:
                 messages.append({
