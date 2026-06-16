@@ -100,6 +100,17 @@ async def startup_event():
     # 向 TradingService 注入当前事件循环，供跨线程回调使用
     from services.services.trading_service import get_trading_service
     get_trading_service().set_event_loop(asyncio.get_event_loop())
+
+    # 自动启动 WakeupService，确保进程重启后仍能执行数据库中的待唤醒任务
+    try:
+        from services.services.trading_service import get_trading_service as _get_ts
+        _ts = _get_ts()
+        from src.agents.trading_agent.wakeup_service import wakeup_service
+        wakeup_service.llm_client = _ts._create_trading_llm_client()
+        wakeup_service.start()
+        services_logger.info("WakeupService 已随应用启动")
+    except Exception as e:
+        services_logger.warning(f"WakeupService 自动启动失败（不影响其他功能）：{e}")
     
     # 使用 src 层的系统初始化模块
     from src.system_init import SystemInitializer
@@ -151,6 +162,13 @@ async def heartbeat_task():
 async def shutdown_event():
     """应用关闭时执行"""
     services_logger.info("Speculator API 服务关闭")
+
+    # 停止 WakeupService
+    try:
+        from src.agents.trading_agent.wakeup_service import wakeup_service
+        await wakeup_service.stop()
+    except Exception:
+        pass
 
     # 断开 scrcpy 设备连接（在线程池中运行，避免 join 阻塞 event loop）
     try:

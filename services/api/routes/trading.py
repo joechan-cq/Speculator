@@ -85,6 +85,42 @@ async def clear_history(scope: str = Query("logs",
     return result
 
 
+@router.get("/db/{table}")
+async def query_trading_db(
+    table: str,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+):
+    """查询 trading agent 数据库指定表"""
+    ALLOWED_TABLES = {
+        "decisions", "order_statuses", "pnl_snapshots",
+        "pnl_positions", "wakeup_tasks", "key_events", "risk_validations",
+    }
+    if table not in ALLOWED_TABLES:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail=f"不支持的表名：{table}")
+    try:
+        from sqlalchemy import create_engine, text
+        engine = create_engine("sqlite:///data/trading_agent.sqlite")
+        with engine.connect() as conn:
+            total = conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+            rows = conn.execute(
+                text(f"SELECT * FROM {table} ORDER BY rowid DESC LIMIT :l OFFSET :o"),
+                {"l": limit, "o": offset}
+            ).mappings().all()
+        return {"table": table, "total": total, "rows": [dict(r) for r in rows]}
+    except Exception as e:
+        return {"table": table, "total": 0, "rows": [], "error": str(e)}
+
+
+@router.delete("/wakeup/{task_id}")
+async def delete_wakeup_task(task_id: str):
+    """取消并删除指定唤醒任务"""
+    service = get_trading_service()
+    result = service.cancel_wakeup_task(task_id)
+    return result
+
+
 @router.post("/reset")
 async def reset_agent():
     service = get_trading_service()
