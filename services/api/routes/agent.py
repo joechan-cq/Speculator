@@ -36,14 +36,16 @@ class LLMConfigRequest(BaseModel):
 
 
 _AGENT_CONFIG_GETTERS = {
-    'stock-analyst': 'get_stock_analyst_llm_config',
-    'daily-report':  'get_daily_report_llm_config',
-    'trading-agent': 'get_trading_agent_llm_config',
+    'stock-analyst':  'get_stock_analyst_llm_config',
+    'daily-report':   'get_daily_report_llm_config',
+    'trading-agent':  'get_trading_agent_llm_config',
+    'android-agent':  'get_android_agent_llm_config',
 }
 _AGENT_CONFIG_SETTERS = {
-    'stock-analyst': 'update_stock_analyst_llm_config',
-    'daily-report':  'update_daily_report_llm_config',
-    'trading-agent': 'update_trading_agent_llm_config',
+    'stock-analyst':  'update_stock_analyst_llm_config',
+    'daily-report':   'update_daily_report_llm_config',
+    'trading-agent':  'update_trading_agent_llm_config',
+    'android-agent':  'update_android_agent_llm_config',
 }
 
 
