@@ -23,6 +23,15 @@ logger = get_agent_logger()
 _CONTENT_MAX = 300
 
 
+def _to_str(value) -> str | None:
+    """将 datetime / 任意值统一转为字符串，避免 JSON 序列化失败。"""
+    if value is None:
+        return None
+    if hasattr(value, 'strftime'):
+        return value.strftime('%Y-%m-%d %H:%M:%S')
+    return str(value)
+
+
 def _format_news(orm_items: list) -> List[Dict[str, Any]]:
     """将 ORM 对象列表转换为 LLM 所需的最小字段集。必须在 session 打开期间调用。"""
     result = []
@@ -178,7 +187,7 @@ class SmartNewsTool(BaseTool):
         news = [
             {
                 "title": it.get("title"),
-                "publish_time": it.get("publish_time"),
+                "publish_time": _to_str(it.get("publish_time")),
                 "content": (it.get("content") or "")[:_CONTENT_MAX] + ("..." if len(it.get("content") or "") > _CONTENT_MAX else ""),
             }
             for it in items
@@ -209,7 +218,7 @@ class SmartNewsTool(BaseTool):
         news = [
             {
                 "title": it.get("title"),
-                "publish_time": it.get("publish_time"),
+                "publish_time": _to_str(it.get("publish_time")),
                 "content": (it.get("content") or "")[:_CONTENT_MAX] + ("..." if len(it.get("content") or "") > _CONTENT_MAX else ""),
             }
             for it in items
@@ -222,7 +231,7 @@ class SmartNewsTool(BaseTool):
 
         local = self._query_local(hours=hours, limit=limit, news_type="market")
         if local:
-            return {"has_sentiment": True, "count": len(local), "news": _format_news(local)}
+            return {"has_sentiment": True, "count": len(local), "news": local}
 
         logger.info(f"本地无最近 {hours}h 市场新闻，fallback 到 API 采集（source={source}）")
         try:
@@ -235,7 +244,7 @@ class SmartNewsTool(BaseTool):
         news = [
             {
                 "title": it.get("title"),
-                "publish_time": it.get("publish_time"),
+                "publish_time": _to_str(it.get("publish_time")),
                 "content": (it.get("content") or "")[:_CONTENT_MAX] + ("..." if len(it.get("content") or "") > _CONTENT_MAX else ""),
             }
             for it in items
