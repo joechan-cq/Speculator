@@ -34,11 +34,11 @@ class NewsCollector:
         Args:
             db_path: 数据库路径
         """
-        logger.info(f"初始化新闻采集器，数据库路径：{db_path}")
+        logger.debug(f"初始化新闻采集器，数据库路径：{db_path}")
         self.db = Database(db_path)
         self.storage = NewsStorage(self.db)
         self.storage.init()  # 初始化表结构
-        logger.info("数据库表结构初始化完成")
+        logger.debug("数据库表结构初始化完成")
     
     def collect_stock_news(self, stock_code: str, stock_name: str = '') -> dict:
         """
@@ -51,16 +51,16 @@ class NewsCollector:
         Returns:
             dict: 采集结果统计
         """
-        logger.info(f"开始采集股票新闻：{stock_code} ({stock_name or '未知'})，数据源：eastmoney")
+        logger.debug(f"开始采集股票新闻：{stock_code} ({stock_name or '未知'})，数据源：eastmoney")
         
         try:
             result = self._collect_stock_news_from_source(stock_code, stock_name, 'eastmoney')
-            logger.info(f"采集完成：共 {result['total']} 条，新增 {result['inserted']} 条，重复 {result['duplicate']} 条")
+            logger.debug(f"采集完成：共 {result['total']} 条，新增 {result['inserted']} 条，重复 {result['duplicate']} 条")
             return result
         except Exception as e:
             logger.error(f"采集失败：{e}", exc_info=True)
             raise
-    
+
     def _collect_stock_news_from_source(self, stock_code: str, stock_name: str, source: str) -> dict:
         """
         从指定数据源采集股票新闻
@@ -118,11 +118,11 @@ class NewsCollector:
         Returns:
             dict: 采集结果统计
         """
-        logger.info(f"开始采集板块新闻：{sector_name}，数据源：eastmoney")
-        
+        logger.debug(f"开始采集板块新闻：{sector_name}，数据源：eastmoney")
+
         try:
             result = self._collect_sector_news_from_source(sector_name, 'eastmoney')
-            logger.info(f"采集完成：共 {result['total']} 条，新增 {result['inserted']} 条，重复 {result['duplicate']} 条")
+            logger.debug(f"采集完成：共 {result['total']} 条，新增 {result['inserted']} 条，重复 {result['duplicate']} 条")
             return result
         except Exception as e:
             logger.error(f"采集失败：{e}", exc_info=True)
@@ -187,27 +187,27 @@ class NewsCollector:
         if sources is None:
             sources = ['caixin']
         
-        logger.info(f"开始采集市场新闻，数据源：{sources}")
-        
+        logger.debug(f"开始采集市场新闻，数据源：{sources}")
+
         total_stats = {'total': 0, 'inserted': 0, 'duplicate': 0}
         errors = []
-        
+
         for source in sources:
             try:
                 result = self._collect_market_news_from_source(source)
                 total_stats['total'] += result['total']
                 total_stats['inserted'] += result['inserted']
                 total_stats['duplicate'] += result['duplicate']
-                logger.info(f"数据源 {source} 采集完成：共 {result['total']} 条，新增 {result['inserted']} 条")
+                logger.debug(f"数据源 {source} 采集完成：共 {result['total']} 条，新增 {result['inserted']} 条")
             except Exception as e:
                 error_msg = f"数据源 {source} 采集失败：{e}"
                 logger.error(error_msg, exc_info=True)
                 errors.append(error_msg)
-        
+
         if total_stats['total'] == 0 and errors:
             raise Exception(f"所有数据源均失败：{'；'.join(errors)}")
-        
-        logger.info(f"采集完成：共 {total_stats['total']} 条，新增 {total_stats['inserted']} 条，重复 {total_stats['duplicate']} 条")
+
+        logger.debug(f"采集完成：共 {total_stats['total']} 条，新增 {total_stats['inserted']} 条，重复 {total_stats['duplicate']} 条")
         
         return total_stats
     
@@ -282,7 +282,7 @@ class NewsCollector:
         Returns:
             dict: 采集结果统计
         """
-        logger.info(f"开始批量采集 {len(stock_list)} 只股票")
+        logger.debug(f"开始批量采集 {len(stock_list)} 只股票")
         
         total_stats = {'total': 0, 'inserted': 0, 'duplicate': 0}
         
@@ -297,7 +297,7 @@ class NewsCollector:
                 total_stats['total'] += 1
                 total_stats['error'] = total_stats.get('error', 0) + 1
         
-        logger.info(f"批量采集完成：共 {total_stats['total']} 条，新增 {total_stats['inserted']} 条")
+        logger.debug(f"批量采集完成：共 {total_stats['total']} 条，新增 {total_stats['inserted']} 条")
         
         return total_stats
     

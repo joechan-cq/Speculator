@@ -73,7 +73,7 @@ class MCPTool(BaseTool):
     def _initialize(self):
         """初始化：连接 MCP Server 并加载工具"""
         try:
-            logger.info(f"正在连接 MCP Server: {self.config.name}")
+            logger.debug(f"正在连接 MCP Server: {self.config.name}")
             
             # 根据连接类型连接
             if self.config.connection_type == "sse":
@@ -87,7 +87,7 @@ class MCPTool(BaseTool):
             if success:
                 self._connected = True
                 self._load_tools()
-                logger.info(f"MCP Server '{self.config.name}' 连接成功，加载 {len(self._mcp_tools)} 个工具")
+                logger.debug(f"MCP Server '{self.config.name}' 连接成功，加载 {len(self._mcp_tools)} 个工具")
             else:
                 logger.error(f"MCP Server '{self.config.name}' 连接失败")
                 
@@ -188,7 +188,7 @@ class MCPTool(BaseTool):
                 
                 server_name, tool_name = parts
                 
-                logger.info(f"调用 MCP 工具：{server_name}.{tool_name}, 参数：{kwargs}")
+                logger.debug(f"调用 MCP 工具：{server_name}.{tool_name}, 参数：{kwargs}")
                 
                 result = await self.mcp_client.call_tool(
                     server_name=server_name,
@@ -196,7 +196,7 @@ class MCPTool(BaseTool):
                     arguments=kwargs
                 )
 
-                logger.info(f"MCP 工具调用成功：{tool_name}")
+                logger.debug(f"MCP 工具调用成功：{tool_name}")
 
                 # CallToolResult 是 Pydantic 对象，转为可序列化结构
                 if hasattr(result, "content"):

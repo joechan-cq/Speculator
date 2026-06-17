@@ -30,7 +30,7 @@ def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = ''
         stock_name: 股票名称（可选）
     """
     try:
-        logger.info(f"开始执行个股采集任务：{task_id} - {stock_code}")
+        logger.debug(f"开始执行个股采集任务：{task_id} - {stock_code}")
         
         # 获取任务配置
         service = TaskConfigService()
@@ -56,7 +56,7 @@ def execute_stock_task(self, task_id: int, stock_code: str, stock_name: str = ''
             total=result.get('total', 0)
         )
         
-        logger.info(f"个股采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
+        logger.debug(f"个股采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
         
         return {
             'status': 'success',
@@ -97,7 +97,7 @@ def execute_sector_task(self, task_id: int, sector_name: str):
         sector_name: 板块名称
     """
     try:
-        logger.info(f"开始执行板块采集任务：{task_id} - {sector_name}")
+        logger.debug(f"开始执行板块采集任务：{task_id} - {sector_name}")
         
         # 获取任务配置
         with TaskConfigService() as service:
@@ -122,7 +122,7 @@ def execute_sector_task(self, task_id: int, sector_name: str):
             total=result.get('total', 0)
         )
         
-        logger.info(f"板块采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
+        logger.debug(f"板块采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
         
         return {
             'status': 'success',
@@ -162,7 +162,7 @@ def execute_market_task(self, task_id: int):
     from src.collector.collect_task_config_service import TaskConfigService
 
     try:
-        logger.info(f"开始执行市场采集任务：{task_id}")
+        logger.debug(f"开始执行市场采集任务：{task_id}")
         
         # 获取任务配置
         from src.collector.collect_task_config_service import TaskConfigService
@@ -194,7 +194,7 @@ def execute_market_task(self, task_id: int):
             total=result.get('total', 0)
         )
         
-        logger.info(f"市场采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
+        logger.debug(f"市场采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
         
         return {
             'status': 'success',
@@ -247,7 +247,7 @@ def run_task_by_config(task_config):
         target_code = task_config.target_code
         target_name = task_config.target_name
     
-    logger.info(f"开始提交任务：{task_id} - 类型：{task_type}")
+    logger.debug(f"开始提交任务：{task_id} - 类型：{task_type}")
     
     try:
         # 标记为运行中
@@ -261,13 +261,13 @@ def run_task_by_config(task_config):
         elif task_type == 'sector':
             _submit_sector_task(task_id, target_name)
         elif task_type == 'market':
-            logger.info(f"提交市场采集任务：{task_id}")
+            logger.debug(f"提交市场采集任务：{task_id}")
             _submit_market_task(task_id)
         else:
             logger.error(f"未知的任务类型：{task_type}")
             return
         
-        logger.info(f"任务已提交：{task_id}")
+        logger.debug(f"任务已提交：{task_id}")
         
     except Exception as e:
         logger.error(f"提交任务失败：{task_id} - {str(e)}", exc_info=True)
@@ -336,7 +336,7 @@ def cancel_task_by_config(task_id: int):
         
         # 撤销 Celery 任务
         celery_app.control.revoke(celery_task_id, terminate=True)
-        logger.info(f"已取消任务 {task_id} 的 Celery 任务 {celery_task_id}")
+        logger.debug(f"已取消任务 {task_id} 的 Celery 任务 {celery_task_id}")
         
         # 更新状态
         with TaskConfigService() as service:

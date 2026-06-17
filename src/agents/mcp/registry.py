@@ -36,7 +36,7 @@ class MCPRegistry:
             config: MCP 工具配置
         """
         self._configs[config.name] = config
-        logger.info(f"注册 MCP Server 配置：{config.name} (type={config.connection_type})")
+        logger.debug(f"注册 MCP Server 配置：{config.name} (type={config.connection_type})")
     
     def unregister(self, name: str):
         """
@@ -47,11 +47,11 @@ class MCPRegistry:
         """
         if name in self._configs:
             del self._configs[name]
-            logger.info(f"注销 MCP Server 配置：{name}")
+            logger.debug(f"注销 MCP Server 配置：{name}")
         
         if name in self._tools:
             del self._tools[name]
-            logger.info(f"注销 MCP 工具：{name}")
+            logger.debug(f"注销 MCP 工具：{name}")
     
     def get_config(self, name: str) -> Optional[MCPToolConfig]:
         """
@@ -89,7 +89,7 @@ class MCPRegistry:
         try:
             tool = MCPTool(config)
             self._tools[name] = tool
-            logger.info(f"创建 MCP 工具：{name}")
+            logger.debug(f"创建 MCP 工具：{name}")
             return tool
         except Exception as e:
             logger.error(f"创建 MCP 工具失败：{name}, 错误：{e}")

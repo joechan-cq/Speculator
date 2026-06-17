@@ -53,7 +53,7 @@ class IndustryDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取行业列表成功，共 {len(filtered_result)} 个行业")
+            logger.debug(f"获取行业列表成功，共 {len(filtered_result)} 个行业")
             return filtered_result
             
         except Exception as e:
@@ -93,7 +93,7 @@ class IndustryDataService:
             # 转换为列表格式（保持与其他函数一致）
             result = [data_dict]
             
-            logger.info(f"获取行业 {industry_name} 实时行情成功")
+            logger.debug(f"获取行业 {industry_name} 实时行情成功")
             return result
             
         except Exception as e:
@@ -146,7 +146,7 @@ class IndustryDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取行业资金流成功，共 {len(filtered_result)} 个行业")
+            logger.debug(f"获取行业资金流成功，共 {len(filtered_result)} 个行业")
             return filtered_result
             
         except Exception as e:
@@ -206,7 +206,7 @@ class IndustryDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取行业{rank_type}榜成功，共 {len(filtered_result)} 个行业")
+            logger.debug(f"获取行业{rank_type}榜成功，共 {len(filtered_result)} 个行业")
             return filtered_result
             
         except Exception as e:
@@ -264,7 +264,7 @@ class IndustryDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取行业资金流排行榜成功，共 {len(filtered_result)} 个行业")
+            logger.debug(f"获取行业资金流排行榜成功，共 {len(filtered_result)} 个行业")
             return filtered_result
             
         except Exception as e:
@@ -292,7 +292,7 @@ class IndustryDataService:
             industry_row = df[df['item'] == '行业']
             if not industry_row.empty:
                 industry = str(industry_row['value'].values[0])  # type: ignore
-                logger.info(f"股票 {symbol} 所属行业：{industry}")
+                logger.debug(f"股票 {symbol} 所属行业：{industry}")
                 return industry
             
             return None
@@ -377,7 +377,7 @@ class IndustryDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取行业 {industry_name} K 线成功，共 {len(filtered_result)} 条记录")
+            logger.debug(f"获取行业 {industry_name} K 线成功，共 {len(filtered_result)} 条记录")
             return filtered_result
             
         except Exception as e:

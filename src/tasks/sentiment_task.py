@@ -198,7 +198,7 @@ class SentimentAnalysisTask(BaseTask):
             dict: 执行结果
         """
         try:
-            sentiment_logger.info(f"开始分析 {len(news_ids)} 条新闻的情绪")
+            sentiment_logger.debug(f"开始分析 {len(news_ids)} 条新闻的情绪")
             
             # 创建情绪分析器
             analyzer_config = {

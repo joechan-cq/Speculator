@@ -24,7 +24,7 @@ class TaskRegistry:
     def register_factory(self, task_type: TaskType, factory: Callable):
         """注册任务工厂"""
         self._task_factories[task_type] = factory
-        services_logger.info(f"已注册任务工厂：{task_type.value}")
+        services_logger.debug(f"已注册任务工厂：{task_type.value}")
 
     def _create_sentiment_task(self, task_id: int, name: str, config_data: Dict[str, Any], enabled: bool) -> BaseTask:
         return SentimentAnalysisTask(task_id, name, config_data, enabled)

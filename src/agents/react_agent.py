@@ -165,7 +165,7 @@ class ReActAgent(ABC):
         # 初始化
         self._initialize()
         
-        logger.info(f"{self.name} 初始化完成")
+        logger.debug(f"{self.name} 初始化完成")
     
     def _initialize(self):
         """初始化钩子方法，子类可以重写"""
@@ -194,8 +194,8 @@ class ReActAgent(ABC):
             func=func
         )
         self._tools[name] = tool_def
-        logger.info(f"注册工具：{name}")
-    
+        logger.debug(f"注册工具：{name}")
+
     def register_tool_from_base_tool(self, base_tool: BaseTool):
         """
         从 BaseTool 注册工具（基于 tools 列表显式声明）
@@ -328,8 +328,8 @@ class ReActAgent(ABC):
             func=func
         )
         self._tools[name] = tool_def
-        logger.info(f"注册 MCP 工具：{name}")
-    
+        logger.debug(f"注册 MCP 工具：{name}")
+
     def register_mcp_tools_from_server(self, mcp_server_tools: List[Dict[str, Any]]):
         """
         从 MCP Server 批量注册工具
@@ -435,7 +435,7 @@ class ReActAgent(ABC):
                 )
                 
                 self._tools[tool_info.name] = tool_def
-                logger.info(f"✅ 已注册 MCP 工具：{tool_info.name} (来自 {mcp_name})")
+                logger.debug(f"✅ 已注册 MCP 工具：{tool_info.name} (来自 {mcp_name})")
             
             # 保存 loader 以便后续清理
             if not hasattr(self, '_mcp_loaders'):
@@ -567,7 +567,7 @@ class ReActAgent(ABC):
 
         while iteration < self.max_iterations:
             iteration += 1
-            logger.info(f"ReAct 迭代 {iteration}/{self.max_iterations}")
+            logger.debug(f"ReAct 迭代 {iteration}/{self.max_iterations}")
             agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 开始第 {iteration} 轮推理")
 
             agent_logger.debug(f"[SESSION {session_id}] [ITERATION {iteration}] 调用 LLM...")
@@ -596,7 +596,7 @@ class ReActAgent(ABC):
                     tool_name = tool_call["function"]["name"]
                     arguments = json.loads(tool_call["function"]["arguments"])
 
-                    logger.info(f"调用工具：{tool_name}, 参数：{arguments}")
+                    logger.debug(f"调用工具：{tool_name}, 参数：{arguments}")
                     agent_logger.info(f"[SESSION {session_id}] [TOOL CALL] 调用工具：{tool_name} | 参数：{json.dumps(arguments, ensure_ascii=False)}")
                     add_session_event(session_id, "tool_call",
                                       json.dumps({"tool": tool_name, "arguments": arguments}, ensure_ascii=False),
@@ -663,7 +663,7 @@ class ReActAgent(ABC):
                 continue
             else:
                 # 没有工具调用，LLM 返回了最终结果
-                logger.info("LLM 返回最终结果")
+                logger.debug("LLM 返回最终结果")
                 agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 返回最终结果，无工具调用")
                 agent_logger.info(f"[SESSION {session_id}] [AI RESPONSE] {response.content[:500] if response.content else '无内容'}...")
                 add_session_event(session_id, "ai_response", response.content or "", iteration=iteration)
@@ -841,7 +841,7 @@ class ReActAgent(ABC):
 
         while iteration < self.max_iterations:
             iteration += 1
-            logger.info(f"ReAct 迭代 {iteration}/{self.max_iterations}")
+            logger.debug(f"ReAct 迭代 {iteration}/{self.max_iterations}")
             agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] 开始第 {iteration} 轮推理")
 
             # 发送思考事件
@@ -877,7 +877,7 @@ class ReActAgent(ABC):
                     tool_name = tool_call["function"]["name"]
                     arguments = json.loads(tool_call["function"]["arguments"])
 
-                    logger.info(f"调用工具：{tool_name}, 参数：{arguments}")
+                    logger.debug(f"调用工具：{tool_name}, 参数：{arguments}")
                     agent_logger.info(f"[SESSION {session_id}] [TOOL CALL] 调用工具：{tool_name} | 参数：{json.dumps(arguments, ensure_ascii=False)}")
                     add_session_event(session_id, "tool_call",
                                       json.dumps({"tool": tool_name, "arguments": arguments}, ensure_ascii=False),
@@ -973,7 +973,7 @@ class ReActAgent(ABC):
                 continue
             else:
                 # 没有工具调用，LLM 返回了最终结果
-                logger.info("LLM 返回最终结果")
+                logger.debug("LLM 返回最终结果")
                 agent_logger.info(f"[SESSION {session_id}] [ITERATION {iteration}] LLM 返回最终结果，无工具调用")
                 agent_logger.info(f"[SESSION {session_id}] [AI RESPONSE] {response.content[:500] if response.content else '无内容'}...")
 

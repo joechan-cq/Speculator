@@ -35,7 +35,7 @@ class RedisTaskQueue:
         try:
             member = f"{task_type}:{task_id}"
             self.redis_client.sadd(self.queue_key, member)
-            services_logger.info(f"任务已添加到队列：{member}")
+            services_logger.debug(f"任务已添加到队列：{member}")
             return True
         except Exception as e:
             services_logger.error(f"添加任务到队列失败：{e}")
@@ -55,7 +55,7 @@ class RedisTaskQueue:
         try:
             member = f"{task_type}:{task_id}"
             self.redis_client.srem(self.queue_key, member)
-            services_logger.info(f"任务已从队列移除：{member}")
+            services_logger.debug(f"任务已从队列移除：{member}")
             return True
         except Exception as e:
             services_logger.error(f"从队列移除任务失败：{e}")
@@ -111,7 +111,7 @@ class RedisTaskQueue:
         """
         try:
             self.redis_client.delete(self.queue_key)
-            services_logger.info("任务队列已清空")
+            services_logger.debug("任务队列已清空")
             return True
         except Exception as e:
             services_logger.error(f"清空任务队列失败：{e}")
@@ -212,7 +212,7 @@ class RedisTaskQueue:
             # 4. 清理所有已禁用任务的 Redis 状态（防止残留 running 状态）
             self._cleanup_stale_task_status(db, sentiment_ids, collector_ids, daily_report_ids)
             
-            services_logger.info(f"任务队列同步完成：{result}")
+            services_logger.debug(f"任务队列同步完成：{result}")
             return result
             
         except Exception as e:
@@ -259,19 +259,19 @@ class RedisTaskQueue:
                 redis_key = f"task:status:{task_id}"
                 if self.redis_client.exists(redis_key):
                     self.redis_client.delete(redis_key)
-                    services_logger.info(f"清理残留任务状态：{redis_key}")
+                    services_logger.debug(f"清理残留任务状态：{redis_key}")
             
             for task_id in disabled_collector_ids:
                 redis_key = f"task:status:{task_id}"
                 if self.redis_client.exists(redis_key):
                     self.redis_client.delete(redis_key)
-                    services_logger.info(f"清理残留任务状态：{redis_key}")
+                    services_logger.debug(f"清理残留任务状态：{redis_key}")
             
             for task_id in disabled_daily_report_ids:
                 redis_key = f"task:status:{task_id}"
                 if self.redis_client.exists(redis_key):
                     self.redis_client.delete(redis_key)
-                    services_logger.info(f"清理残留任务状态：{redis_key}")
+                    services_logger.debug(f"清理残留任务状态：{redis_key}")
             
             # 清理不存在任务的状态（数据库中被删除的任务）
             all_task_keys = cast(list, self.redis_client.keys("task:status:*"))
@@ -287,20 +287,20 @@ class RedisTaskQueue:
                         # 检查该任务是否还存在
                         if task_type == 'sentiment' and task_id not in active_sentiment_ids and task_id not in disabled_sentiment_ids:
                             self.redis_client.delete(key)
-                            services_logger.info(f"清理不存在任务状态：{key_str}")
+                            services_logger.debug(f"清理不存在任务状态：{key_str}")
                         elif task_type == 'collector' and task_id not in active_collector_ids and task_id not in disabled_collector_ids:
                             self.redis_client.delete(key)
-                            services_logger.info(f"清理不存在任务状态：{key_str}")
+                            services_logger.debug(f"清理不存在任务状态：{key_str}")
                         elif task_type == 'daily_report' and task_id not in active_daily_report_ids and task_id not in disabled_daily_report_ids:
                             self.redis_client.delete(key)
-                            services_logger.info(f"清理不存在任务状态：{key_str}")
+                            services_logger.debug(f"清理不存在任务状态：{key_str}")
                     except (ValueError, IndexError):
                         continue
             
             # 检查 running 状态的任务，验证进程是否真的存在
             self._verify_running_tasks()
             
-            services_logger.info("已完成残留任务状态清理")
+            services_logger.debug("已完成残留任务状态清理")
             
         except Exception as e:
             services_logger.error(f"清理残留任务状态失败：{e}")
@@ -352,7 +352,7 @@ class RedisTaskQueue:
                                 self.redis_client.delete(key)
                                 services_logger.warning(f"清理非 Python 进程的 running 状态：{key_str} (PID={pid})")
                             else:
-                                services_logger.info(f"验证通过：任务正在运行 {key_str} (PID={pid})")
+                                services_logger.debug(f"验证通过：任务正在运行 {key_str} (PID={pid})")
                         except (psutil.NoSuchProcess, psutil.AccessDenied):
                             # 无法访问进程信息，清理
                             self.redis_client.delete(key)
@@ -365,7 +365,7 @@ class RedisTaskQueue:
                 except Exception as e:
                     services_logger.error(f"验证任务状态失败 {key_str}: {e}")
             
-            services_logger.info("已完成 running 任务进程验证")
+            services_logger.debug("已完成 running 任务进程验证")
             
         except Exception as e:
             services_logger.error(f"验证 running 任务失败：{e}")

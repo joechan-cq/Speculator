@@ -87,7 +87,7 @@ class FinancialDataTool(BaseTool):
     
     def _initialize(self):
         """初始化工具"""
-        logger.info("FinancialDataTool 初始化完成")
+        logger.debug("FinancialDataTool 初始化完成")
     
 
     def get_balance_sheet(
@@ -106,7 +106,7 @@ class FinancialDataTool(BaseTool):
             资产负债表数据
         """
         try:
-            logger.info(f"获取股票 {symbol} 资产负债表，类型：{report_type}")
+            logger.debug(f"获取股票 {symbol} 资产负债表，类型：{report_type}")
             
             data_list = self.financial_service.get_balance_sheet(symbol, report_type)
             
@@ -121,7 +121,7 @@ class FinancialDataTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 资产负债表获取成功，共 {len(data_list)} 条记录")
+            logger.debug(f"股票 {symbol} 资产负债表获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -144,7 +144,7 @@ class FinancialDataTool(BaseTool):
             利润表数据
         """
         try:
-            logger.info(f"获取股票 {symbol} 利润表，类型：{report_type}")
+            logger.debug(f"获取股票 {symbol} 利润表，类型：{report_type}")
             
             data_list = self.financial_service.get_income_statement(symbol, report_type)
             
@@ -159,7 +159,7 @@ class FinancialDataTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 利润表获取成功，共 {len(data_list)} 条记录")
+            logger.debug(f"股票 {symbol} 利润表获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -182,7 +182,7 @@ class FinancialDataTool(BaseTool):
             现金流量表数据
         """
         try:
-            logger.info(f"获取股票 {symbol} 现金流量表，类型：{report_type}")
+            logger.debug(f"获取股票 {symbol} 现金流量表，类型：{report_type}")
             
             data_list = self.financial_service.get_cash_flow_statement(symbol, report_type)
             
@@ -197,7 +197,7 @@ class FinancialDataTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 现金流量表获取成功，共 {len(data_list)} 条记录")
+            logger.debug(f"股票 {symbol} 现金流量表获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -215,7 +215,7 @@ class FinancialDataTool(BaseTool):
             财务指标数据
         """
         try:
-            logger.info(f"获取股票 {symbol} 财务指标")
+            logger.debug(f"获取股票 {symbol} 财务指标")
             
             data_list = self.financial_service.get_financial_indicators(symbol)
             
@@ -229,7 +229,7 @@ class FinancialDataTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 财务指标获取成功，共 {len(data_list)} 条记录")
+            logger.debug(f"股票 {symbol} 财务指标获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -247,7 +247,7 @@ class FinancialDataTool(BaseTool):
             财务摘要数据
         """
         try:
-            logger.info(f"获取股票 {symbol} 财务摘要")
+            logger.debug(f"获取股票 {symbol} 财务摘要")
             
             data_list = self.financial_service.get_financial_abstract(symbol)
             
@@ -261,7 +261,7 @@ class FinancialDataTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 财务摘要获取成功，共 {len(data_list)} 条记录")
+            logger.debug(f"股票 {symbol} 财务摘要获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:

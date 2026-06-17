@@ -167,7 +167,7 @@ async def update_task_config(task_id: int, config_data: TaskConfigUpdate):
                     cron = croniter(cron_expr, datetime.now())
                     next_run = cron.get_next(datetime)
                     update_dict['next_run'] = next_run
-                    services_logger.info(f"已计算下次执行时间：{next_run}")
+                    services_logger.debug(f"已计算下次执行时间：{next_run}")
                 except Exception as e:
                     services_logger.warning(f"计算下次执行时间失败：{e}")
         
@@ -225,7 +225,7 @@ async def delete_task_config(task_id: int):
             redis_client = get_redis_client(db=2)
             redis_key = f"task:status:{task_id}"
             redis_client.delete(redis_key)
-            services_logger.info(f"已清理任务 Redis 状态：{redis_key}")
+            services_logger.debug(f"已清理任务 Redis 状态：{redis_key}")
         except Exception as e:
             services_logger.warning(f"清理 Redis 状态失败：{e}")
         

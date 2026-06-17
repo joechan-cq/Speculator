@@ -115,12 +115,12 @@ class BaseTask(ABC):
     def cancel(self):
         """取消正在执行的任务"""
         self._cancel_flag = True
-        services_logger.info(f"任务 {self.name} 已标记为取消")
-        
+        services_logger.debug(f"任务 {self.name} 已标记为取消")
+
         # 如果有 asyncio.Task 引用，尝试取消
         if self._asyncio_task and not self._asyncio_task.done():
             self._asyncio_task.cancel()
-            services_logger.info(f"任务 {self.name} asyncio.Task 已取消")
+            services_logger.debug(f"任务 {self.name} asyncio.Task 已取消")
     
     def is_cancelled(self) -> bool:
         """检查任务是否被取消"""

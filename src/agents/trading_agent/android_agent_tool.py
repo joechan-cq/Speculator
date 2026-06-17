@@ -54,7 +54,7 @@ class AndroidAgentTool(BaseTool):
         super().__init__()
 
     def _initialize(self):
-        logger.info("AndroidAgentTool 初始化完成")
+        logger.debug("AndroidAgentTool 初始化完成")
 
     async def execute(self, task: str) -> Dict[str, Any]:
         """
@@ -66,7 +66,7 @@ class AndroidAgentTool(BaseTool):
         Returns:
             {"result": "执行结果文字摘要"}
         """
-        logger.info(f"[AndroidAgentTool] 任务：{task[:80]}")
+        logger.debug(f"[AndroidAgentTool] 任务：{task[:80]}")
         result = await self._sub_agent.execute(task)
-        logger.info(f"[AndroidAgentTool] 完成：{result[:100]}")
+        logger.debug(f"[AndroidAgentTool] 完成：{result[:100]}")
         return {"result": result}

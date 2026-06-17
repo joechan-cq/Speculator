@@ -30,7 +30,7 @@ class NewsStorage:
         from src.storage import get_schema
         logger.debug("初始化数据库表结构")
         self.db.init_schema(get_schema())
-        logger.info("数据库表结构初始化完成")
+        logger.debug("数据库表结构初始化完成")
     
     def insert_news(self, news_list: List[NewsItem]) -> dict:
         """

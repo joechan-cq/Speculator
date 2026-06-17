@@ -58,7 +58,7 @@ class BaseAgent(ABC):
             tool: 工具实例
         """
         self._tools[tool.name] = tool
-        logger.info(f"Agent {self.name} 注册工具：{tool.name}")
+        logger.debug(f"Agent {self.name} 注册工具：{tool.name}")
     
     def register_tools(self, tools: List[BaseTool]):
         """

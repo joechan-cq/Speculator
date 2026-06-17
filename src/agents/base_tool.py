@@ -129,7 +129,7 @@ class ToolRegistry:
 
     def register(self, tool: BaseTool):
         self._tools[tool.name] = tool
-        logger.info(f"注册工具：{tool.name}")
+        logger.debug(f"注册工具：{tool.name}")
 
     def unregister(self, tool_name: str):
         if tool_name in self._tools:

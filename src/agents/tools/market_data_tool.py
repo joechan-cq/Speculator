@@ -163,7 +163,7 @@ class MarketDataTool(BaseTool):
     
     def _initialize(self):
         """初始化工具"""
-        logger.info("MarketDataTool 初始化完成")
+        logger.debug("MarketDataTool 初始化完成")
     
     def get_quote(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
         """
@@ -180,7 +180,7 @@ class MarketDataTool(BaseTool):
             # 类型转换（LLM 传递的参数都是字符串）
             use_cache = use_cache.lower() == 'true' if isinstance(use_cache, str) else use_cache
             
-            logger.info(f"获取股票 {symbol} 实时行情...")
+            logger.debug(f"获取股票 {symbol} 实时行情...")
             
             stock = Stock(symbol, self.market_data)
             quote = stock.quote(use_cache=use_cache)
@@ -200,7 +200,7 @@ class MarketDataTool(BaseTool):
                 "timestamp": quote.timestamp.isoformat() if quote.timestamp else None
             }
             
-            logger.info(f"股票 {symbol} 行情获取成功：{quote.current_price} ({quote.change_percent}%)")
+            logger.debug(f"股票 {symbol} 行情获取成功：{quote.current_price} ({quote.change_percent}%)")
             return result
             
         except Exception as e:
@@ -231,7 +231,7 @@ class MarketDataTool(BaseTool):
             days = int(days) if isinstance(days, str) else days
             use_cache = use_cache.lower() == 'true' if isinstance(use_cache, str) else use_cache
             
-            logger.info(f"获取股票 {symbol} 的 {period} K 线数据（{days} 天）...")
+            logger.debug(f"获取股票 {symbol} 的 {period} K 线数据（{days} 天）...")
             
             stock = Stock(symbol, self.market_data)
             kline_data = stock.kline(period=period, days=days, use_cache=use_cache)
@@ -249,7 +249,7 @@ class MarketDataTool(BaseTool):
                 "end_date": kline_data[-1]["date"] if kline_data else None
             }
             
-            logger.info(f"股票 {symbol} K 线获取成功，共 {len(kline_data)} 条")
+            logger.debug(f"股票 {symbol} K 线获取成功，共 {len(kline_data)} 条")
             return result
             
         except Exception as e:
@@ -271,7 +271,7 @@ class MarketDataTool(BaseTool):
             # 类型转换（LLM 传递的参数都是字符串）
             use_cache = use_cache.lower() == 'true' if isinstance(use_cache, str) else use_cache
             
-            logger.info(f"获取股票 {symbol} 基本信息...")
+            logger.debug(f"获取股票 {symbol} 基本信息...")
             
             stock = Stock(symbol, self.market_data)
             info = stock.info(use_cache=use_cache)
@@ -289,7 +289,7 @@ class MarketDataTool(BaseTool):
                 "pb_ratio": info.pb_ratio
             }
             
-            logger.info(f"股票 {symbol} 基本信息获取成功：{info.name} - {info.industry}")
+            logger.debug(f"股票 {symbol} 基本信息获取成功：{info.name} - {info.industry}")
             return result
             
         except Exception as e:
@@ -319,7 +319,7 @@ class MarketDataTool(BaseTool):
                 except Exception:
                     symbols = [s.strip().strip('"\'') for s in symbols.strip('[]').split(',') if s.strip()]
 
-            logger.info(f"批量获取 {len(symbols)} 只股票的行情...")
+            logger.debug(f"批量获取 {len(symbols)} 只股票的行情...")
 
             result = {}
             for symbol in symbols:
@@ -330,7 +330,7 @@ class MarketDataTool(BaseTool):
                 except Exception as e:
                     logger.warning(f"获取 {symbol} 行情失败：{e}")
             
-            logger.info(f"批量获取成功，共 {len(result)} 只股票")
+            logger.debug(f"批量获取成功，共 {len(result)} 只股票")
             return {
                 "count": len(result),
                 "quotes": result
@@ -351,7 +351,7 @@ class MarketDataTool(BaseTool):
             板块行情字典
         """
         try:
-            logger.info(f"获取板块 {sector_name} 行情...")
+            logger.debug(f"获取板块 {sector_name} 行情...")
             
             # 使用 IndustryDataService
             from ...market_data import get_industry_service
@@ -379,7 +379,7 @@ class MarketDataTool(BaseTool):
             else:
                 result = {"error": "数据格式异常"}
             
-            logger.info(f"板块 {sector_name} 行情获取成功：{result.get('change_percent', 0):.2f}%")
+            logger.debug(f"板块 {sector_name} 行情获取成功：{result.get('change_percent', 0):.2f}%")
             return result
             
         except Exception as e:
@@ -399,7 +399,7 @@ class MarketDataTool(BaseTool):
             数据摘要
         """
         try:
-            logger.info(f"获取股票 {symbol} 数据摘要...")
+            logger.debug(f"获取股票 {symbol} 数据摘要...")
             
             # 获取行情
             quote_result = self.get_quote(symbol)
@@ -423,7 +423,7 @@ class MarketDataTool(BaseTool):
                 }
             }
             
-            logger.info(f"股票 {symbol} 数据摘要获取成功")
+            logger.debug(f"股票 {symbol} 数据摘要获取成功")
             return summary
             
         except Exception as e:
@@ -459,7 +459,7 @@ class MarketDataTool(BaseTool):
             from ...market_data import get_market_overview
             result = get_market_overview()
             
-            logger.info("市场概览数据获取成功")
+            logger.debug("市场概览数据获取成功")
             return result
             
         except Exception as e:
@@ -473,7 +473,7 @@ class MarketDataTool(BaseTool):
             
             result = get_market_sentiment()
             
-            logger.info(f"市场情绪获取成功：{result.get('sentiment', '未知')}")
+            logger.debug(f"市场情绪获取成功：{result.get('sentiment', '未知')}")
             return result
             
         except Exception as e:
@@ -513,7 +513,7 @@ class MarketDataTool(BaseTool):
                 "sectors": sectors,
             }
             
-            logger.info(f"板块排行榜获取成功，共 {len(sectors)} 个板块")
+            logger.debug(f"板块排行榜获取成功，共 {len(sectors)} 个板块")
             return result
             
         except Exception as e:
@@ -609,7 +609,7 @@ class MarketDataTool(BaseTool):
             else:
                 return {"error": "参数错误"}
             
-            logger.info(f"主力资金流向获取成功")
+            logger.debug(f"主力资金流向获取成功")
             return result
             
         except Exception as e:
@@ -649,7 +649,7 @@ class MarketDataTool(BaseTool):
                 "sell_seats": sell_seats[:5],  # 前 5 大卖出
             }
             
-            logger.info(f"龙虎榜数据获取成功")
+            logger.debug(f"龙虎榜数据获取成功")
             return result
             
         except Exception as e:
@@ -666,7 +666,7 @@ class MarketDataTool(BaseTool):
             if not valuation:
                 return {"error": f"未找到股票 {symbol} 的估值数据"}
             
-            logger.info(f"股票 {symbol} 估值获取成功：PE={valuation.get('pe', 0)}")
+            logger.debug(f"股票 {symbol} 估值获取成功：PE={valuation.get('pe', 0)}")
             return valuation
             
         except Exception as e:
@@ -701,7 +701,7 @@ class MarketDataTool(BaseTool):
                 }
             }
             
-            logger.info(f"股票 {symbol} 财务指标获取成功")
+            logger.debug(f"股票 {symbol} 财务指标获取成功")
             return result
             
         except Exception as e:
@@ -732,7 +732,7 @@ class MarketDataTool(BaseTool):
                 "exchange_rate": exchange_rate,
             }
             
-            logger.info(f"全球股指和大宗商品数据获取成功")
+            logger.debug(f"全球股指和大宗商品数据获取成功")
             return result
             
         except Exception as e:
@@ -853,7 +853,7 @@ class MarketDataTool(BaseTool):
                 "risk_level": risk_level,
             }
 
-            logger.info(f"股票 {symbol} 融资融券数据获取成功：余额={margin_balance:.0f}, 占比={margin_ratio}%")
+            logger.debug(f"股票 {symbol} 融资融券数据获取成功：余额={margin_balance:.0f}, 占比={margin_ratio}%")
             return result
 
         except Exception as e:

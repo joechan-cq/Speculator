@@ -30,7 +30,7 @@ class TradingDBManager:
                     Decision.decision_id == decision_data['decision_id']
                 ).first()
                 if existing:
-                    logger.info(f"决策 {decision_data['decision_id']} 已存在，跳过重复插入")
+                    logger.debug(f"决策 {decision_data['decision_id']} 已存在，跳过重复插入")
                     return True
                 decision = Decision(
                     decision_id=decision_data['decision_id'],

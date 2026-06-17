@@ -56,7 +56,7 @@ class CapitalFlowService:
             # 转换为字典列表
             result = df.to_dict(orient='records')
             
-            logger.info(f"获取股票 {symbol} 资金流成功，共 {len(result)} 条记录")
+            logger.debug(f"获取股票 {symbol} 资金流成功，共 {len(result)} 条记录")
             return result
             
         except Exception as e:
@@ -122,7 +122,7 @@ class CapitalFlowService:
             }
             
             # AKShare 返回的单位是元，转换为万元显示
-            logger.info(f"股票 {symbol} 主力净流入：{result['main_force_net_inflow']/10000:.2f} 万元")
+            logger.debug(f"股票 {symbol} 主力净流入：{result['main_force_net_inflow']/10000:.2f} 万元")
             return result
             
         except Exception as e:
@@ -165,7 +165,7 @@ class CapitalFlowService:
             # 转换为字典列表
             result = df.to_dict(orient='records')
             
-            logger.info(f"获取北向资金日度数据成功，共 {len(result)} 条记录")
+            logger.debug(f"获取北向资金日度数据成功，共 {len(result)} 条记录")
             return result
             
         except Exception as e:
@@ -211,7 +211,7 @@ class CapitalFlowService:
             # 转换为字典列表
             result = df.to_dict(orient='records')
             
-            logger.info(f"获取{date}龙虎榜数据成功，共 {len(result)} 条记录")
+            logger.debug(f"获取{date}龙虎榜数据成功，共 {len(result)} 条记录")
             return result
             
         except Exception as e:
@@ -249,7 +249,7 @@ class CapitalFlowService:
             # 转换为字典列表
             result = df.to_dict(orient='records')
             
-            logger.info(f"获取行业资金流排行成功（{symbol}），共 {len(result)} 个行业")
+            logger.debug(f"获取行业资金流排行成功（{symbol}），共 {len(result)} 个行业")
             return result
             
         except Exception as e:
@@ -283,7 +283,7 @@ class CapitalFlowService:
             # 转换为字典列表
             result = df.to_dict(orient='records')
             
-            logger.info(f"获取概念板块资金流排行成功（{symbol}），共 {len(result)} 个概念")
+            logger.debug(f"获取概念板块资金流排行成功（{symbol}），共 {len(result)} 个概念")
             return result
             
         except Exception as e:

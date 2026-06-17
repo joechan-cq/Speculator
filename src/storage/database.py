@@ -38,7 +38,7 @@ class Database:
         logger.debug(f"创建数据库连接：{self.db_path}")
         self._conn = sqlite3.connect(self.db_path)
         self._conn.row_factory = sqlite3.Row  # 返回字典格式结果
-        logger.info(f"数据库连接成功：{self.db_path}")
+        logger.debug(f"数据库连接成功：{self.db_path}")
         return self._conn
     
     def get_connection(self) -> Optional[sqlite3.Connection]:
@@ -53,7 +53,7 @@ class Database:
             logger.debug(f"关闭数据库连接：{self.db_path}")
             self._conn.close()
             self._conn = None
-            logger.info("数据库连接已关闭")
+            logger.debug("数据库连接已关闭")
     
     def init_schema(self, schema_sql: str):
         """
@@ -70,7 +70,7 @@ class Database:
         cursor = self._conn.cursor()
         cursor.executescript(schema_sql)
         self._conn.commit()
-        logger.info("数据库表结构初始化完成")
+        logger.debug("数据库表结构初始化完成")
     
     def execute(self, sql: str, params: Optional[Union[tuple, dict]] = None):
         """

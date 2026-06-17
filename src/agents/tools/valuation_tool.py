@@ -80,7 +80,7 @@ class ValuationTool(BaseTool):
     
     def _initialize(self):
         """初始化工具"""
-        logger.info("ValuationTool 初始化完成")
+        logger.debug("ValuationTool 初始化完成")
     
 
     def get_metrics(self, symbol: str) -> Dict[str, Any]:
@@ -94,7 +94,7 @@ class ValuationTool(BaseTool):
             估值指标字典
         """
         try:
-            logger.info(f"获取股票 {symbol} 估值指标")
+            logger.debug(f"获取股票 {symbol} 估值指标")
             
             valuation = self.valuation_service.get_stock_valuation(symbol)
             
@@ -107,7 +107,7 @@ class ValuationTool(BaseTool):
                 "data": valuation
             }
             
-            logger.info(f"股票 {symbol} 估值指标获取成功")
+            logger.debug(f"股票 {symbol} 估值指标获取成功")
             return result
             
         except Exception as e:
@@ -126,7 +126,7 @@ class ValuationTool(BaseTool):
             PE 分位点数据
         """
         try:
-            logger.info(f"计算股票 {symbol} PE 分位点，月数：{months}")
+            logger.debug(f"计算股票 {symbol} PE 分位点，月数：{months}")
             
             percentile = self.valuation_service.calculate_pe_percentile(symbol, months)
             
@@ -141,7 +141,7 @@ class ValuationTool(BaseTool):
                 "analysis": self._analyze_pe_percentile(percentile)
             }
             
-            logger.info(f"股票 {symbol} PE 分位点计算成功：{percentile.get('percentile', 0):.2f}%")
+            logger.debug(f"股票 {symbol} PE 分位点计算成功：{percentile.get('percentile', 0):.2f}%")
             return result
             
         except Exception as e:
@@ -160,7 +160,7 @@ class ValuationTool(BaseTool):
             历史 PE 数据
         """
         try:
-            logger.info(f"获取股票 {symbol} 历史 PE，月数：{months}")
+            logger.debug(f"获取股票 {symbol} 历史 PE，月数：{months}")
             
             data_list = self.valuation_service.get_pe_history(symbol, months)
             
@@ -175,7 +175,7 @@ class ValuationTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"股票 {symbol} 历史 PE 获取成功，共 {len(data_list)} 条记录")
+            logger.debug(f"股票 {symbol} 历史 PE 获取成功，共 {len(data_list)} 条记录")
             return result
             
         except Exception as e:
@@ -194,7 +194,7 @@ class ValuationTool(BaseTool):
             估值区间与评级
         """
         try:
-            logger.info(f"获取股票 {symbol} 估值区间, 月数：{months}")
+            logger.debug(f"获取股票 {symbol} 估值区间, 月数：{months}")
             
             valuation_range = self.valuation_service.get_pe_valuation_range(symbol, months)
             
@@ -208,7 +208,7 @@ class ValuationTool(BaseTool):
                 "data": valuation_range
             }
             
-            logger.info(f"股票 {symbol} 估值区间获取成功：{valuation_range.get('valuation_level', '未知')}")
+            logger.debug(f"股票 {symbol} 估值区间获取成功：{valuation_range.get('valuation_level', '未知')}")
             return result
             
         except Exception as e:

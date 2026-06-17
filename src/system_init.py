@@ -37,7 +37,7 @@ class SystemInitializer:
             db.init_tables()
             
             services_logger.info("✓ 数据库表初始化完成")
-            services_logger.info(f"数据库路径：{config.database.path}")
+            services_logger.debug(f"数据库路径：{config.database.path}")
             
             # 注意：不要关闭数据库连接，因为使用了单例模式
             return True
@@ -175,7 +175,7 @@ class SystemInitializer:
             for server_name, server_config in servers.items():
                 # 检查是否启用
                 if not server_config.enabled:
-                    services_logger.info(f"⏭️  MCP Server '{server_name}' 未启用，跳过")
+                    services_logger.debug(f"⏭️  MCP Server '{server_name}' 未启用，跳过")
                     continue
                 
                 # 获取启动参数
@@ -313,7 +313,7 @@ class SystemInitializer:
             connected = 0
             for server_name, server_config in servers.items():
                 if not getattr(server_config, 'enabled', False):
-                    services_logger.info(f"⏭️  MCP Server '{server_name}' 未启用，跳过")
+                    services_logger.debug(f"⏭️  MCP Server '{server_name}' 未启用，跳过")
                     continue
 
                 port = getattr(server_config, 'port', None)
@@ -348,7 +348,7 @@ class SystemInitializer:
                         break
                     if attempt < 2:
                         wait = 3 * (attempt + 1)
-                        services_logger.info(
+                        services_logger.debug(
                             f"MCP Server '{server_name}' 连接失败，{wait}s 后重试（{attempt+2}/3）..."
                         )
                         await _asyncio.sleep(wait)

@@ -66,7 +66,7 @@ class CommonTool(BaseTool):
     
     def _initialize(self):
         """初始化工具"""
-        logger.info("CommonTool 初始化完成")
+        logger.debug("CommonTool 初始化完成")
     
 
     def get_current_date(self) -> Dict[str, Any]:
@@ -88,7 +88,7 @@ class CommonTool(BaseTool):
             "day": now.day
         }
         
-        logger.info(f"获取当前日期：{result['date']} ({result['weekday']})")
+        logger.debug(f"获取当前日期：{result['date']} ({result['weekday']})")
         return result
     
     def get_current_time(self) -> Dict[str, Any]:
@@ -108,7 +108,7 @@ class CommonTool(BaseTool):
             "second": now.second
         }
         
-        logger.info(f"获取当前时间：{result['time']}")
+        logger.debug(f"获取当前时间：{result['time']}")
         return result
     
     def get_current_datetime(self) -> Dict[str, Any]:
@@ -136,7 +136,7 @@ class CommonTool(BaseTool):
             "second": now.second
         }
         
-        logger.info(f"获取当前日期时间：{result['datetime']} ({result['weekday']})")
+        logger.debug(f"获取当前日期时间：{result['datetime']} ({result['weekday']})")
         return result
     
     # ========== 数学计算功能 ==========
@@ -196,7 +196,7 @@ class CommonTool(BaseTool):
             # 安全计算
             result = self._safe_eval(expr)
             
-            logger.info(f"计算表达式：{expression} = {result}")
+            logger.debug(f"计算表达式：{expression} = {result}")
             
             return {
                 "expression": expression,

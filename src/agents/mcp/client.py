@@ -115,8 +115,8 @@ class MCPClient:
             await client.connect_stdio("weather", "npx", ["-y", "@modelcontextprotocol/server-weather"])
         """
         try:
-            logger.info(f"🔌 正在连接 MCP Server (stdio): {name}")
-            logger.info(f"   命令：{command} {' '.join(args)}")
+            logger.debug(f"🔌 正在连接 MCP Server (stdio): {name}")
+            logger.debug(f"   命令：{command} {' '.join(args)}")
             
             # 创建客户端参数
             server_params = StdioServerParameters(
@@ -148,7 +148,7 @@ class MCPClient:
                     "read_stream": read_stream,
                     "write_stream": write_stream
                 }
-                logger.info(f"  ✅ 工具：{tool.name} - {tool.description}")
+                logger.debug(f"  ✅ 工具：{tool.name} - {tool.description}")
             
             self.clients[name] = {
                 "session": session,
@@ -180,9 +180,9 @@ class MCPClient:
             await client.connect_sse("remote", "http://example.com:8000/sse")
         """
         try:
-            logger.info(f"🔌 正在连接 MCP Server (SSE): {name}")
-            logger.info(f"   URL: {url}")
-            logger.info(f"   超时：{timeout}秒")
+            logger.debug(f"🔌 正在连接 MCP Server (SSE): {name}")
+            logger.debug(f"   URL: {url}")
+            logger.debug(f"   超时：{timeout}秒")
             
             # 创建连接管理器
             conn_manager = SSEConnectionManager(url=url)
@@ -196,7 +196,7 @@ class MCPClient:
                 logger.error("SSE 连接 session 未初始化")
                 return False
             
-            logger.info("📋 正在获取工具列表...")
+            logger.debug("📋 正在获取工具列表...")
             tools_result = await session.list_tools()
             
             # 注册工具
@@ -209,7 +209,7 @@ class MCPClient:
                     "session": session,
                     "conn_manager": conn_manager
                 }
-                logger.info(f"  ✅ 工具：{tool.name} - {tool.description}")
+                logger.debug(f"  ✅ 工具：{tool.name} - {tool.description}")
             
             self.clients[name] = {
                 "session": session,
@@ -257,11 +257,11 @@ class MCPClient:
             raise ValueError(f"MCP Server 会话不存在：{server_name}")
         
         try:
-            logger.info(f"🔧 调用 MCP 工具：{server_name}.{tool_name}")
+            logger.debug(f"🔧 调用 MCP 工具：{server_name}.{tool_name}")
             
             result = await session.call_tool(tool_name, arguments)
             
-            logger.info(f"✅ MCP 工具调用成功：{tool_name}")
+            logger.debug(f"✅ MCP 工具调用成功：{tool_name}")
             return result
             
         except Exception as e:

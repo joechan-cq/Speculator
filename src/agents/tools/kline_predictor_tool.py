@@ -88,7 +88,7 @@ class KlinePredictorTool(BaseTool):
         if not self._predictor_initialized:
             try:
                 self._predictor = KlinePredictor(model_name=self.model_name)
-                logger.info(f"KlinePredictor 懒加载完成，模型：{self.model_name}")
+                logger.debug(f"KlinePredictor 懒加载完成，模型：{self.model_name}")
             except ImportError as e:
                 logger.warning(f"Kronos 模型未安装，预测功能将不可用：{e}")
                 self._predictor = None
@@ -101,7 +101,7 @@ class KlinePredictorTool(BaseTool):
     
     def _initialize(self):
         """初始化工具（不加载模型，改为懒加载）"""
-        logger.info(f"KlinePredictorTool 初始化完成（模型懒加载），模型：{self.model_name}")
+        logger.debug(f"KlinePredictorTool 初始化完成（模型懒加载），模型：{self.model_name}")
     
 
     def predict(
@@ -147,7 +147,7 @@ class KlinePredictorTool(BaseTool):
             }
             lookback_days = lookback_map.get(period, 60)
             
-            logger.info(f"开始预测股票 {symbol}，周期：{period}，预测长度：{pred_len}，历史天数：{lookback_days}")
+            logger.debug(f"开始预测股票 {symbol}，周期：{period}，预测长度：{pred_len}，历史天数：{lookback_days}")
             
             # 1. 获取历史 K 线数据（返回 List[Dict]）
             kline_data = self.market_data.get_kline(

@@ -106,7 +106,7 @@ class SimpleTaskScheduler:
         services_logger.info("调度器 stop() 完成，_run task 已结束")
 
     async def _run(self):
-        services_logger.info(f"调度器 _run 启动，task id={id(asyncio.current_task())}")
+        services_logger.debug(f"调度器 _run 启动，task id={id(asyncio.current_task())}")
         while self.running:
             try:
                 await self._check_and_execute_tasks()
@@ -240,7 +240,7 @@ class SimpleTaskScheduler:
         try:
             from src.collector.collect_task_scheduler import run_task_by_config
             run_task_by_config(task)
-            services_logger.info(f"调度器提交采集任务：{task.name} (ID: {task.id})")
+            services_logger.debug(f"调度器提交采集任务：{task.name} (ID: {task.id})")
         except Exception as e:
             services_logger.error(f"提交采集任务失败：{task.name} - {e}")
 
@@ -271,7 +271,7 @@ class SimpleTaskScheduler:
             }
             task_instance = DailyReportTask(int(task.id), "daily_report", config_data, True)  # type: ignore[arg-type]
             asyncio.create_task(task_instance.execute())
-            services_logger.info(f"调度器提交日报任务 (ID: {task.id})")
+            services_logger.debug(f"调度器提交日报任务 (ID: {task.id})")
         except Exception as e:
             services_logger.error(f"提交日报任务失败：{e}")
 

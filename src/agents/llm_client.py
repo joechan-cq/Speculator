@@ -73,7 +73,7 @@ class LLMClient:
         if not self.api_key:
             logger.warning("LLM_API_KEY 未设置，LLM 功能将不可用")
 
-        logger.info(f"LLMClient 初始化：model={model}, base_url={base_url}, timeout={timeout}s")
+        logger.debug(f"LLMClient 初始化：model={model}, base_url={base_url}, timeout={timeout}s")
 
     def _get_client(self) -> AsyncOpenAI:
         if self._client is None:
@@ -106,7 +106,7 @@ class LLMClient:
 
         try:
             client = self._get_client()
-            logger.info(f"调用 LLM: {self.model}")
+            logger.debug(f"调用 LLM: {self.model}")
             response = await client.chat.completions.create(
                 model=kwargs.get("model", self.model),
                 messages=all_messages,
@@ -114,7 +114,7 @@ class LLMClient:
                 temperature=kwargs.get("temperature", self.temperature),
             )
             content = response.choices[0].message.content or ""
-            logger.info(f"LLM 调用成功，回复长度：{len(content)}")
+            logger.debug(f"LLM 调用成功，回复长度：{len(content)}")
             if response.usage:
                 log_token_usage("chat", self.model, response.usage.model_dump())
             return content
@@ -211,14 +211,14 @@ class LLMClient:
 
         try:
             client = self._get_client()
-            logger.info(f"调用 LLM（带工具）: {self.model}, 工具数：{len(tools)}")
+            logger.debug(f"调用 LLM（带工具）: {self.model}, 工具数：{len(tools)}")
             response = await client.chat.completions.create(**create_kwargs)
 
             message = response.choices[0].message
             usage = response.usage.model_dump() if response.usage else {}
 
             if message.tool_calls:
-                logger.info(f"LLM 返回工具调用：{len(message.tool_calls)} 个")
+                logger.debug(f"LLM 返回工具调用：{len(message.tool_calls)} 个")
                 tool_calls = [
                     {
                         "id": tc.id,
@@ -233,7 +233,7 @@ class LLMClient:
                 return {"tool_calls": tool_calls, "usage": usage}
             else:
                 content = message.content or ""
-                logger.info(f"LLM 返回文本，长度：{len(content)}")
+                logger.debug(f"LLM 返回文本，长度：{len(content)}")
                 return {"content": content, "usage": usage}
 
         except openai.APITimeoutError:
@@ -280,7 +280,7 @@ class LLMClient:
 
         try:
             client = self._get_client()
-            logger.info(f"调用 LLM（流式带工具）: {self.model}, 工具数：{len(tools)}")
+            logger.debug(f"调用 LLM（流式带工具）: {self.model}, 工具数：{len(tools)}")
 
             content_parts: List[str] = []
             reasoning_parts: List[str] = []
@@ -328,10 +328,10 @@ class LLMClient:
             full_reasoning = "".join(reasoning_parts) or None
             if tool_calls_acc:
                 tool_calls = [tool_calls_acc[i] for i in sorted(tool_calls_acc.keys())]
-                logger.info(f"LLM 流式返回工具调用：{len(tool_calls)} 个")
+                logger.debug(f"LLM 流式返回工具调用：{len(tool_calls)} 个")
                 yield {"type": "result", "tool_calls": tool_calls, "content": full_content, "reasoning_content": full_reasoning, "usage": usage}
             else:
-                logger.info(f"LLM 流式返回文本，长度：{len(full_content)}")
+                logger.debug(f"LLM 流式返回文本，长度：{len(full_content)}")
                 yield {"type": "result", "tool_calls": None, "content": full_content, "reasoning_content": full_reasoning, "usage": usage}
 
         except openai.APITimeoutError:

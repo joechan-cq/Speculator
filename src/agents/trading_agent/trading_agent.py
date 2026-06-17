@@ -108,7 +108,7 @@ def parse_llm_output(content: str) -> Dict[str, Any]:
         result['market_condition'] = data.get('market_condition')
         result['action_plan'] = data.get('action_plan')
         
-        logger.info(f"解析 LLM 输出：action={result['action']}, stock={result['stock_code']} {result['stock_name']}")
+        logger.debug(f"解析 LLM 输出：action={result['action']}, stock={result['stock_code']} {result['stock_name']}")
         
     except json.JSONDecodeError:
         import re
@@ -134,7 +134,7 @@ def parse_llm_output(content: str) -> Dict[str, Any]:
                 result['next_check_time'] = data.get('next_check_time')
                 result['market_condition'] = data.get('market_condition')
                 result['action_plan'] = data.get('action_plan')
-                logger.info(f"从代码块解析 JSON 成功：action={result['action']}")
+                logger.debug(f"从代码块解析 JSON 成功：action={result['action']}")
             except Exception as e2:
                 logger.error(f"从代码块解析 JSON 失败：{e2}")
         else:
@@ -154,7 +154,7 @@ def load_system_prompt() -> str:
     try:
         with open(prompt_path, 'r', encoding='utf-8') as f:
             content = f.read()
-        logger.info(f"已加载系统提示词：{prompt_path}")
+        logger.debug(f"已加载系统提示词：{prompt_path}")
         return content
     except Exception as e:
         logger.warning(f"加载系统提示词失败：{e}，使用默认提示词")
@@ -244,7 +244,7 @@ class TradingAgent(BaseAnalystAgent):
             parent_llm = llm_client or get_llm_client()
             android_agent_tool = AndroidAgentTool(parent_llm=parent_llm)
             merged_tools.append(android_agent_tool)
-            logger.info("✅ 已添加 AndroidAgentTool 到 custom_tools")
+            logger.debug("✅ 已添加 AndroidAgentTool 到 custom_tools")
         except Exception as e:
             logger.warning(f"添加 AndroidAgentTool 失败：{e}")
         
@@ -253,7 +253,7 @@ class TradingAgent(BaseAnalystAgent):
             trade_history_tool = TradeHistoryTool()
             merged_tools.append(trade_history_tool)
             self.trade_history_tool = trade_history_tool
-            logger.info("✅ 已添加 TradeHistoryTool 到 custom_tools")
+            logger.debug("✅ 已添加 TradeHistoryTool 到 custom_tools")
         except Exception as e:
             logger.warning(f"添加 TradeHistoryTool 失败：{e}")
         
@@ -274,7 +274,7 @@ class TradingAgent(BaseAnalystAgent):
                 from .database import TradingDBManager
                 db_manager = TradingDBManager()
                 self.risk_validator = RiskValidator(db_manager)
-                logger.info("✅ 已初始化风控校验器")
+                logger.debug("✅ 已初始化风控校验器")
             except Exception as e:
                 logger.warning(f"初始化风控校验器失败：{e}")
         
@@ -289,7 +289,7 @@ class TradingAgent(BaseAnalystAgent):
         try:
             from .scheduler import WakeupScheduler
             self.wakeup_scheduler = WakeupScheduler()
-            logger.info("✅ 已初始化 WakeupScheduler")
+            logger.debug("✅ 已初始化 WakeupScheduler")
         except Exception as e:
             logger.warning(f"初始化 WakeupScheduler 失败：{e}")
         
@@ -304,7 +304,7 @@ class TradingAgent(BaseAnalystAgent):
             parameters=SubmitDecisionTool.SCHEMA,
             func=lambda **kwargs: kwargs,  # 占位；实际处理在主循环中拦截
         )
-        logger.info("✅ 已注册 submit_decision 工具")
+        logger.debug("✅ 已注册 submit_decision 工具")
 
         logger.info(f"{self.name} 初始化完成")
 
@@ -486,7 +486,7 @@ class TradingAgent(BaseAnalystAgent):
 
 请开始你的工作。"""
         
-        logger.info(f"已构建初始 prompt，包含 {len(prompt_parts)} 个上下文部分")
+        logger.debug(f"已构建初始 prompt，包含 {len(prompt_parts)} 个上下文部分")
         
         return initial_prompt
     
@@ -523,7 +523,7 @@ class TradingAgent(BaseAnalystAgent):
         ]
 
         session_id = datetime.now().strftime("%Y%m%d%H%M%S%f")
-        logger.info(f"已初始化对话，消息数：{len(self._messages)}，session_id：{session_id}")
+        logger.debug(f"已初始化对话，消息数：{len(self._messages)}，session_id：{session_id}")
 
         iteration = 0
         tool_calls_history = []
@@ -537,9 +537,9 @@ class TradingAgent(BaseAnalystAgent):
 
         while iteration < max_iterations:
             iteration += 1
-            logger.info(f"\n{'='*50}")
-            logger.info(f"第 {iteration} 轮对话开始")
-            logger.info(f"{'='*50}")
+            logger.debug(f"\n{'='*50}")
+            logger.debug(f"第 {iteration} 轮对话开始")
+            logger.debug(f"{'='*50}")
             
             yield {
                 "type": "iteration",
@@ -573,7 +573,7 @@ class TradingAgent(BaseAnalystAgent):
                 )
 
             if thinking_content.strip():
-                logger.info(f"LLM 思考内容（第 {iteration} 轮）：\n{thinking_content[:500]}")
+                logger.debug(f"LLM 思考内容（第 {iteration} 轮）：\n{thinking_content[:500]}")
                 yield {"type": "thinking", "message": thinking_content}
 
             if response is None:
@@ -843,7 +843,7 @@ class TradingAgent(BaseAnalystAgent):
             tool_name = tool_call["function"]["name"]
             arguments = json.loads(tool_call["function"]["arguments"])
             
-            logger.info(f"调用工具：{tool_name}, 参数：{arguments}")
+            logger.debug(f"调用工具：{tool_name}, 参数：{arguments}")
             
             try:
                 if tool_name not in self._tools:
@@ -865,7 +865,7 @@ class TradingAgent(BaseAnalystAgent):
                     )
                 )
                 
-                logger.info(f"工具 {tool_name} 执行成功")
+                logger.debug(f"工具 {tool_name} 执行成功")
                 
                 yield {
                     "type": "tool_call",
@@ -1005,7 +1005,7 @@ class TradingAgent(BaseAnalystAgent):
                 try:
                     with open(skill_file, 'r', encoding='utf-8') as f:
                         knowledge += f"\n# {skill_file.name}\n{f.read()}\n"
-                    logger.info(f"已加载 skill：{skill_file.name}")
+                    logger.debug(f"已加载 skill：{skill_file.name}")
                 except Exception as e:
                     logger.warning(f"加载 skill 失败：{skill_file.name}，{e}")
 

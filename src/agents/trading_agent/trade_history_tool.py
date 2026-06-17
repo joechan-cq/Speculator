@@ -102,7 +102,7 @@ class TradeHistoryTool(BaseTool):
             try:
                 from .database import TradingDBManager
                 self.db_manager = TradingDBManager()
-                logger.info("TradeHistoryTool: 已初始化数据库管理器")
+                logger.debug("TradeHistoryTool: 已初始化数据库管理器")
             except Exception as e:
                 logger.warning(f"TradeHistoryTool: 初始化数据库管理器失败：{e}")
 
@@ -110,11 +110,11 @@ class TradeHistoryTool(BaseTool):
             try:
                 from .database import HistoryQuery
                 self.history_query = HistoryQuery()
-                logger.info("TradeHistoryTool: 已初始化历史记录查询")
+                logger.debug("TradeHistoryTool: 已初始化历史记录查询")
             except Exception as e:
                 logger.warning(f"TradeHistoryTool: 初始化历史记录查询失败：{e}")
 
-        logger.info("TradeHistoryTool 初始化完成")
+        logger.debug("TradeHistoryTool 初始化完成")
 
     def insert_decision(
         self,
@@ -163,7 +163,7 @@ class TradeHistoryTool(BaseTool):
                     'order_status': order_status
                 }
                 self.db_manager.insert_order_status(order_data)
-                logger.info(f"TradeHistoryTool: 决策记录已保存 - {decision_id}")
+                logger.debug(f"TradeHistoryTool: 决策记录已保存 - {decision_id}")
                 return {"success": True, "decision_id": decision_id, "message": f"决策记录已保存：{decision_id}"}
             else:
                 return {"success": False, "message": "插入决策记录失败"}
@@ -207,7 +207,7 @@ class TradeHistoryTool(BaseTool):
                     executed_price=executed_price,
                     notes=reason
                 )
-                logger.info(f"TradeHistoryTool: 订单状态已更新 - {decision_id} -> {order_status}")
+                logger.debug(f"TradeHistoryTool: 订单状态已更新 - {decision_id} -> {order_status}")
                 return {"success": True, "message": f"订单状态已更新：{order_status}"}
             else:
                 return {"success": False, "message": f"未找到订单：{decision_id}"}
@@ -253,7 +253,7 @@ class TradeHistoryTool(BaseTool):
             )
 
             if success:
-                logger.info(f"TradeHistoryTool: 盈亏快照已保存 - {snapshot_id}")
+                logger.debug(f"TradeHistoryTool: 盈亏快照已保存 - {snapshot_id}")
                 return {"success": True, "snapshot_id": snapshot_id, "message": "盈亏快照已保存"}
             else:
                 return {"success": False, "message": "保存盈亏快照失败"}
