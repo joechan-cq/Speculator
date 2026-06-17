@@ -140,7 +140,7 @@ class MarketOverviewService:
             else:
                 result['sentiment'] = '未知'
             
-            logger.info(f"获取市场情绪成功：{result.get('sentiment', '未知')}")
+            logger.debug(f"获取市场情绪成功：{result.get('sentiment', '未知')}")
             return result
             
         except Exception as e:
@@ -190,7 +190,7 @@ class MarketOverviewService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取全球股指成功，共 {len(filtered_result)} 个指数")
+            logger.debug(f"获取全球股指成功，共 {len(filtered_result)} 个指数")
             return filtered_result
             
         except Exception as e:
@@ -244,7 +244,7 @@ class MarketOverviewService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取大宗商品价格成功，共 {len(filtered_result)} 个商品")
+            logger.debug(f"获取大宗商品价格成功，共 {len(filtered_result)} 个商品")
             return filtered_result
             
         except Exception as e:
@@ -310,7 +310,7 @@ class MarketOverviewService:
                 "data": filtered_data
             }
             
-            logger.info(f"获取汇率成功：{latest_rate}")
+            logger.debug(f"获取汇率成功：{latest_rate}")
             return result
             
         except Exception as e:
@@ -344,7 +344,7 @@ class MarketOverviewService:
             commodities = self.get_commodity_prices()
             result['commodities'] = commodities
             
-            logger.info("获取完整市场概览成功")
+            logger.debug("获取完整市场概览成功")
             return result
             
         except Exception as e:

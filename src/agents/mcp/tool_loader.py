@@ -106,7 +106,7 @@ class MCPToolLoader:
                 
                 tool_infos.append(tool_info)
                 self._tools[f"{server_name}_{tool_name}"] = tool_info
-                logger.info(f"  📦 加载工具：{tool_name}")
+                logger.debug(f"  📦 加载工具：{tool_name}")
             
             return tool_infos
             

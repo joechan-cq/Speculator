@@ -158,11 +158,11 @@ class SentimentAnalyzer:
         total = len(news_items)
         failed_count = 0
         
-        logger.info(f"开始批量情绪分析：共 {total} 条新闻，批次大小 {batch_size}")
+        logger.debug(f"开始批量情绪分析：共 {total} 条新闻，批次大小 {batch_size}")
         
         for i in range(0, total, batch_size):
             batch = news_items[i:i + batch_size]
-            logger.info(f"处理批次 {i//batch_size + 1}/{(total + batch_size - 1)//batch_size}")
+            logger.debug(f"处理批次 {i//batch_size + 1}/{(total + batch_size - 1)//batch_size}")
             
             for news_item in batch:
                 try:

@@ -81,7 +81,7 @@ class FinancialDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取 {symbol} 资产负债表成功，共 {len(filtered_result)} 条记录")
+            logger.debug(f"获取 {symbol} 资产负债表成功，共 {len(filtered_result)} 条记录")
             return filtered_result
             
         except Exception as e:
@@ -150,7 +150,7 @@ class FinancialDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取 {symbol} 利润表成功，共 {len(filtered_result)} 条记录")
+            logger.debug(f"获取 {symbol} 利润表成功，共 {len(filtered_result)} 条记录")
             return filtered_result
             
         except Exception as e:
@@ -219,7 +219,7 @@ class FinancialDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取 {symbol} 现金流量表成功，共 {len(filtered_result)} 条记录")
+            logger.debug(f"获取 {symbol} 现金流量表成功，共 {len(filtered_result)} 条记录")
             return filtered_result
             
         except Exception as e:
@@ -302,7 +302,7 @@ class FinancialDataService:
                     if (_parse_date(r.get(date_col)) or cutoff) >= cutoff
                 ]
 
-            logger.info(f"获取 {symbol} 财务指标成功，共 {len(filtered_result)} 条记录（近 2 年）")
+            logger.debug(f"获取 {symbol} 财务指标成功，共 {len(filtered_result)} 条记录（近 2 年）")
             return filtered_result
             
         except Exception as e:
@@ -373,7 +373,7 @@ class FinancialDataService:
                 if (_parse_date(r.get('日期')) or cutoff) >= cutoff
             ]
 
-            logger.info(f"获取 {symbol} 财务摘要成功，共 {len(filtered_result)} 条记录（近 2 年）")
+            logger.debug(f"获取 {symbol} 财务摘要成功，共 {len(filtered_result)} 条记录（近 2 年）")
             return filtered_result
             
         except Exception as e:

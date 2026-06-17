@@ -90,7 +90,7 @@ class DailyReportTask(BaseTask):
                     timeout=llm_config.get('timeout', 300),
                 )
 
-                daily_report_task_logger.info(f"日报任务 LLM 配置加载成功：model={llm_config.get('model', 'unknown')}")
+                daily_report_task_logger.debug(f"日报任务 LLM 配置加载成功：model={llm_config.get('model', 'unknown')}")
             except Exception as e:
                 daily_report_task_logger.error(f"加载 LLM 配置失败：{e}")
                 self.update_status(TaskStatus.FAILED, error=f"LLM 配置加载失败：{str(e)}")
@@ -244,7 +244,7 @@ class DailyReportTask(BaseTask):
                 session.add(report)
                 session.flush()
             
-            daily_report_task_logger.info(f"日报已保存到数据库")
+            daily_report_task_logger.debug(f"日报已保存到数据库")
             
         except Exception as e:
             daily_report_task_logger.error(f"保存日报到数据库失败：{e}")

@@ -168,7 +168,7 @@ class FundamentalDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取股票 {symbol} 主要股东信息成功，共 {len(filtered_result)} 条记录")
+            logger.debug(f"获取股票 {symbol} 主要股东信息成功，共 {len(filtered_result)} 条记录")
             return filtered_result
             
         except Exception as e:

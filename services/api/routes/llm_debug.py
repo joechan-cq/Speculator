@@ -42,21 +42,21 @@ async def update_debug_config(req: DebugConfigRequest):
     _debug_config["enabled_mcp_servers"] = req.enabled_mcp_servers or []
     
     # 显示配置选择信息
-    logger.info("=" * 60)
-    logger.info("⚙️ [配置已更新]")
-    logger.info(f"📦 已选择工具：{len(req.enabled_tools)} 个")
+    logger.debug("=" * 60)
+    logger.debug("⚙️ [配置已更新]")
+    logger.debug(f"📦 已选择工具：{len(req.enabled_tools)} 个")
     for tool_name in req.enabled_tools:
-        logger.info(f"   ✅ {tool_name}")
+        logger.debug(f"   ✅ {tool_name}")
     
     if req.enabled_mcp_servers:
-        logger.info(f"🔌 已选择 MCP Server: {len(req.enabled_mcp_servers)} 个")
+        logger.debug(f"🔌 已选择 MCP Server: {len(req.enabled_mcp_servers)} 个")
         for server in req.enabled_mcp_servers:
             server_name = server.get('name', 'unknown')
-            logger.info(f"   ✅ {server_name}")
+            logger.debug(f"   ✅ {server_name}")
     else:
-        logger.info("🔌 未选择 MCP Server")
+        logger.debug("🔌 未选择 MCP Server")
     
-    logger.info("=" * 60)
+    logger.debug("=" * 60)
     
     return {"code": 200, "message": "配置已更新", "data": _debug_config}
 
@@ -167,9 +167,9 @@ async def debug_chat(req: DebugChatRequest):
     
     async def generate():
         try:
-            logger.info("=" * 60)
-            logger.info("🔧 [调试对话] 开始")
-            logger.info("=" * 60)
+            logger.debug("=" * 60)
+            logger.debug("🔧 [调试对话] 开始")
+            logger.debug("=" * 60)
             
             llm_config = _debug_config.get("llm_config")
             if not llm_config:
@@ -178,12 +178,12 @@ async def debug_chat(req: DebugChatRequest):
 
             enabled_tool_names = req.enabled_tools or _debug_config.get("enabled_tools", [])
             enabled_mcp_servers = req.enabled_mcp_servers or _debug_config.get("enabled_mcp_servers", [])
-            logger.info(f"📋 启用工具：{enabled_tool_names}")
-            logger.info(f"🔌 启用 MCP Server: {[s.get('name') for s in enabled_mcp_servers]}")
+            logger.debug(f"📋 启用工具：{enabled_tool_names}")
+            logger.debug(f"🔌 启用 MCP Server: {[s.get('name') for s in enabled_mcp_servers]}")
             
             # 构建工具列表
             tools, mcp_tool_infos = await _build_tools(enabled_tool_names, enabled_mcp_servers)
-            logger.info(f"🔨 已加载 {len(tools)} 个传统工具，{len(mcp_tool_infos) if mcp_tool_infos else 0} 个 MCP 工具")
+            logger.debug(f"🔨 已加载 {len(tools)} 个传统工具，{len(mcp_tool_infos) if mcp_tool_infos else 0} 个 MCP 工具")
             
             # 构建完整消息（系统提示 + 对话历史）
             messages = [

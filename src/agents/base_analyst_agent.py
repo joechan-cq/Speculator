@@ -95,7 +95,7 @@ class BaseAnalystAgent(ReActAgent):
         if self.custom_tools:
             self._register_custom_tools()
         
-        logger.info(f"{self.name} 初始化完成，已注册工具：{list(self._tools.keys())}")
+        logger.debug(f"{self.name} 初始化完成，已注册工具：{list(self._tools.keys())}")
     
     def _register_traditional_tools(self):
         """注册传统工具（所有分析 Agent 共享的工具集）"""
@@ -157,7 +157,7 @@ class BaseAnalystAgent(ReActAgent):
         except Exception as e:
             logger.warning(f"注册 KlinePredictorTool 失败：{e}")
         
-        logger.info(f"✅ 已注册传统工具：{', '.join(tools_registered)}")
+        logger.debug(f"✅ 已注册传统工具：{', '.join(tools_registered)}")
     
     def _register_mcp_tools(self):
         """从全局加载器注册 MCP 工具（由 startup 预先填充）"""
@@ -171,9 +171,9 @@ class BaseAnalystAgent(ReActAgent):
                         input_schema=tool_info.input_schema,
                         func=tool_info.call_method,
                     )
-                logger.info(f"✅ 已注册 MCP 工具：{[t.name for t in tool_infos]}")
+                logger.debug(f"✅ 已注册 MCP 工具：{[t.name for t in tool_infos]}")
             else:
-                logger.info("ℹ️ 没有可用的 MCP 工具（startup 尚未连接或无配置）")
+                logger.debug("ℹ️ 没有可用的 MCP 工具（startup 尚未连接或无配置）")
         except Exception as e:
             logger.warning(f"注册 MCP 工具失败：{e}")
     
@@ -187,7 +187,7 @@ class BaseAnalystAgent(ReActAgent):
                     # 简单的工具对象
                     self.register_tool_from_base_tool(tool)
             
-            logger.info(f"✅ 已注册自定义工具：{len(self.custom_tools)} 个")
+            logger.debug(f"✅ 已注册自定义工具：{len(self.custom_tools)} 个")
         except Exception as e:
             logger.warning(f"注册自定义工具失败：{e}")
     

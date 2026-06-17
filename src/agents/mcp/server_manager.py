@@ -68,9 +68,9 @@ class MCPServerManager:
             full_command = [command] + args
             
             logger.info(f"🚀 正在启动 MCP Server: {name}")
-            logger.info(f"   命令：{' '.join(full_command)}")
+            logger.debug(f"   命令：{' '.join(full_command)}")
             if port:
-                logger.info(f"   端口：{port}")
+                logger.debug(f"   端口：{port}")
             
             # 启动进程（使用 DEVNULL 避免管道阻塞）
             process = subprocess.Popen(

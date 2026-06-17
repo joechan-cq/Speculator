@@ -35,7 +35,7 @@ class AgentService:
         # 初始化 LLM 客户端
         self.llm_client = self._create_llm_client()
 
-        logger.info("AgentService 初始化完成")
+        logger.debug("AgentService 初始化完成")
     
     def _load_llm_config(self) -> Dict[str, Any]:
         """从配置文件加载个股分析 Agent LLM 配置"""

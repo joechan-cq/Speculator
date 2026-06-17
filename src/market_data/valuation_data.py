@@ -76,7 +76,7 @@ class ValuationDataService:
                 }
                 filtered_result.append(filtered_record)
             
-            logger.info(f"获取股票 {symbol} PE/PB 成功，共 {len(filtered_result)} 条记录")
+            logger.debug(f"获取股票 {symbol} PE/PB 成功，共 {len(filtered_result)} 条记录")
             return filtered_result
             
         except Exception as e:
@@ -111,7 +111,7 @@ class ValuationDataService:
                 "pcf": float(latest.get("市现率", 0)) if latest.get("市现率") is not None else 0,
             }
             
-            logger.info(f"获取股票 {symbol} 估值指标成功")
+            logger.debug(f"获取股票 {symbol} 估值指标成功")
             return valuation
             
         except Exception as e:
@@ -174,7 +174,7 @@ class ValuationDataService:
             # 按日期倒序排序
             filtered_data.sort(key=lambda x: x.get('数据日期', ''), reverse=True)
             
-            logger.info(f"获取股票 {symbol} 历史 PE 成功，共 {len(filtered_data)} 条记录（{months}个月）")
+            logger.debug(f"获取股票 {symbol} 历史 PE 成功，共 {len(filtered_data)} 条记录（{months}个月）")
             return filtered_data
             
         except Exception as e:
@@ -231,7 +231,7 @@ class ValuationDataService:
                 "pe_mean": float(sum(historical_pe) / len(historical_pe)),
             }
             
-            logger.info(f"股票 {symbol} 当前 PE 分位点：{percentile:.2f}%")
+            logger.debug(f"股票 {symbol} 当前 PE 分位点：{percentile:.2f}%")
             return result
             
         except Exception as e:
@@ -298,7 +298,7 @@ class ValuationDataService:
                 }
             }
             
-            logger.info(f"股票 {symbol} pe估值水平：{level}（{percentile:.1f}%分位）")
+            logger.debug(f"股票 {symbol} pe估值水平：{level}（{percentile:.1f}%分位）")
             return result
             
         except Exception as e:

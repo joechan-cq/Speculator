@@ -81,7 +81,7 @@ class AndroidSubAgent:
         for skill_file in sorted(skills_dir.glob("*.md")):
             try:
                 knowledge += f"\n\n{skill_file.read_text(encoding='utf-8')}"
-                logger.info(f"AndroidSubAgent 已加载 skill：{skill_file.name}")
+                logger.debug(f"AndroidSubAgent 已加载 skill：{skill_file.name}")
             except Exception as e:
                 logger.warning(f"AndroidSubAgent 加载 skill 失败：{skill_file.name}，{e}")
         return knowledge
@@ -201,7 +201,7 @@ class AndroidSubAgent:
         call_kwargs = {"extra_body": {"thinking": {"type": "disabled"}}}
 
         for i in range(max_iterations):
-            logger.info(f"[AndroidSubAgent] 第 {i + 1} 轮")
+            logger.debug(f"[AndroidSubAgent] 第 {i + 1} 轮")
             response = await self.llm_client.chat_with_tools(messages=messages, tools=tools, **call_kwargs)
 
             usage = response.get("usage", {})
@@ -221,7 +221,7 @@ class AndroidSubAgent:
                 })
                 for tc in response["tool_calls"]:
                     tool_name = tc["function"]["name"]
-                    logger.info(f"[AndroidSubAgent] 调用: {tool_name}")
+                    logger.debug(f"[AndroidSubAgent] 调用: {tool_name}")
                     result = await self._call_tool(tool_name, tc["function"]["arguments"])
                     messages.append({
                         "role": "tool",

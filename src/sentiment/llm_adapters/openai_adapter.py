@@ -70,11 +70,11 @@ class OpenAIAdapter(BaseLLMAdapter):
         }
         
         # 记录请求内容
-        logger.info(f"LLM 请求 - 模型: {self.model}")
+        logger.debug(f"LLM 请求 - 模型: {self.model}")
         for msg in messages:
             role = msg.get('role', 'unknown')
             content = msg.get('content', '')
-            logger.info(f"  [{role}]: {content[:500]}{'...' if len(content) > 500 else ''}")
+            logger.debug(f"  [{role}]: {content[:500]}{'...' if len(content) > 500 else ''}")
         
         try:
             # 确保 base_url 不为 None
@@ -97,8 +97,8 @@ class OpenAIAdapter(BaseLLMAdapter):
             # 提取回复内容
             if 'choices' in result and len(result['choices']) > 0:
                 content = result['choices'][0]['message']['content']
-                logger.info(f"LLM 响应 - 长度: {len(content)} 字符")
-                logger.info(f"  [assistant]: {content[:500]}{'...' if len(content) > 500 else ''}")
+                logger.debug(f"LLM 响应 - 长度: {len(content)} 字符")
+                logger.debug(f"  [assistant]: {content[:500]}{'...' if len(content) > 500 else ''}")
                 return content
             else:
                 logger.error(f"OpenAI API 响应格式异常：{result}")

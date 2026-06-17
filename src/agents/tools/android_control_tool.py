@@ -146,8 +146,8 @@ class AndroidControlTool(BaseTool):
     
     def _initialize(self):
         """初始化工具"""
-        logger.info("AndroidControlTool 初始化完成")
-        logger.info(f"设备序列号：{self.device_serial or '自动检测'}")
+        logger.debug("AndroidControlTool 初始化完成")
+        logger.debug(f"设备序列号：{self.device_serial or '自动检测'}")
     
 
     def _ensure_connected(self) -> bool:
@@ -171,7 +171,7 @@ class AndroidControlTool(BaseTool):
             连接结果
         """
         try:
-            logger.info("正在连接 Android 设备...")
+            logger.debug("正在连接 Android 设备...")
             
             self.controller = DeviceController(serial=self.device_serial)
             
@@ -222,15 +222,15 @@ class AndroidControlTool(BaseTool):
             already_open = package in focus_output
 
             if already_open:
-                logger.info(f"APP {package} 已在前台，无需重新启动")
+                logger.debug(f"APP {package} 已在前台，无需重新启动")
                 return {"success": True, "was_already_open": True, "waited": 0}
 
-            logger.info(f"启动 APP：{package}")
+            logger.debug(f"启动 APP：{package}")
             device.shell(f"monkey -p {package} -c android.intent.category.LAUNCHER 1")
 
             wait = float(wait)
             if wait > 0:
-                logger.info(f"等待 {wait} 秒（启动广告）...")
+                logger.debug(f"等待 {wait} 秒（启动广告）...")
                 time.sleep(wait)
 
             return {"success": True, "was_already_open": False, "waited": wait}
@@ -282,7 +282,7 @@ class AndroidControlTool(BaseTool):
                 logger.info(f"等待 {delay} 秒后截图...")
                 time.sleep(delay)
 
-            logger.info("正在截取屏幕...")
+            logger.debug("正在截取屏幕...")
 
             screenshot = self.controller.get_screenshot()
             if screenshot is None:
@@ -310,7 +310,7 @@ class AndroidControlTool(BaseTool):
                         }
                         for item in raw_results
                     ]
-                    logger.info(f"OCR 完成，识别到 {len(ocr_results)} 个文字块")
+                    logger.debug(f"OCR 完成，识别到 {len(ocr_results)} 个文字块")
                 except Exception as e:
                     logger.error(f"OCR 失败：{e}")
                     ocr_results = []
@@ -382,12 +382,12 @@ class AndroidControlTool(BaseTool):
             use_percent_bool = bool(use_percent) if isinstance(use_percent, str) else use_percent
             
             if use_percent_bool:
-                logger.info(f"百分比点击：({x}, {y})")
+                logger.debug(f"百分比点击：({x}, {y})")
                 self.controller.tap_by_percent(x, y)
                 actual_x = int(self.controller.device_size[0] * x)
                 actual_y = int(self.controller.device_size[1] * y)
             else:
-                logger.info(f"坐标点击：({x}, {y})")
+                logger.debug(f"坐标点击：({x}, {y})")
                 self.controller.client.tap(int(x), int(y))
                 actual_x, actual_y = int(x), int(y)
             
@@ -418,7 +418,7 @@ class AndroidControlTool(BaseTool):
             
             assert self.controller is not None, "设备控制器未初始化"
             
-            logger.info(f"输入文本：{text}")
+            logger.debug(f"输入文本：{text}")
             self.controller.input_text_safe(text)
             
             time.sleep(1.5)
@@ -462,10 +462,10 @@ class AndroidControlTool(BaseTool):
             x1, y1, x2, y2 = float(x1), float(y1), float(x2), float(y2)
             duration = int(duration)
             if use_percent:
-                logger.info(f"百分比滑动：({x1}, {y1}) -> ({x2}, {y2})")
+                logger.debug(f"百分比滑动：({x1}, {y1}) -> ({x2}, {y2})")
                 self.controller.swipe_by_percent(x1, y1, x2, y2, duration)
             else:
-                logger.info(f"坐标滑动：({x1}, {y1}) -> ({x2}, {y2})")
+                logger.debug(f"坐标滑动：({x1}, {y1}) -> ({x2}, {y2})")
                 self.controller.client.swipe(int(x1), int(y1), int(x2), int(y2), duration)
             
             time.sleep(1.5)
@@ -501,7 +501,7 @@ class AndroidControlTool(BaseTool):
             }
             
             key_name = key_map.get(key, key)
-            logger.info(f"按下按键：{key_name}")
+            logger.debug(f"按下按键：{key_name}")
             
             if key == "back":
                 self.controller.back()
@@ -535,7 +535,7 @@ class AndroidControlTool(BaseTool):
         """
         try:
             seconds = float(seconds)
-            logger.info(f"等待 {seconds} 秒...")
+            logger.debug(f"等待 {seconds} 秒...")
             time.sleep(seconds)
             
             return {

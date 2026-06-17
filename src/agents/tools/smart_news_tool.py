@@ -121,7 +121,7 @@ class SmartNewsTool(BaseTool):
         super().__init__()
 
     def _initialize(self):
-        logger.info("SmartNewsTool 初始化完成")
+        logger.debug("SmartNewsTool 初始化完成")
 
     # ------------------------------------------------------------------
     # 内部：本地查询
@@ -176,7 +176,7 @@ class SmartNewsTool(BaseTool):
                 "news": local,
             }
 
-        logger.info(f"本地无 {symbol} 最近 {hours}h 新闻，fallback 到 API 采集")
+        logger.debug(f"本地无 {symbol} 最近 {hours}h 新闻，fallback 到 API 采集")
         try:
             self._collector.collect_stock_news(stock_code=symbol)
             items = self._collector.get_stock_news(symbol, days=1, limit=limit)
@@ -207,7 +207,7 @@ class SmartNewsTool(BaseTool):
                 "news": local,
             }
 
-        logger.info(f"本地无 {sector_name} 最近 {hours}h 新闻，fallback 到 API 采集")
+        logger.debug(f"本地无 {sector_name} 最近 {hours}h 新闻，fallback 到 API 采集")
         try:
             self._collector.collect_sector_news(sector_name=sector_name)
             items = self._collector.get_sector_news(sector_name, days=1, limit=limit)
@@ -233,7 +233,7 @@ class SmartNewsTool(BaseTool):
         if local:
             return {"has_sentiment": True, "count": len(local), "news": local}
 
-        logger.info(f"本地无最近 {hours}h 市场新闻，fallback 到 API 采集（source={source}）")
+        logger.debug(f"本地无最近 {hours}h 市场新闻，fallback 到 API 采集（source={source}）")
         try:
             self._collector.collect_market_news(sources=[source])
             items = self._collector.get_market_news(days=1, limit=limit)

@@ -45,9 +45,9 @@ class KlinePredictor:
         # 检测是否为本地路径
         if Path(model_name).exists():
             use_local = True
-            logger.info(f"检测到本地路径：{model_name}")
+            logger.debug(f"检测到本地路径：{model_name}")
         
-        logger.info(f"初始化 K 线预测器，模型：{model_name}, 本地模式：{use_local}")
+        logger.debug(f"初始化 K 线预测器，模型：{model_name}, 本地模式：{use_local}")
         
         self.model_name = model_name
         self.use_local = use_local
@@ -61,7 +61,7 @@ class KlinePredictor:
     def _load_model(self):
         """加载模型和分词器"""
         try:
-            logger.info("正在加载分词器...")
+            logger.debug("正在加载分词器...")
             # 根据模型选择对应的 tokenizer
             if "mini" in self.model_name.lower():
                 tokenizer_name = "NeoQuasar/Kronos-Tokenizer-2k"
@@ -93,14 +93,14 @@ class KlinePredictor:
                     tokenizer_path = list(snapshot_path.iterdir())[0]
                 
                 self.tokenizer = KronosTokenizer.from_pretrained(str(tokenizer_path))
-                logger.info(f"分词器加载成功（本地）：{tokenizer_path}")
+                logger.debug(f"分词器加载成功（本地）：{tokenizer_path}")
             else:
                 self.tokenizer = KronosTokenizer.from_pretrained(tokenizer_name)
-                logger.info(f"分词器加载成功：{tokenizer_name}")
+                logger.debug(f"分词器加载成功：{tokenizer_name}")
             
-            logger.info(f"正在加载模型：{self.model_name}...")
+            logger.debug(f"正在加载模型：{self.model_name}...")
             self.model = Kronos.from_pretrained(self.model_name)
-            logger.info(f"模型加载成功：{self.model_name}")
+            logger.debug(f"模型加载成功：{self.model_name}")
             
             # 创建预测器
             self.predictor = KronosPredictor(
@@ -108,7 +108,7 @@ class KlinePredictor:
                 self.tokenizer,
                 max_context=self.max_context
             )
-            logger.info("预测器初始化完成")
+            logger.debug("预测器初始化完成")
             
         except Exception as e:
             logger.error(f"模型加载失败：{e}", exc_info=True)
@@ -141,7 +141,7 @@ class KlinePredictor:
         if not self.max_context:
             raise ValueError("模型未加载")
         
-        logger.info(f"开始预测，历史数据：{len(df)} 条，预测长度：{pred_len}")
+        logger.debug(f"开始预测，历史数据：{len(df)} 条，预测长度：{pred_len}")
         
         # 验证输入数据
         self._validate_dataframe(df)
@@ -172,7 +172,7 @@ class KlinePredictor:
         
         try:
             # 生成预测
-            logger.info("正在生成预测...")
+            logger.debug("正在生成预测...")
             pred_df = self.predictor.predict(
                 df=input_df,
                 x_timestamp=x_timestamp,
@@ -183,7 +183,7 @@ class KlinePredictor:
                 sample_count=sample_count
             )
             
-            logger.info(f"预测完成，生成 {len(pred_df)} 条预测数据")
+            logger.debug(f"预测完成，生成 {len(pred_df)} 条预测数据")
             
             # 创建预测结果
             result = PredictionResult(

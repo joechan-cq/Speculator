@@ -52,7 +52,7 @@ def update_sentiment_task_status(task_id: int, status: str, **kwargs):
         json.dumps(status_data, ensure_ascii=False, default=str)
     )
     
-    logger.info(f"情绪分析任务 {task_id} 状态更新：{status}")
+    logger.debug(f"情绪分析任务 {task_id} 状态更新：{status}")
 
 
 def query_news_ids_for_analysis(time_range_hours: int = 24) -> List[int]:
@@ -128,7 +128,7 @@ def execute_sentiment_analysis_core(
         
         for i in range(0, total, batch_size):
             batch_news_ids = news_ids[i:i + batch_size]
-            sentiment_logger.info(f"[任务 {task_name}] 处理批次 {i // batch_size + 1}/{(total + batch_size - 1) // batch_size}，共 {len(batch_news_ids)} 条新闻")
+            sentiment_logger.debug(f"[任务 {task_name}] 处理批次 {i // batch_size + 1}/{(total + batch_size - 1) // batch_size}，共 {len(batch_news_ids)} 条新闻")
             
             # 加载当前批次的新闻对象
             news_items = _load_news_items(batch_news_ids)
@@ -136,7 +136,7 @@ def execute_sentiment_analysis_core(
             # 逐条分析并立即保存
             for news_item in news_items:
                 try:
-                    sentiment_logger.info(f"[任务 {task_name}] 分析进度：{analyzed + failed + 1}/{total}")
+                    sentiment_logger.debug(f"[任务 {task_name}] 分析进度：{analyzed + failed + 1}/{total}")
                     
                     # 分析单条新闻
                     result = analyzer.analyze(news_item)
@@ -213,7 +213,7 @@ def _save_result_to_db(news_id: int, result):
         news_id: 新闻 ID
         result: 情绪分析结果
     """
-    sentiment_logger.info(
+    sentiment_logger.debug(
         f"保存分析结果：新闻 ID={news_id}, "
         f"label={result.sentiment_label}, score={result.sentiment_score}, "
         f"importance={result.importance_score}"
@@ -232,7 +232,7 @@ def _save_result_to_db(news_id: int, result):
             news.updated_at = datetime.now()  # type: ignore[assignment]
             session.flush()
     
-    sentiment_logger.info(f"保存分析结果成功：新闻 ID={news_id}")
+    sentiment_logger.debug(f"保存分析结果成功：新闻 ID={news_id}")
 
 
 def update_task_next_run_time(task_id: int, cron_expression: str):
@@ -267,7 +267,7 @@ def update_task_next_run_time(task_id: int, cron_expression: str):
                 task.last_run = datetime.now()  # type: ignore[assignment]
                 session.flush()
                 
-                sentiment_logger.info(f"更新任务下次执行时间：ID={task_id}, next_run={next_run_time}")
+                sentiment_logger.debug(f"更新任务下次执行时间：ID={task_id}, next_run={next_run_time}")
     except Exception as e:
         sentiment_logger.error(f"更新任务下次执行时间失败：{e}")
 

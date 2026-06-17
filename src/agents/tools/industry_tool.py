@@ -85,7 +85,7 @@ class IndustryTool(BaseTool):
     
     def _initialize(self):
         """初始化工具"""
-        logger.info("IndustryTool 初始化完成")
+        logger.debug("IndustryTool 初始化完成")
     
 
     def get_list(self) -> Dict[str, Any]:
@@ -96,7 +96,7 @@ class IndustryTool(BaseTool):
             行业列表数据
         """
         try:
-            logger.info(f"获取行业列表")
+            logger.debug(f"获取行业列表")
             
             data_list = self.industry_service.get_industry_list()
             
@@ -109,7 +109,7 @@ class IndustryTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"行业列表获取成功，共 {len(data_list)} 个行业")
+            logger.debug(f"行业列表获取成功，共 {len(data_list)} 个行业")
             return result
             
         except Exception as e:
@@ -127,7 +127,7 @@ class IndustryTool(BaseTool):
             行业行情数据
         """
         try:
-            logger.info(f"获取行业 {industry_name} 行情")
+            logger.debug(f"获取行业 {industry_name} 行情")
             
             data_list = self.industry_service.get_industry_quote(industry_name)
             
@@ -140,7 +140,7 @@ class IndustryTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"行业 {industry_name} 行情获取成功")
+            logger.debug(f"行业 {industry_name} 行情获取成功")
             return result
             
         except Exception as e:
@@ -168,7 +168,7 @@ class IndustryTool(BaseTool):
                 logger.warning(f"未知 rank_type '{rank_type}'，回退为'即时'")
                 rank_type = "即时"
 
-            logger.info(f"获取行业资金流向，类型：{rank_type}")
+            logger.debug(f"获取行业资金流向，类型：{rank_type}")
 
             data_list = self.industry_service.get_industry_fund_flow(rank_type)
             
@@ -182,7 +182,7 @@ class IndustryTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"行业资金流向获取成功，共 {len(data_list)} 个行业")
+            logger.debug(f"行业资金流向获取成功，共 {len(data_list)} 个行业")
             return result
             
         except Exception as e:
@@ -200,7 +200,7 @@ class IndustryTool(BaseTool):
             行业排行榜数据
         """
         try:
-            logger.info(f"获取行业排行榜，类型：{rank_type}")
+            logger.debug(f"获取行业排行榜，类型：{rank_type}")
             
             # 重试机制：最多重试 3 次
             max_retries = 3
@@ -235,7 +235,7 @@ class IndustryTool(BaseTool):
                 "data": data_list
             }
             
-            logger.info(f"行业排行榜（{rank_type}）获取成功，共 {len(data_list)} 个行业")
+            logger.debug(f"行业排行榜（{rank_type}）获取成功，共 {len(data_list)} 个行业")
             return result
             
         except Exception as e:
@@ -257,7 +257,7 @@ class IndustryTool(BaseTool):
             所属行业名称
         """
         try:
-            logger.info(f"查询股票 {symbol} 所属行业")
+            logger.debug(f"查询股票 {symbol} 所属行业")
             
             industry = self.industry_service.get_stock_industry(symbol)
             
@@ -270,7 +270,7 @@ class IndustryTool(BaseTool):
                 "industry": industry
             }
             
-            logger.info(f"股票 {symbol} 所属行业：{industry}")
+            logger.debug(f"股票 {symbol} 所属行业：{industry}")
             return result
             
         except Exception as e:
