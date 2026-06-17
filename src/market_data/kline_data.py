@@ -7,7 +7,9 @@ K 线数据服务 - 提供多数据源的 K 线数据获取与容错管理
 import akshare as ak
 import pandas as pd
 from typing import Literal, Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timedelta
+
+_SOURCE_COOLDOWN = 120  # 秒：某源失败后冷却时间
 
 DataSourceType = Literal["em", "sina", "eastmoney"]
 
@@ -334,8 +336,22 @@ class KlineSourceManager:
         # 按优先级排序
         sorted_sources = sorted(self.sources, key=lambda s: s.priority)
         
+        now = datetime.now()
         errors = []
         for source in sorted_sources:
+            # 冷却期内跳过：上次失败 < 120s 前，且失败比成功更晚
+            last_err = source.last_error_time
+            in_cooldown = False
+            if last_err is not None:
+                in_cooldown = (
+                    (now - last_err) < timedelta(seconds=_SOURCE_COOLDOWN)
+                    and (source.last_success_time is None or last_err > source.last_success_time)
+                )
+            if in_cooldown:
+                print(f"⏭️ 数据源 {source.name} 冷却中（上次失败 {int((now - source.last_error_time).total_seconds())}s 前），跳过")
+                errors.append(f"{source.name}: 冷却中")
+                continue
+
             try:
                 kline_type = "分时" if self._is_minute_period(period) else "日频"
                 print(f"📊 使用数据源 {source.name} 获取 {symbol} 的 {period} {kline_type} K 线数据...")
