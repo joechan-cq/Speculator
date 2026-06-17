@@ -217,7 +217,7 @@
 </template>
 
 <script setup>
-import { ref, computed, reactive, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { ref, computed, reactive, onMounted, onUnmounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import { Monitor, Video, Loader2 } from 'lucide-vue-next'
 import { Button, Badge, Switch, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui'
 import { useToast } from '@/components/ui/use-toast.js'
@@ -771,6 +771,13 @@ onMounted(async () => {
   }
   startLogStream()  // WebSocket 会先推历史日志再推实时更新，无需单独 REST 预取
   statusTimer = setInterval(async () => { try { await fetchStatus() } catch {} }, 5000)
+})
+
+onBeforeUnmount(() => {
+  // 提前关闭所有 Dialog，防止 Teleport 的 dialog-fade 离场动画（200ms）
+  // 比父组件的 fade 动画（150ms）更长，导致 transition 状态机卡死
+  showDbDialog.value = false
+  showResetDialog.value = false
 })
 
 onUnmounted(() => {

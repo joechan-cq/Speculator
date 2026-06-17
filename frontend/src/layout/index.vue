@@ -73,11 +73,7 @@
 
       <!-- Page content -->
       <main class="flex-1 overflow-y-auto bg-muted/20 dark:bg-background">
-        <router-view v-slot="{ Component }">
-          <transition name="fade" mode="out-in">
-            <component :is="Component" />
-          </transition>
-        </router-view>
+        <router-view />
       </main>
     </div>
   </div>
