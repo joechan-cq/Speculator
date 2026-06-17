@@ -391,12 +391,13 @@ class AndroidControlTool(BaseTool):
                 self.controller.client.tap(int(x), int(y))
                 actual_x, actual_y = int(x), int(y)
             
+            time.sleep(1.5)
             return {
                 "success": True,
                 "position": [actual_x, actual_y],
                 "message": f"已点击位置 ({actual_x}, {actual_y})"
             }
-            
+
         except Exception as e:
             logger.error(f"点击操作失败：{e}")
             return {"error": f"点击失败：{str(e)}"}
@@ -420,12 +421,13 @@ class AndroidControlTool(BaseTool):
             logger.info(f"输入文本：{text}")
             self.controller.input_text_safe(text)
             
+            time.sleep(1.5)
             return {
                 "success": True,
                 "text": text,
                 "message": f"已输入文本：{text}"
             }
-            
+
         except Exception as e:
             logger.error(f"输入文本失败：{e}")
             return {"error": f"输入失败：{str(e)}"}
@@ -466,11 +468,12 @@ class AndroidControlTool(BaseTool):
                 logger.info(f"坐标滑动：({x1}, {y1}) -> ({x2}, {y2})")
                 self.controller.client.swipe(int(x1), int(y1), int(x2), int(y2), duration)
             
+            time.sleep(1.5)
             return {
                 "success": True,
                 "message": f"滑动完成：({x1}, {y1}) -> ({x2}, {y2})"
             }
-            
+
         except Exception as e:
             logger.error(f"滑动操作失败：{e}")
             return {"error": f"滑动失败：{str(e)}"}
@@ -509,12 +512,13 @@ class AndroidControlTool(BaseTool):
             else:
                 return {"error": f"不支持的按键：{key}，支持的按键：{list(key_map.keys())}"}
             
+            time.sleep(1.5)
             return {
                 "success": True,
                 "key": key,
                 "message": f"已按下 {key_name}"
             }
-            
+
         except Exception as e:
             logger.error(f"按键操作失败：{e}")
             return {"error": f"按键失败：{str(e)}"}
