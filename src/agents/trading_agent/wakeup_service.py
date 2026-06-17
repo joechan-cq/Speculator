@@ -156,6 +156,18 @@ class WakeupService:
         task_id = task_info["task_id"]
         symbol = task_info["symbol"]
         logger.info(f"WakeupService: 执行任务 {task_id}，标的 {symbol}")
+
+        # 接入 TradingService 的日志推送，让前端 WebSocket 能看到执行日志
+        try:
+            from services.services.trading_service import get_trading_service
+            trading_service = get_trading_service()
+        except Exception:
+            trading_service = None
+
+        def push(log: dict) -> None:
+            if trading_service:
+                trading_service._push_log(log)
+
         try:
             from .trading_agent import TradingAgent
             agent = TradingAgent(llm_client=self.llm_client)
@@ -163,15 +175,28 @@ class WakeupService:
                 symbol=symbol,
                 wakeup_context=task_info,
             ):
-                if event.get("type") not in ("iteration", "thinking"):
-                    logger.debug(f"[{task_id}] {event}")
+                # 转发给前端
+                if trading_service:
+                    log_entry = trading_service._event_to_log(event)
+                    if log_entry:
+                        push(log_entry)
 
             self._set_status(task_id, "executed")
             logger.info(f"WakeupService: 任务 {task_id} 执行完成")
+            push({
+                "time": datetime.now().isoformat(),
+                "type": "system",
+                "message": "Agent 执行完成",
+            })
 
         except Exception as e:
             logger.error(f"WakeupService: 任务 {task_id} 执行失败: {e}")
             self._set_status(task_id, "failed")
+            push({
+                "time": datetime.now().isoformat(),
+                "type": "error",
+                "message": f"WakeupService 执行失败：{e}",
+            })
 
     def _set_status(self, task_id: str, status: str) -> None:
         try:
