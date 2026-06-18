@@ -24,7 +24,7 @@ class RiskValidator:
     MAX_POSITION_RATIO = 0.30  # 单股最大仓位 30%
     MIN_CASH_RATIO = 0.10  # 最小现金比例 10%
     MAX_DAILY_TRADES = 5  # 单日最大交易次数
-    MAX_STOCK_COUNT = 3   # 最多同时持有 3 只股票
+    MAX_STOCK_COUNT = 5   # 最多同时持有 5 只股票
     
     def __init__(self, db_manager=None):
         """
