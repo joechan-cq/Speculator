@@ -103,6 +103,15 @@ class AndroidControlTool(BaseTool):
             {"success": "操作是否成功", "key": "按下的键"}
         ),
         (
+            "clear_input",
+            "清空当前输入框：将光标移至末尾后连续退格，适用于输入前需要先清除旧内容的场景",
+            "clear_input",
+            {
+                "max_chars": {"type": "integer", "description": "最多退格次数（默认 100，覆盖绝大多数输入框）", "default": 100},
+            },
+            {"success": "操作是否成功"}
+        ),
+        (
             "wait",
             "等待指定时间（秒）",
             "wait",
@@ -478,6 +487,31 @@ class AndroidControlTool(BaseTool):
             logger.error(f"滑动操作失败：{e}")
             return {"error": f"滑动失败：{str(e)}"}
     
+    def clear_input(self, max_chars: int = 20) -> Dict[str, Any]:
+        """
+        清空当前输入框
+
+        Args:
+            max_chars: 最多退格次数
+
+        Returns:
+            操作结果
+        """
+        try:
+            if not self._ensure_connected():
+                return {"error": "设备未连接"}
+
+            assert self.controller is not None, "设备控制器未初始化"
+
+            logger.debug(f"清空输入框（最多退格 {max_chars} 次）")
+            self.controller.clear_input(max_chars)
+
+            return {"success": True, "message": f"已清空输入框（退格 {max_chars} 次）"}
+
+        except Exception as e:
+            logger.error(f"清空输入框失败：{e}")
+            return {"error": f"清空失败：{str(e)}"}
+
     def press_key(self, key: str) -> Dict[str, Any]:
         """
         发送系统按键
