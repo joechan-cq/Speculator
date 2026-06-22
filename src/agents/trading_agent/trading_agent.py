@@ -108,7 +108,7 @@ def parse_llm_output(content: str) -> Dict[str, Any]:
         result['market_condition'] = data.get('market_condition')
         result['action_plan'] = data.get('action_plan')
         
-        logger.debug(f"解析 LLM 输出：action={result['action']}, stock={result['stock_code']} {result['stock_name']}")
+        logger.info(f"解析 LLM 输出：action={result['action']}, stock={result['stock_code']} {result['stock_name']}")
         
     except json.JSONDecodeError:
         import re
@@ -134,7 +134,7 @@ def parse_llm_output(content: str) -> Dict[str, Any]:
                 result['next_check_time'] = data.get('next_check_time')
                 result['market_condition'] = data.get('market_condition')
                 result['action_plan'] = data.get('action_plan')
-                logger.debug(f"从代码块解析 JSON 成功：action={result['action']}")
+                logger.info(f"从代码块解析 JSON 成功：action={result['action']}")
             except Exception as e2:
                 logger.error(f"从代码块解析 JSON 失败：{e2}")
         else:
@@ -537,9 +537,9 @@ class TradingAgent(BaseAnalystAgent):
 
         while iteration < max_iterations:
             iteration += 1
-            logger.debug(f"\n{'='*50}")
-            logger.debug(f"第 {iteration} 轮对话开始")
-            logger.debug(f"{'='*50}")
+            logger.info(f"\n{'='*50}")
+            logger.info(f"第 {iteration} 轮对话开始")
+            logger.info(f"{'='*50}")
             
             yield {
                 "type": "iteration",
@@ -857,7 +857,7 @@ class TradingAgent(BaseAnalystAgent):
             tool_name = tool_call["function"]["name"]
             arguments = json.loads(tool_call["function"]["arguments"])
             
-            logger.debug(f"调用工具：{tool_name}, 参数：{arguments}")
+            logger.info(f"调用工具：{tool_name}, 参数：{arguments}")
             
             try:
                 if tool_name not in self._tools:
@@ -879,7 +879,7 @@ class TradingAgent(BaseAnalystAgent):
                     )
                 )
                 
-                logger.debug(f"工具 {tool_name} 执行成功")
+                logger.info(f"工具 {tool_name} 执行成功")
                 
                 yield {
                     "type": "tool_call",
