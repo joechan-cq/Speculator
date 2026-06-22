@@ -590,6 +590,20 @@ class TradingAgent(BaseAnalystAgent):
                 )
                 if decision_call is not None:
                     self._messages.append(response)
+                    # 同一 response 里若还有其他 tool_call，先真正执行它们，
+                    # 保证数据完整，同时满足 API 要求每个 tool_call_id 都有对应 result
+                    other_calls = [tc for tc in response.tool_calls
+                                   if tc["function"]["name"] != "submit_decision"]
+                    if other_calls:
+                        async for event in self._execute_tools(other_calls):
+                            yield event
+                            if event.get('type') == 'tool_call' and event.get('success'):
+                                if not event['tool'].startswith('android_agent_'):
+                                    total_tool_calls += 1
+                                tool_calls_history.append({
+                                    "tool": event['tool'],
+                                    "arguments": event['arguments']
+                                })
                     session_ended = False
                     async for event in self._decision_tool.process(
                         decision_call, self._messages, symbol, iteration, tool_calls_history
