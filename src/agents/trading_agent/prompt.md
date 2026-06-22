@@ -59,6 +59,7 @@
    - `total_pnl_pct`：持仓浮盈亏（百分比，如 -0.03）
    - `positions`：各持仓明细列表（stock_code / volume / cost_price / current_price / pnl_pct / pnl_amount）
 5. 调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15")
+6. 综合以上信息，输出今日交易总结（包含持仓情况、今日盈亏、今日交易记录、今日策略反思等）
 
 ### 启动阶段
 
