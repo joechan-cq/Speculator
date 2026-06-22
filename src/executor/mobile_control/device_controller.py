@@ -230,6 +230,12 @@ class DeviceController:
         escaped_text = text.replace('"', '\\"').replace(' ', '%s')
         self.client.input_text(escaped_text)
     
+    def clear_input(self, max_chars: int = 20) -> None:
+        """清空当前输入框：光标移到末尾后连续退格"""
+        self.client.press_key(123)  # KEYCODE_MOVE_END
+        for _ in range(max_chars):
+            self.client.press_key(67)  # KEYCODE_DEL (Backspace)
+
     def back(self):
         """返回操作"""
         self.client.press_key(4)  # KEYCODE_BACK
