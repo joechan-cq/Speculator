@@ -571,6 +571,7 @@ class TradingAgent(BaseAnalystAgent):
                     delta_prompt=_delta_prompt,
                     cumul_total=_cumul_prompt + _cumul_completion,
                 )
+                logger.info(f"[Token] 第{iteration}轮 +{_delta_prompt + _c} | 累计 {_cumul_prompt + _cumul_completion}")
 
             if thinking_content.strip():
                 logger.info(f"LLM 思考内容（第 {iteration} 轮）：\n{thinking_content}")
