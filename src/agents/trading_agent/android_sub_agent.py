@@ -81,7 +81,7 @@ class AndroidSubAgent:
         for skill_file in sorted(skills_dir.glob("*.md")):
             try:
                 knowledge += f"\n\n{skill_file.read_text(encoding='utf-8')}"
-                logger.debug(f"AndroidSubAgent 已加载 skill：{skill_file.name}")
+                logger.info(f"AndroidSubAgent 已加载 skill：{skill_file.name}")
             except Exception as e:
                 logger.warning(f"AndroidSubAgent 加载 skill 失败：{skill_file.name}，{e}")
         return knowledge
@@ -199,6 +199,7 @@ class AndroidSubAgent:
         tools = self._get_openai_tools()
         # 子 Agent 做机械 UI 操作，不需要 thinking，禁用以加快响应
         call_kwargs = {"extra_body": {"thinking": {"type": "disabled"}}}
+        logger.info(f"[AndroidSubAgent] 执行任务: {task}")
 
         for i in range(max_iterations):
             logger.debug(f"[AndroidSubAgent] 第 {i + 1} 轮")
