@@ -573,7 +573,7 @@ class TradingAgent(BaseAnalystAgent):
                 )
 
             if thinking_content.strip():
-                logger.debug(f"LLM 思考内容（第 {iteration} 轮）：\n{thinking_content[:500]}")
+                logger.info(f"LLM 思考内容（第 {iteration} 轮）：\n{thinking_content}")
                 yield {"type": "thinking", "message": thinking_content}
 
             if response is None:
