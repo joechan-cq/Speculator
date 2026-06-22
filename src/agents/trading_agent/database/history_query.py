@@ -48,12 +48,15 @@ class HistoryQuery:
             with self.db.session_scope() as session:
                 today = datetime.now().date()
 
+                # 只统计实际执行的交易（排除 cancelled / pending / rejected）
+                _executed = ('submitted', 'partial_filled', 'filled', 'completed', 'executed')
                 stats = session.query(
                     func.count(Decision.decision_id).label('total_count'),
                     func.sum(case((Decision.action == 'BUY', 1), else_=0)).label('buy_count'),
                     func.sum(case((Decision.action == 'SELL', 1), else_=0)).label('sell_count'),
                 ).filter(
-                    func.date(Decision.timestamp) == today
+                    func.date(Decision.timestamp) == today,
+                    Decision.execution_status.in_(_executed),
                 ).first()
 
                 risk_stats = session.query(
