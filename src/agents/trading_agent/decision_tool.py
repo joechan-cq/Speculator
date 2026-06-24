@@ -133,17 +133,6 @@ class SubmitDecisionTool:
                 pass
         return parsed
 
-    @staticmethod
-    def _next_trading_open() -> datetime:
-        """返回下一个 A 股开盘时间（09:25 CST），跳过已过的今日开盘和周末"""
-        now = datetime.now(CST)
-        candidate = now.replace(hour=9, minute=25, second=0, microsecond=0)
-        if candidate <= now:
-            candidate += timedelta(days=1)
-        while candidate.weekday() >= 5:
-            candidate += timedelta(days=1)
-        return candidate
-
     async def process(
         self,
         decision_call: Dict[str, Any],
@@ -197,21 +186,12 @@ class SubmitDecisionTool:
 
                     now_cst = datetime.now(CST)
                     min_time = now_cst + timedelta(minutes=5)
-                    max_time = self._next_trading_open()
 
                     if next_check_time < min_time:
                         tool_result = (
                             f"系统反馈：WAKEUP 时间过早（{next_check_time_str}），"
                             f"最早允许 {min_time.strftime('%Y-%m-%dT%H:%M:%S+08:00')}（5 分钟后）。"
                             f"请重新调用 submit_decision。"
-                        )
-                        yield {"type": "warning", "message": tool_result}
-
-                    elif next_check_time > max_time:
-                        max_time_str = max_time.strftime('%Y-%m-%dT%H:%M:%S+08:00')
-                        tool_result = (
-                            f"系统反馈：WAKEUP 时间（{next_check_time_str}）超过下次开盘时间（{max_time_str}），"
-                            f"请将时间调整至开盘前（建议 09:10-09:20）。请重新调用 submit_decision。"
                         )
                         yield {"type": "warning", "message": tool_result}
 
