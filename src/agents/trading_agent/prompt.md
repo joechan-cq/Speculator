@@ -58,8 +58,12 @@
    - `total_pnl_amount`：持仓浮盈亏（绝对值）
    - `total_pnl_pct`：持仓浮盈亏（百分比，如 -0.03）
    - `positions`：各持仓明细列表（stock_code / volume / cost_price / current_price / pnl_pct / pnl_amount）
-5. 调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15")
-6. 综合以上信息，输出今日交易总结（包含持仓情况、今日盈亏、今日交易记录、今日策略反思等）
+5. **必须以 thinking 形式输出完整的今日交易总结（先于 WAKEUP，不可省略）**，内容包括：
+   - 持仓情况：当前持仓列表 + 浮盈亏明细
+   - 今日盈亏：今日总盈亏金额和百分比
+   - 今日交易记录：成交订单列表
+   - 今日策略反思：哪些操作有效/无效，明日关注点
+6. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
 
 ### 启动阶段
 
