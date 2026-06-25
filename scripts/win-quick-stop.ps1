@@ -27,14 +27,23 @@ function Stop-ByCommandLine {
 }
 
 # 1. 停止前端
-Stop-ByCommandLine "vite"        "前端服务 (vite)"
-Stop-ByCommandLine "npm*run*dev" "前端服务 (npm run dev)"
+Stop-ByCommandLine "vite.*frontend" "前端服务 (vite)"
 
 # 2. 停止 API
-Stop-ByCommandLine "uvicorn" "API 服务 (uvicorn)"
+Stop-ByCommandLine "uvicorn.*services.api.app" "API 服务 (uvicorn)"
 
 # 3. 停止 Celery Worker
-Stop-ByCommandLine "celery" "Celery Worker"
+$WorkerProcs = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*celery*worker*" }
+if ($WorkerProcs) {
+    Write-Host "停止 Celery Worker ($($WorkerProcs.Count) 个进程)..." -ForegroundColor Yellow
+    $WorkerProcs | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    
+    # Celery 用 multiprocessing.spawn 衍生子进程，命令行不含 "celery"，需单独清理
+    $MainWorkerPid = ($WorkerProcs | Select-Object -First 1).ProcessId
+    if ($MainWorkerPid) {
+        Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $MainWorkerPid } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
+}
 
 # 4. 释放端口
 Write-Host "释放端口..." -ForegroundColor Yellow
