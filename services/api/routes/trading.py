@@ -88,7 +88,7 @@ async def clear_history(scope: str = Query("logs",
 @router.get("/db/{table}")
 async def query_trading_db(
     table: str,
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=1000),
     offset: int = Query(0, ge=0),
 ):
     """查询 trading agent 数据库指定表"""
