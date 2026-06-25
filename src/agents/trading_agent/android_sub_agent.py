@@ -238,7 +238,7 @@ class AndroidSubAgent:
             else:
                 # LLM 输出纯文字 → 任务完成
                 final = response.get("content", "") or "任务完成"
-                logger.info(f"[AndroidSubAgent] 任务完成：{final[:100]}")
+                logger.info(f"[AndroidSubAgent] 任务完成：\n{final}")
                 return final
 
         return "任务执行超时（超过最大迭代次数）"

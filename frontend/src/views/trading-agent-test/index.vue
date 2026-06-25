@@ -178,9 +178,14 @@
         </div>
         <button class="flex-shrink-0 pl-4 py-3 text-muted-foreground hover:text-foreground text-xl leading-none" @click="showDbDialog = false">×</button>
       </div>
-      <!-- Table -->
+      <!-- Content -->
       <div class="flex-1 overflow-auto min-h-0">
         <div v-if="dbLoading" class="flex items-center justify-center h-full text-muted-foreground text-sm">加载中...</div>
+        <!-- Chart 视图（仅 pnl_snapshots） -->
+        <div v-else-if="dbViewMode === 'chart' && dbActiveTable === 'pnl_snapshots'" class="p-4" style="height: 100%">
+          <div ref="pnlChartRef" style="width: 100%; height: 100%; min-height: 400px"></div>
+        </div>
+        <!-- 表格视图 -->
         <div v-else-if="dbRows.length === 0" class="flex items-center justify-center h-full text-muted-foreground text-sm">暂无数据</div>
         <table v-else class="text-xs border-collapse" style="width: max-content; min-width: 100%">
           <thead class="sticky top-0 z-10">
@@ -202,10 +207,20 @@
           </tbody>
         </table>
       </div>
-      <!-- Pagination -->
+      <!-- Footer: chart toggle + pagination -->
       <div class="flex items-center justify-between flex-shrink-0 px-4 py-2 border-t border-border text-xs text-muted-foreground bg-muted/20">
-        <span>共 {{ dbTotal }} 条</span>
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-2">
+          <button
+            v-if="dbActiveTable === 'pnl_snapshots'"
+            :class="['p-1.5 rounded transition-colors', dbViewMode === 'chart' ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground']"
+            :title="dbViewMode === 'chart' ? '切换到表格视图' : '切换到折线图视图'"
+            @click="toggleChartView"
+          >
+            <TrendingUp class="w-4 h-4" />
+          </button>
+          <span>共 {{ dbTotal }} 条</span>
+        </div>
+        <div v-if="dbViewMode === 'table'" class="flex items-center gap-1.5">
           <Button size="sm" variant="outline" :disabled="dbPage <= 1" @click="dbPage--; loadDbTable()">上一页</Button>
           <span class="px-2">第 {{ dbPage }} / {{ Math.ceil(dbTotal / dbPageSize) || 1 }} 页</span>
           <Button size="sm" variant="outline" :disabled="dbPage * dbPageSize >= dbTotal" @click="dbPage++; loadDbTable()">下一页</Button>
@@ -218,7 +233,8 @@
 
 <script setup>
 import { ref, computed, reactive, onMounted, onUnmounted, onBeforeUnmount, nextTick, watch } from 'vue'
-import { Monitor, Video, Loader2 } from 'lucide-vue-next'
+import { Monitor, Video, Loader2, TrendingUp } from 'lucide-vue-next'
+import * as echarts from 'echarts'
 import { Button, Badge, Switch, Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui'
 import { useToast } from '@/components/ui/use-toast.js'
 import request from '@/utils/request'
@@ -717,6 +733,9 @@ const dbColumns = ref([])
 const dbTotal = ref(0)
 const dbPage = ref(1)
 const dbPageSize = 50
+const dbViewMode = ref('table')   // 'table' | 'chart'
+const pnlChartRef = ref(null)
+let pnlChartInstance = null
 
 const dbTables = [
   { key: 'decisions',        label: '决策记录' },
@@ -749,6 +768,8 @@ async function loadDbTable() {
 function switchDbTable(key) {
   dbActiveTable.value = key
   dbPage.value = 1
+  // 切换表时若新表不是 pnl_snapshots，自动退回表格视图
+  if (key !== 'pnl_snapshots') dbViewMode.value = 'table'
   loadDbTable()
 }
 
@@ -756,6 +777,84 @@ function openDbViewer() {
   showDbDialog.value = true
   dbPage.value = 1
   loadDbTable()
+}
+
+async function toggleChartView() {
+  if (dbViewMode.value === 'chart') {
+    dbViewMode.value = 'table'
+    return
+  }
+  dbViewMode.value = 'chart'
+  // 切到图表视图：拉全量数据并渲染
+  await loadPnlChart()
+}
+
+async function loadPnlChart() {
+  try {
+    // 一次性拉 200 条快照足够展示趋势
+    const res = await request({
+      url: '/trading/db/pnl_snapshots',
+      method: 'get',
+      params: { limit: 200, offset: 0 },
+    })
+    const rows = (res.rows || []).slice().reverse()  // 后端倒序 → 翻为时间正序
+    // 等 DOM 切到 chart 视图后再渲染
+    await nextTick()
+    await nextTick()
+    renderPnlChart(rows)
+  } catch (e) {
+    toast({ title: '加载图表失败：' + (e.message || '未知错误'), variant: 'destructive' })
+  }
+}
+
+function renderPnlChart(rows) {
+  const el = pnlChartRef.value
+  if (!el) return
+  // 容器还未布局完成时延迟一帧重试，避免 echarts 在 0×0 容器上初始化
+  if (el.clientWidth === 0 || el.clientHeight === 0) {
+    requestAnimationFrame(() => renderPnlChart(rows))
+    return
+  }
+  if (pnlChartInstance) pnlChartInstance.dispose()
+  pnlChartInstance = echarts.init(el)
+
+  const dates = rows.map(r => (r.timestamp || '').slice(0, 16))
+  const pnlAmounts = rows.map(r => Number(r.total_pnl_amount ?? 0))
+  const pnlPcts = rows.map(r => Number(((r.total_pnl_pct ?? 0) * 100).toFixed(2)))
+
+  pnlChartInstance.setOption({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'cross' } },
+    legend: { data: ['总盈亏（元）', '盈亏率（%）'], top: 8 },
+    grid: { left: 60, right: 60, top: 45, bottom: 50 },
+    xAxis: {
+      type: 'category',
+      data: dates,
+      axisLabel: { fontSize: 10, rotate: 30 },
+    },
+    yAxis: [
+      { type: 'value', name: '金额（元）', position: 'left', axisLabel: { fontSize: 10 } },
+      { type: 'value', name: '盈亏率（%）', position: 'right', axisLabel: { formatter: '{value}%', fontSize: 10 } },
+    ],
+    series: [
+      {
+        name: '总盈亏（元）',
+        type: 'line',
+        smooth: true,
+        data: pnlAmounts,
+        itemStyle: { color: '#3b82f6' },
+        areaStyle: { opacity: 0.15 },
+        markLine: { data: [{ yAxis: 0, lineStyle: { color: '#9ca3af', type: 'dashed' } }], symbol: 'none' },
+      },
+      {
+        name: '盈亏率（%）',
+        type: 'line',
+        smooth: true,
+        yAxisIndex: 1,
+        data: pnlPcts,
+        itemStyle: { color: '#ef4444' },
+      },
+    ],
+  })
 }
 
 // ---- Lifecycle ----
@@ -778,6 +877,8 @@ onBeforeUnmount(() => {
   // 比父组件的 fade 动画（150ms）更长，导致 transition 状态机卡死
   showDbDialog.value = false
   showResetDialog.value = false
+  // 清理 echarts 实例
+  if (pnlChartInstance) { pnlChartInstance.dispose(); pnlChartInstance = null }
 })
 
 onUnmounted(() => {
