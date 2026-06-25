@@ -56,9 +56,28 @@ class WakeupService:
         if self._running:
             logger.warning("WakeupService 已在运行中，跳过重复启动")
             return
+        self._cleanup_stale_tasks()
         self._running = True
         self._task = asyncio.create_task(self._poll_loop())
         logger.info(f"WakeupService 已启动（轮询间隔 {self.poll_interval}s）")
+
+    def _cleanup_stale_tasks(self) -> None:
+        """启动时清理过期/遗留任务：
+        - scheduled_time 已过去的 pending/running 任务直接删除（避免堆积执行）
+        - running 状态任务视为进程崩溃遗留，也一并删除
+        """
+        now = datetime.now()
+        with self.SessionLocal() as session:
+            stale = session.query(WakeupTask).filter(
+                WakeupTask.status.in_(["pending", "running"]),
+                WakeupTask.scheduled_time < now,
+            ).all()
+            count = len(stale)
+            for task in stale:
+                session.delete(task)
+            session.commit()
+        if count > 0:
+            logger.info(f"WakeupService: 启动时清理了 {count} 个过期任务")
 
     async def stop(self) -> None:
         """优雅停止服务"""
