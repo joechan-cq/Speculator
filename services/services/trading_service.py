@@ -405,8 +405,10 @@ class TradingService:
         if t == "risk":
             return {"time": now, "type": "risk",
                     "message": event.get("content", str(event))}
-        if t in ("start", "warning"):
-            return {"time": now, "type": "system", "message": event.get("message", "")}
+        if t in ("start", "warning", "info"):
+            # info 主要承载风控通过/决策确认这类关键事件，作为 decision 类型展示更醒目
+            log_type = "decision" if t == "info" else "system"
+            return {"time": now, "type": log_type, "message": event.get("message", "")}
         if t == "end":
             ok = event.get("success", True)
             msg = event.get("message", "完成")
