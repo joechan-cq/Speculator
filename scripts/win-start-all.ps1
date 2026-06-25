@@ -1,14 +1,10 @@
 # Speculator 系统一键启动脚本 (PowerShell 版本)
 # 使用方法：在 PowerShell 中运行 .\scripts\win-start-all.ps1
 
-# 设置错误处理
 $ErrorActionPreference = "Continue"
 
-# 获取脚本所在目录和项目根目录
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $ProjectRoot = Split-Path -Parent $ScriptDir
-
-# 切换到项目根目录
 Set-Location $ProjectRoot
 
 Write-Host "🚀 Speculator 系统一键启动脚本 (PowerShell)" -ForegroundColor Cyan
@@ -21,89 +17,85 @@ function Find-ProcessByCommandLine {
     Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$Pattern*" }
 }
 
-# 辅助函数：获取占用指定端口的进程 ID
 function Get-PidsOnPort {
     param([int]$Port)
     (Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique
 }
 
-# 清理函数 - 停止所有服务
+function Stop-ProcessGracefully {
+    param(
+        [System.Diagnostics.Process]$Proc,
+        [int]$TimeoutSeconds = 5,
+        [string]$Name = "进程"
+    )
+    if (-not $Proc -or $Proc.HasExited) { return }
+
+    $procId = $Proc.Id
+    Write-Host "⏹️  停止 $Name (PID: $procId)..." -ForegroundColor Yellow
+
+    # 先尝试优雅停止
+    try { $Proc.CloseMainWindow() | Out-Null } catch {}
+    Stop-Process -Id $procId -ErrorAction SilentlyContinue
+
+    $waited = 0
+    while ($waited -lt $TimeoutSeconds) {
+        $stillRunning = Get-Process -Id $procId -ErrorAction SilentlyContinue
+        if (-not $stillRunning) { return }
+        Start-Sleep -Seconds 1
+        $waited++
+    }
+
+    # 超时强制停止
+    $stillRunning = Get-Process -Id $procId -ErrorAction SilentlyContinue
+    if ($stillRunning) {
+        Write-Host "   ⚠️  $Name 未响应，强制停止..." -ForegroundColor Yellow
+        Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 500
+    }
+}
+
 function Cleanup {
     Write-Host ""
     Write-Host "==============================" -ForegroundColor Yellow
     Write-Host "🛑 正在停止所有服务..." -ForegroundColor Yellow
     Write-Host "==============================" -ForegroundColor Yellow
 
-    # 1. 先停止前端服务（最快）
-    if ($script:FrontendProcess) {
-        Write-Host "⏹️  停止前端服务 (PID: $($script:FrontendProcess.Id))..." -ForegroundColor Yellow
-        Stop-Process -Id $script:FrontendProcess.Id -Force -ErrorAction SilentlyContinue
-        Start-Sleep -Seconds 1
-        Get-Process -Id $script:FrontendProcess.Id -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    }
+    # 1. 先停止前端（最快）
+    Stop-ProcessGracefully -Proc $script:FrontendProc -TimeoutSeconds 3 -Name "前端服务"
 
-    # 2. 停止 API 服务（发送 SIGTERM，等待 5 秒，不行就强制停止）
-    if ($script:ApiProcess) {
-        Write-Host "⏹️  停止 API 服务 (PID: $($script:ApiProcess.Id))..." -ForegroundColor Yellow
-        Stop-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue
-
-        $waited = 0
-        while ($waited -lt 5) {
-            $proc = Get-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue
-            if (-not $proc) { break }
-            Start-Sleep -Seconds 1
-            $waited++
-        }
-
-        if (Get-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue) {
-            Write-Host "⚠️  API 服务未响应 SIGTERM，强制停止..." -ForegroundColor Yellow
-            Stop-Process -Id $script:ApiProcess.Id -Force -ErrorAction SilentlyContinue
-        }
-    }
+    # 2. 停止 API 服务（等待最多 5 秒）
+    Stop-ProcessGracefully -Proc $script:ApiProc -TimeoutSeconds 5 -Name "API 服务"
 
     # 3. 停止 Celery Worker（必须先等进程退出，再清 broker 队列）
-    if ($script:WorkerProcess) {
-        Write-Host "⏹️  停止 Celery Worker (PID: $($script:WorkerProcess.Id))..." -ForegroundColor Yellow
-        Stop-Process -Id $script:WorkerProcess.Id -ErrorAction SilentlyContinue
-
-        $waited = 0
-        while ($waited -lt 8) {
-            if ($script:WorkerProcess.HasExited) { break }
-            Start-Sleep -Seconds 1
-            $waited++
-        }
-
-        if (-not $script:WorkerProcess.HasExited) {
-            Write-Host "⚠️  Worker 未响应 SIGTERM，强制停止..." -ForegroundColor Yellow
-            Stop-Process -Id $script:WorkerProcess.Id -Force -ErrorAction SilentlyContinue
-            Start-Sleep -Seconds 1
-        }
-
-        # Worker 完全退出后再清队列（含 re-queued in-flight 消息）
-        $RedisPort = python -c "from config import get_config; print(get_config().ports.redis)" 2>$null
-        if (-not $RedisPort) { $RedisPort = "6379" }
-        redis-cli -p $RedisPort del collector sentiment predictor | Out-Null
-        Write-Host "   已清空 broker 队列" -ForegroundColor Gray
+    $workerPid = 0
+    if ($script:WorkerProc -and -not $script:WorkerProc.HasExited) {
+        $workerPid = $script:WorkerProc.Id
     }
+    Stop-ProcessGracefully -Proc $script:WorkerProc -TimeoutSeconds 8 -Name "Celery Worker"
+
+    # Worker 完全退出后再清队列（含 re-queued in-flight 消息）
+    Start-Sleep -Seconds 1
+    $RedisPort = python -c "from config import get_config; print(get_config().ports.redis)" 2>$null
+    if (-not $RedisPort) { $RedisPort = "6379" }
+    redis-cli -p $RedisPort del collector sentiment predictor 2>$null | Out-Null
+    Write-Host "   已清空 broker 队列" -ForegroundColor Gray
 
     # 4. 清理可能残留的进程
     Write-Host "🧹 清理残留进程..." -ForegroundColor Yellow
 
-    # Celery multiprocessing.spawn 衍生的子进程（命令行不含 "celery"，通过父进程 PID 清理）
-    if ($script:WorkerProcess) {
-        Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $script:WorkerProcess.Id } |
+    Find-ProcessByCommandLine "uvicorn.*services.api.app" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "vite" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "celery.*worker" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+    # Celery multiprocessing.spawn 子进程（命令行不含 "celery"，通过父进程 PID 清理）
+    if ($workerPid -ne 0) {
+        Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $workerPid } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     }
 
-    # uvicorn、vite、celery 残留进程
-    Find-ProcessByCommandLine "uvicorn.*services.api.app" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Find-ProcessByCommandLine "vite.*frontend" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Find-ProcessByCommandLine "celery.*worker" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-
-    # 清理所有仍占用 8188 端口的进程（uvicorn --reload 的 worker 子进程，命令行不含 "uvicorn"）
-    $Stale8188 = Get-PidsOnPort 8188
-    if ($Stale8188) {
-        foreach ($procId in $Stale8188) {
+    # 清理所有仍占用 8188/3088 端口的残留进程
+    foreach ($port in @(8188, 3088)) {
+        foreach ($procId in (Get-PidsOnPort $port)) {
             Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
         }
     }
@@ -114,13 +106,11 @@ function Cleanup {
     exit 0
 }
 
-# 检查 Redis 是否运行
+# ── 检查 Redis ──
 Write-Host "📊 检查 Redis 服务..." -ForegroundColor Cyan
 try {
     $RedisCheck = redis-cli ping 2>&1
-    if ($RedisCheck -ne "PONG") {
-        throw "Redis 未响应"
-    }
+    if ($RedisCheck -ne "PONG") { throw "Redis 未响应" }
     Write-Host "✅ Redis 运行正常" -ForegroundColor Green
 } catch {
     Write-Host "❌ Redis 未运行，请先启动 Redis:" -ForegroundColor Red
@@ -130,14 +120,12 @@ try {
 }
 Write-Host ""
 
-# 启动 Celery Worker
+# ── 启动 Celery Worker ──
 Write-Host "👷 启动 Celery Worker..." -ForegroundColor Cyan
 $LogDir = Join-Path $ProjectRoot "logs"
-if (!(Test-Path $LogDir)) {
-    New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
-}
+if (!(Test-Path $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
 
-# 清空 Celery broker 队列中的历史积压消息，防止启动时批量重跑
+# 启动前清空历史积压队列
 Write-Host "🧹 清空 Celery 历史积压队列..." -ForegroundColor Cyan
 $RedisPort = python -c "from config import get_config; print(get_config().ports.redis)" 2>$null
 if (-not $RedisPort) { $RedisPort = "6379" }
@@ -150,7 +138,6 @@ if ($LASTEXITCODE -eq 0) {
 Write-Host ""
 
 $WorkerLogFile = Join-Path $LogDir "celery-worker.log"
-# Windows 兼容性：使用 solo 池（Windows 不支持 prefork 池）
 $WorkerArgs = @(
     "-A", "services.celery_config",
     "worker",
@@ -159,18 +146,16 @@ $WorkerArgs = @(
     "-Q", "collector,sentiment,predictor",
     "-f", $WorkerLogFile
 )
-$script:WorkerProcess = Start-Process -FilePath "celery" -ArgumentList $WorkerArgs -PassThru -NoNewWindow
-Write-Host "✅ Worker 已启动 (PID: $($script:WorkerProcess.Id), 池：solo, 队列：collector,sentiment,predictor)" -ForegroundColor Green
+$script:WorkerProc = Start-Process -FilePath "celery" -ArgumentList $WorkerArgs -PassThru -NoNewWindow
+Write-Host "✅ Worker 已启动 (PID: $($script:WorkerProc.Id), 池：solo, 队列：collector,sentiment,predictor)" -ForegroundColor Green
 Write-Host "   日志文件：$WorkerLogFile" -ForegroundColor Gray
 Write-Host ""
 
-# 等待 2 秒
 Start-Sleep -Seconds 2
 
-# 启动 FastAPI
+# ── 启动 FastAPI ──
 Write-Host "🌐 启动 FastAPI 服务..." -ForegroundColor Cyan
 
-# 清理占用端口的残留进程
 $StalePids = Get-PidsOnPort 8188
 if ($StalePids) {
     Write-Host "⚠️  端口 8188 被残留进程占用 (PID: $($StalePids -join ', '))，正在清理..." -ForegroundColor Yellow
@@ -187,20 +172,26 @@ $ApiArgs = @(
     "--host", "0.0.0.0",
     "--port", "8188"
 )
-$script:ApiProcess = Start-Process -FilePath "python" -ArgumentList $ApiArgs -PassThru -NoNewWindow
-Write-Host "✅ API 服务已启动 (PID: $($script:ApiProcess.Id))" -ForegroundColor Green
+$script:ApiProc = Start-Process -FilePath "python" -ArgumentList $ApiArgs -PassThru -NoNewWindow
+Write-Host "✅ API 服务已启动 (PID: $($script:ApiProc.Id))" -ForegroundColor Green
 Write-Host ""
 
-# 启动前端
+# ── 启动前端 ──
 Write-Host "🎨 启动前端开发服务器..." -ForegroundColor Cyan
 $FrontendPath = Join-Path $ProjectRoot "frontend"
 if ((Test-Path $FrontendPath) -and (Test-Path (Join-Path $FrontendPath "package.json"))) {
-    $NpmArgs = @("run", "dev")
-    $script:FrontendProcess = Start-Process -FilePath "npm" -ArgumentList $NpmArgs -WorkingDirectory $FrontendPath -PassThru -NoNewWindow
-    Write-Host "✅ 前端服务已启动 (PID: $($script:FrontendProcess.Id))" -ForegroundColor Green
+    $ViteEntry = Join-Path $FrontendPath "node_modules\vite\bin\vite.js"
+    if (Test-Path $ViteEntry) {
+        $script:FrontendProc = Start-Process -FilePath "node" -ArgumentList $ViteEntry -WorkingDirectory $FrontendPath -PassThru -NoNewWindow
+        Write-Host "✅ 前端服务已启动 (PID: $($script:FrontendProc.Id))" -ForegroundColor Green
+    } else {
+        Write-Host "⚠️  vite.js 未找到，请先在 frontend 目录运行 npm install" -ForegroundColor Yellow
+        $script:FrontendProc = $null
+    }
 } else {
     Write-Host "⚠️  前端目录不存在或未初始化" -ForegroundColor Yellow
     Write-Host "   请先运行：cd frontend && npm install" -ForegroundColor Yellow
+    $script:FrontendProc = $null
 }
 Write-Host ""
 
@@ -218,7 +209,6 @@ Write-Host "  或关闭此 PowerShell 窗口" -ForegroundColor White
 Write-Host ""
 Write-Host "==============================" -ForegroundColor Cyan
 
-# 等待用户中断
 try {
     while ($true) {
         Start-Sleep -Seconds 1
