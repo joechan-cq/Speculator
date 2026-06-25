@@ -29,11 +29,25 @@ function Cleanup {
         $script:FrontendProcess | Wait-Process -ErrorAction SilentlyContinue
     }
     
-    # 停止 API 服务
+    # 停止 API 服务（发送 SIGTERM，等待 5 秒，不行就强制停止）
     if ($script:ApiProcess) {
         Write-Host "⏹️  停止 API 服务 (PID: $($script:ApiProcess.Id))..." -ForegroundColor Yellow
-        Stop-Process -Id $script:ApiProcess.Id -Force -ErrorAction SilentlyContinue
-        $script:ApiProcess | Wait-Process -ErrorAction SilentlyContinue
+        Stop-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue
+
+        $waited = 0
+        while ($waited -lt 5) {
+            $proc = Get-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue
+            if (-not $proc) { break }
+            Start-Sleep -Seconds 1
+            $waited++
+        }
+
+        # 如果还在运行，强制停止
+        $proc = Get-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue
+        if ($proc) {
+            Write-Host "⚠️  API 服务未响应 SIGTERM，强制停止..." -ForegroundColor Yellow
+            Stop-Process -Id $script:ApiProcess.Id -Force -ErrorAction SilentlyContinue
+        }
     }
     
     # 停止 Celery Worker（必须先等进程退出，再清 broker 队列）
@@ -55,10 +69,23 @@ function Cleanup {
         }
 
         # Worker 完全退出后再清队列（含 re-queued in-flight 消息）
-        $RedisPort = python3 -c "from config import get_config; print(get_config().ports.redis)" 2>$null
+        $RedisPort = python -c "from config import get_config; print(get_config().ports.redis)" 2>$null
         if (-not $RedisPort) { $RedisPort = "6379" }
         redis-cli -p $RedisPort del collector sentiment predictor | Out-Null
         Write-Host "   已清空 broker 队列" -ForegroundColor Gray
+    }
+
+    # 清理可能残留的 uvicorn 子进程、Celery multiprocessing 子进程
+    Write-Host "🧹 清理残留进程..." -ForegroundColor Yellow
+    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*uvicorn*services.api.app*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*vite*frontend*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+    # 清理所有仍占用 8188 端口的进程（uvicorn --reload 的 worker 子进程通过 multiprocessing.spawn 启动，命令行不含 "uvicorn"，需通过端口清理）
+    $Stale8188 = (Get-NetTCPConnection -LocalPort 8188 -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique
+    if ($Stale8188) {
+        foreach ($pid in $Stale8188) {
+            Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+        }
     }
 
     Write-Host ""
@@ -89,22 +116,35 @@ Write-Host ""
 # 启动 Celery Worker
 Write-Host "👷 启动 Celery Worker..." -ForegroundColor Cyan
 # Windows 兼容性：使用 solo 池（Windows 不支持 prefork 池）
-# 监听 collector 和 predictor 队列
+# 监听 collector、sentiment 和 predictor 队列
 $LogDir = Join-Path $ProjectRoot "logs"
 if (!(Test-Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 }
+
+# 清空 Celery broker 队列中的历史积压消息，防止启动时批量重跑
+Write-Host "🧹 清空 Celery 历史积压队列..." -ForegroundColor Cyan
+$RedisPort = python -c "from config import get_config; print(get_config().ports.redis)" 2>$null
+if (-not $RedisPort) { $RedisPort = "6379" }
+redis-cli -p $RedisPort del collector sentiment predictor 2>$null | Out-Null
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "✅ 队列已清空" -ForegroundColor Green
+} else {
+    Write-Host "⚠️  队列清空失败（Redis 未连接？）" -ForegroundColor Yellow
+}
+Write-Host ""
+
 $WorkerLogFile = Join-Path $LogDir "celery-worker.log"
 $WorkerArgs = @(
     "-A", "services.celery_config",
     "worker",
     "--loglevel=info",
     "--pool=solo",
-    "-Q", "collector,predictor",
+    "-Q", "collector,sentiment,predictor",
     "-f", $WorkerLogFile
 )
 $script:WorkerProcess = Start-Process -FilePath "celery" -ArgumentList $WorkerArgs -PassThru -NoNewWindow
-Write-Host "✅ Worker 已启动 (PID: $($script:WorkerProcess.Id), 池：solo, 队列：collector,predictor)" -ForegroundColor Green
+Write-Host "✅ Worker 已启动 (PID: $($script:WorkerProcess.Id), 池：solo, 队列：collector,sentiment,predictor)" -ForegroundColor Green
 Write-Host "   日志文件：$WorkerLogFile" -ForegroundColor Gray
 Write-Host ""
 
@@ -113,6 +153,17 @@ Start-Sleep -Seconds 2
 
 # 启动 FastAPI
 Write-Host "🌐 启动 FastAPI 服务..." -ForegroundColor Cyan
+
+# 清理占用端口的残留进程
+$StalePids = (Get-NetTCPConnection -LocalPort 8188 -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique
+if ($StalePids) {
+    Write-Host "⚠️  端口 8188 被残留进程占用 (PID: $($StalePids -join ', '))，正在清理..." -ForegroundColor Yellow
+    foreach ($pid in $StalePids) {
+        Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+    }
+    Start-Sleep -Seconds 1
+}
+
 $ApiArgs = @(
     "-m", "uvicorn",
     "services.api.app:app",

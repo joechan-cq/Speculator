@@ -122,17 +122,20 @@ if ($Confirm -match "^[Yy]$") {
         } catch {}
     }
 
-    # 4. 清理所有残留进程
+    # 4. 清理残留进程（包括 uvicorn --reload 的子进程、Celery 的 multiprocessing 子进程）
     Write-Host "清理残留进程..." -ForegroundColor Yellow
-    Find-ProcessByCommandLine "uvicorn" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Find-ProcessByCommandLine "celery" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Find-ProcessByCommandLine "vite"   | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "uvicorn.*services.api.app" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "vite.*frontend" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "celery.*worker" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
-    # 释放端口 8188、3088
-    foreach ($port in @(8188, 3088)) {
-        foreach ($pid in (Get-PidsOnPort $port)) {
-            Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
-        }
+    # Celery 用 multiprocessing.spawn 衍生子进程，命令行不含 "celery"，需单独清理
+    if ($MainWorkerPid) {
+        Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $MainWorkerPid } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
+
+    # 清理所有仍占用 8188 端口的进程（uvicorn reload worker 会继承端口）
+    foreach ($pid in (Get-PidsOnPort 8188)) {
+        Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
     }
 
     Write-Host ""
