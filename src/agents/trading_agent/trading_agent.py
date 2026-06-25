@@ -458,15 +458,6 @@ class TradingAgent(BaseAnalystAgent):
                 pnl_lines.append(f"- [{ts}] 总浮盈：{pct_str}（{amt_str}元）")
             prompt_parts.append("盈亏趋势（最近快照）：\n" + "\n".join(pnl_lines))
 
-        # 关键事件
-        key_events = history_data.get('key_events', [])
-        if key_events:
-            events_str = "\n".join([
-                f"- {e['event_type']}: {e['description']}"
-                for e in key_events
-            ])
-            prompt_parts.append(f"关键事件：\n{events_str}")
-        
         # 注入当前时间和下次开盘信息，供 LLM 判断是否需要立即 WAKEUP
         now_cst = datetime.now(CST)
         next_open = next_trading_open()

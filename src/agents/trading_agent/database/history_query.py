@@ -9,7 +9,7 @@ from sqlalchemy import desc, case
 from src.monitor.logger import agent_logger as logger
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
-from .models import Decision, RiskValidation, KeyEvent, OrderStatus, PnlSnapshot, PnlPosition
+from .models import Decision, RiskValidation, OrderStatus, PnlSnapshot, PnlPosition
 
 DEFAULT_DB_PATH = "data/trading_agent.sqlite"
 
@@ -123,19 +123,9 @@ class HistoryQuery:
             logger.error(f"查询盈亏趋势失败：{e}")
             return []
 
-    def get_key_events(self, limit: int = 10) -> List[Dict[str, Any]]:
-        try:
-            with self.db.session_scope() as session:
-                events = session.query(KeyEvent).order_by(desc(KeyEvent.timestamp)).limit(limit).all()
-                return [e.to_dict() for e in events]
-        except Exception as e:
-            logger.error(f"查询关键事件失败：{e}")
-            return []
-
     def load_history_for_llm(
         self,
         recent_limit: int = 10,
-        events_limit: int = 5,
     ) -> Dict[str, Any]:
         """加载历史记录供 LLM 使用"""
         try:
@@ -143,14 +133,12 @@ class HistoryQuery:
             recent_decisions = self.get_recent_decisions(limit=recent_limit)
             today_summary = self.get_today_summary()
             pnl_trend = self.get_pnl_trend(limit=5)  # 最近 5 次全局盈亏快照
-            key_events = self.get_key_events(events_limit)
 
             return {
                 'pending_orders': pending_orders or [],
                 'recent_decisions': recent_decisions or [],
                 'today_summary': today_summary or {},
                 'pnl_trend': pnl_trend or [],
-                'key_events': key_events or [],
             }
         except Exception as e:
             logger.error(f"加载 LLM 历史记录失败：{e}")
@@ -159,7 +147,6 @@ class HistoryQuery:
                 'recent_decisions': [],
                 'today_summary': {},
                 'pnl_trend': [],
-                'key_events': [],
             }
 
     def get_decisions_by_stock(self, stock_code: str, limit: int = 20) -> List[Dict[str, Any]]:

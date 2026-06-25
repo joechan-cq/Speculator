@@ -41,7 +41,6 @@ def init_database(db_path: str = "data/trading_agent.sqlite") -> bool:
         print("  - order_statuses (订单状态表)")
         print("  - pnl_snapshots (盈亏快照表)")
         print("  - pnl_positions (持仓盈亏明细表)")
-        print("  - key_events (关键事件表)")
         print("  - wakeup_tasks (唤醒任务表)")
         
         return True
