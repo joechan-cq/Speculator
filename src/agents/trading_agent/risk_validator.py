@@ -151,17 +151,27 @@ class RiskValidator:
         return {'passed': True}
 
     def check_stock_count(self, stock_code: str, position: Dict[str, Any]) -> Dict[str, Any]:
-        """持仓股票数量检查：不超过 MAX_STOCK_COUNT 只"""
-        positions = position.get('positions', [])
-        if not isinstance(positions, list):
-            return {'passed': True}
-        existing_codes = {p.get('stock_code') for p in positions if p.get('stock_code')}
-        if stock_code in existing_codes:
-            return {'passed': True}  # 加仓已持有的票，不计入新增
-        if len(existing_codes) >= self.MAX_STOCK_COUNT:
+        """持仓股票数量检查：不超过 MAX_STOCK_COUNT 只（依赖 LLM 传入的 position_count）"""
+        if 'position_count' not in position:
+            logger.warning("持仓数量检查：position_data 缺少 position_count 字段，拒绝买入")
             return {
                 'passed': False,
-                'reason': f'当前已持有 {len(existing_codes)} 只股票，达到上限 {self.MAX_STOCK_COUNT} 只，禁止买入新标的',
+                'reason': '截图识别不完整（缺少 position_count），无法确认持仓数量，拒绝买入',
+            }
+        try:
+            count = int(position['position_count'])
+        except (TypeError, ValueError):
+            return {
+                'passed': False,
+                'reason': f'position_count 不是有效整数：{position.get("position_count")}',
+            }
+        # 已持有的票（加仓）不增加股票数量，跳过检查
+        if position.get('stock_code') == stock_code:
+            return {'passed': True}
+        if count >= self.MAX_STOCK_COUNT:
+            return {
+                'passed': False,
+                'reason': f'当前已持有 {count} 只股票，达到上限 {self.MAX_STOCK_COUNT} 只，禁止买入新标的',
             }
         return {'passed': True}
 

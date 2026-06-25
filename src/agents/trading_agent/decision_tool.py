@@ -81,7 +81,9 @@ class SubmitDecisionTool:
                     "持仓数据 JSON 字符串，用于风控校验。"
                     "字段：stock_code, position_volume, cost_price, "
                     "profit_loss（如 -0.03），position_ratio（如 0.28），"
-                    "cash_available, total_assets"
+                    "cash_available, total_assets, "
+                    "position_count（**有效**持仓股票数量，即 position_volume > 0 的股票数；"
+                    "当日清仓的股票在持仓页仍会显示但 volume=0，不计入此数）"
                 )
             },
             "next_check_time": {
