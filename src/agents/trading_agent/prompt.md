@@ -230,6 +230,7 @@
   - `profit_loss`（如 -0.03 表示亏 3%）
   - `position_ratio`（持仓市值 / 总资产）
   - `cash_available` / `total_assets`
+  - `position_count`（**有效持仓股票数量，BUY 时必填**，仅统计 `position_volume > 0` 的股票；当日已清仓但仍显示在持仓页的股票不计入）
 
 **WAKEUP 字段：**
 - `next_check_time`（必需）- ISO 8601，如 `2026-05-25T10:30:00+08:00`
