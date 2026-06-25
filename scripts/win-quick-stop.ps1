@@ -48,11 +48,11 @@ if ($WorkerProcs) {
 # 4. 释放端口
 Write-Host "释放端口..." -ForegroundColor Yellow
 foreach ($port in @(8188, 3088)) {
-    $pids = Get-PidsOnPort $port
-    if ($pids) {
-        Write-Host "   释放端口 $port (PID: $($pids -join ', '))" -ForegroundColor Gray
-        foreach ($pid in $pids) {
-            Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+    $procIds = Get-PidsOnPort $port
+    if ($procIds) {
+        Write-Host "   释放端口 $port (PID: $($procIds -join ', '))" -ForegroundColor Gray
+        foreach ($procId in $procIds) {
+            Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
         }
     }
 }

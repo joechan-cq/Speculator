@@ -15,21 +15,34 @@ Write-Host "🚀 Speculator 系统一键启动脚本 (PowerShell)" -ForegroundCo
 Write-Host "==============================" -ForegroundColor Cyan
 Write-Host ""
 
+# 辅助函数：按命令行查找进程
+function Find-ProcessByCommandLine {
+    param([string]$Pattern)
+    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$Pattern*" }
+}
+
+# 辅助函数：获取占用指定端口的进程 ID
+function Get-PidsOnPort {
+    param([int]$Port)
+    (Get-NetTCPConnection -LocalPort $Port -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique
+}
+
 # 清理函数 - 停止所有服务
 function Cleanup {
     Write-Host ""
     Write-Host "==============================" -ForegroundColor Yellow
     Write-Host "🛑 正在停止所有服务..." -ForegroundColor Yellow
     Write-Host "==============================" -ForegroundColor Yellow
-    
-    # 停止前端服务
+
+    # 1. 先停止前端服务（最快）
     if ($script:FrontendProcess) {
         Write-Host "⏹️  停止前端服务 (PID: $($script:FrontendProcess.Id))..." -ForegroundColor Yellow
         Stop-Process -Id $script:FrontendProcess.Id -Force -ErrorAction SilentlyContinue
-        $script:FrontendProcess | Wait-Process -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 1
+        Get-Process -Id $script:FrontendProcess.Id -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     }
-    
-    # 停止 API 服务（发送 SIGTERM，等待 5 秒，不行就强制停止）
+
+    # 2. 停止 API 服务（发送 SIGTERM，等待 5 秒，不行就强制停止）
     if ($script:ApiProcess) {
         Write-Host "⏹️  停止 API 服务 (PID: $($script:ApiProcess.Id))..." -ForegroundColor Yellow
         Stop-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue
@@ -42,15 +55,13 @@ function Cleanup {
             $waited++
         }
 
-        # 如果还在运行，强制停止
-        $proc = Get-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue
-        if ($proc) {
+        if (Get-Process -Id $script:ApiProcess.Id -ErrorAction SilentlyContinue) {
             Write-Host "⚠️  API 服务未响应 SIGTERM，强制停止..." -ForegroundColor Yellow
             Stop-Process -Id $script:ApiProcess.Id -Force -ErrorAction SilentlyContinue
         }
     }
-    
-    # 停止 Celery Worker（必须先等进程退出，再清 broker 队列）
+
+    # 3. 停止 Celery Worker（必须先等进程退出，再清 broker 队列）
     if ($script:WorkerProcess) {
         Write-Host "⏹️  停止 Celery Worker (PID: $($script:WorkerProcess.Id))..." -ForegroundColor Yellow
         Stop-Process -Id $script:WorkerProcess.Id -ErrorAction SilentlyContinue
@@ -75,16 +86,25 @@ function Cleanup {
         Write-Host "   已清空 broker 队列" -ForegroundColor Gray
     }
 
-    # 清理可能残留的 uvicorn 子进程、Celery multiprocessing 子进程
+    # 4. 清理可能残留的进程
     Write-Host "🧹 清理残留进程..." -ForegroundColor Yellow
-    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*uvicorn*services.api.app*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*vite*frontend*" } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
-    # 清理所有仍占用 8188 端口的进程（uvicorn --reload 的 worker 子进程通过 multiprocessing.spawn 启动，命令行不含 "uvicorn"，需通过端口清理）
-    $Stale8188 = (Get-NetTCPConnection -LocalPort 8188 -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique
+    # Celery multiprocessing.spawn 衍生的子进程（命令行不含 "celery"，通过父进程 PID 清理）
+    if ($script:WorkerProcess) {
+        Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $script:WorkerProcess.Id } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    }
+
+    # uvicorn、vite、celery 残留进程
+    Find-ProcessByCommandLine "uvicorn.*services.api.app" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "vite.*frontend" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "celery.*worker" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+    # 清理所有仍占用 8188 端口的进程（uvicorn --reload 的 worker 子进程，命令行不含 "uvicorn"）
+    $Stale8188 = Get-PidsOnPort 8188
     if ($Stale8188) {
-        foreach ($pid in $Stale8188) {
-            Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+        foreach ($procId in $Stale8188) {
+            Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
         }
     }
 
@@ -93,9 +113,6 @@ function Cleanup {
     Write-Host "👋 再见！" -ForegroundColor Green
     exit 0
 }
-
-# 注册 Ctrl+C 信号处理
-Register-EngineEvent PowerShell.Exiting -Action { Cleanup } | Out-Null
 
 # 检查 Redis 是否运行
 Write-Host "📊 检查 Redis 服务..." -ForegroundColor Cyan
@@ -115,8 +132,6 @@ Write-Host ""
 
 # 启动 Celery Worker
 Write-Host "👷 启动 Celery Worker..." -ForegroundColor Cyan
-# Windows 兼容性：使用 solo 池（Windows 不支持 prefork 池）
-# 监听 collector、sentiment 和 predictor 队列
 $LogDir = Join-Path $ProjectRoot "logs"
 if (!(Test-Path $LogDir)) {
     New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
@@ -135,6 +150,7 @@ if ($LASTEXITCODE -eq 0) {
 Write-Host ""
 
 $WorkerLogFile = Join-Path $LogDir "celery-worker.log"
+# Windows 兼容性：使用 solo 池（Windows 不支持 prefork 池）
 $WorkerArgs = @(
     "-A", "services.celery_config",
     "worker",
@@ -155,11 +171,11 @@ Start-Sleep -Seconds 2
 Write-Host "🌐 启动 FastAPI 服务..." -ForegroundColor Cyan
 
 # 清理占用端口的残留进程
-$StalePids = (Get-NetTCPConnection -LocalPort 8188 -ErrorAction SilentlyContinue).OwningProcess | Select-Object -Unique
+$StalePids = Get-PidsOnPort 8188
 if ($StalePids) {
     Write-Host "⚠️  端口 8188 被残留进程占用 (PID: $($StalePids -join ', '))，正在清理..." -ForegroundColor Yellow
-    foreach ($pid in $StalePids) {
-        Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+    foreach ($procId in $StalePids) {
+        Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
     }
     Start-Sleep -Seconds 1
 }
