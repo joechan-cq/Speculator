@@ -790,13 +790,20 @@ async function toggleChartView() {
 
 async function loadPnlChart() {
   try {
-    // 一次性拉 200 条快照足够展示趋势
+    // 一次性拉 500 条快照（覆盖较长时间窗口），按日期聚合
     const res = await request({
       url: '/trading/db/pnl_snapshots',
       method: 'get',
-      params: { limit: 200, offset: 0 },
+      params: { limit: 500, offset: 0 },
     })
-    const rows = (res.rows || []).slice().reverse()  // 后端倒序 → 翻为时间正序
+    const raw = (res.rows || []).slice().reverse()  // 后端倒序 → 翻为时间正序
+    // 按日期分组，每日取最后一条记录
+    const byDay = new Map()
+    for (const r of raw) {
+      const day = (r.timestamp || '').slice(0, 10)
+      if (day) byDay.set(day, r)  // 后写覆盖前面，最终保留当日最后一条
+    }
+    const rows = Array.from(byDay.values())
     // 等 DOM 切到 chart 视图后再渲染
     await nextTick()
     await nextTick()
@@ -817,7 +824,7 @@ function renderPnlChart(rows) {
   if (pnlChartInstance) pnlChartInstance.dispose()
   pnlChartInstance = echarts.init(el)
 
-  const dates = rows.map(r => (r.timestamp || '').slice(0, 16))
+  const dates = rows.map(r => (r.timestamp || '').slice(0, 10))
   const pnlAmounts = rows.map(r => Number(r.total_pnl_amount ?? 0))
   const pnlPcts = rows.map(r => Number(((r.total_pnl_pct ?? 0) * 100).toFixed(2)))
 
