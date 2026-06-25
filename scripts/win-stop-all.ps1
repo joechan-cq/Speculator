@@ -30,12 +30,12 @@ function Get-PidsOnPort {
 
 # 等待进程退出（超时后强制杀死）
 function Wait-ProcessOrKill {
-    param([int]$Pid, [int]$TimeoutSeconds = 5)
-    $proc = Get-Process -Id $Pid -ErrorAction SilentlyContinue
+    param([int]$ProcId, [int]$TimeoutSeconds = 5)
+    $proc = Get-Process -Id $ProcId -ErrorAction SilentlyContinue
     if (-not $proc) { return }
     if (-not $proc.WaitForExit($TimeoutSeconds * 1000)) {
         Write-Host "   未响应，强制停止..." -ForegroundColor Yellow
-        Stop-Process -Id $Pid -Force -ErrorAction SilentlyContinue
+        Stop-Process -Id $ProcId -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -98,9 +98,9 @@ if ($Confirm -match "^[Yy]$") {
     # 2. 停止 API（等待最多 5 秒）
     if ($ApiProcs) {
         Write-Host "停止 API 服务..." -ForegroundColor Yellow
-        $MainApiPid = $ApiProcs[0].ProcessId
-        Stop-Process -Id $MainApiPid -ErrorAction SilentlyContinue
-        Wait-ProcessOrKill -Pid $MainApiPid -TimeoutSeconds 5
+        $MainApiId = $ApiProcs[0].ProcessId
+        Stop-Process -Id $MainApiId -ErrorAction SilentlyContinue
+        Wait-ProcessOrKill -ProcId $MainApiId -TimeoutSeconds 5
     }
 
     # 3. 停止 Celery Worker（先停进程等待退出，再清 broker 队列）
@@ -109,9 +109,9 @@ if ($Confirm -match "^[Yy]$") {
 
         # 先发停止信号，等待进程完全退出
         # 必须先等退出：task_acks_late=True 会在进程退出时把 in-flight 消息放回队列
-        $MainWorkerPid = $WorkerProcs[0].ProcessId
-        Stop-Process -Id $MainWorkerPid -ErrorAction SilentlyContinue
-        Wait-ProcessOrKill -Pid $MainWorkerPid -TimeoutSeconds 8
+        $MainWorkerId = $WorkerProcs[0].ProcessId
+        Stop-Process -Id $MainWorkerId -ErrorAction SilentlyContinue
+        Wait-ProcessOrKill -ProcId $MainWorkerId -TimeoutSeconds 8
 
         # Worker 已退出后再清队列（包含 re-queued 的 in-flight 消息）
         try {
@@ -129,13 +129,13 @@ if ($Confirm -match "^[Yy]$") {
     Find-ProcessByCommandLine "celery.*worker" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
     # Celery 用 multiprocessing.spawn 衍生子进程，命令行不含 "celery"，需单独清理
-    if ($MainWorkerPid) {
-        Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $MainWorkerPid } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    if ($MainWorkerId) {
+        Get-CimInstance Win32_Process | Where-Object { $_.ParentProcessId -eq $MainWorkerId } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     }
 
     # 清理所有仍占用 8188 端口的进程（uvicorn reload worker 会继承端口）
-    foreach ($pid in (Get-PidsOnPort 8188)) {
-        Stop-Process -Id $pid -Force -ErrorAction SilentlyContinue
+    foreach ($procId in (Get-PidsOnPort 8188)) {
+        Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
     }
 
     Write-Host ""
