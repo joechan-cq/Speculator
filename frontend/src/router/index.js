@@ -35,7 +35,7 @@ const routes = [
         path: '/trading-agent-test',
         name: 'TradingAgentTest',
         component: () => import('@/views/trading-agent-test/index.vue'),
-        meta: { title: 'Trading Agent 测试', icon: 'MessageBox' }
+        meta: { title: 'Trading Agent', icon: 'MessageBox' }
       },
        {
         path: '/daily-reports',
