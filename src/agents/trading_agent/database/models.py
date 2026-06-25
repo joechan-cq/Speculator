@@ -44,7 +44,6 @@ class Decision(Base):
 
     # 关联关系
     validations = relationship("RiskValidation", back_populates="decision", cascade="all, delete-orphan")
-    events = relationship("KeyEvent", back_populates="decision", cascade="all, delete-orphan")
     order_statuses = relationship("OrderStatus", back_populates="decision", cascade="all, delete-orphan")
 
     def to_dict(self) -> Dict[str, Any]:
@@ -194,47 +193,6 @@ class PnlPosition(Base):
 
     def __repr__(self):
         return f"<PnlPosition(stock={self.stock_code}, pnl={self.pnl_pct})>"
-
-
-class KeyEvent(Base):
-    """关键事件模型"""
-    
-    __tablename__ = 'key_events'
-    
-    # 基本信息
-    event_id = Column(String, primary_key=True, comment='事件唯一 ID')
-    timestamp = Column(DateTime, nullable=False, comment='事件时间')
-    event_type = Column(String, nullable=False, comment='事件类型')
-    severity = Column(String, nullable=False, comment='严重程度')
-    stock_code = Column(String, nullable=False, comment='股票代码')
-    description = Column(Text, nullable=False, comment='事件描述')
-    decision_id = Column(String, ForeignKey('decisions.decision_id'), nullable=False, comment='关联决策 ID')
-    
-    # 详细信息
-    details = Column(Text, comment='事件详情')
-    action_taken = Column(Text, nullable=False, comment='采取的行动')
-    follow_up = Column(Text, comment='后续跟踪')
-    
-    # 关联关系
-    decision = relationship("Decision", back_populates="events")
-    
-    def to_dict(self) -> Dict[str, Any]:
-        """转换为字典"""
-        return {
-            'event_id': self.event_id,
-            'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
-            'event_type': self.event_type,
-            'severity': self.severity,
-            'stock_code': self.stock_code,
-            'description': self.description,
-            'decision_id': self.decision_id,
-            'details': self.details,
-            'action_taken': self.action_taken,
-            'follow_up': self.follow_up,
-        }
-    
-    def __repr__(self):
-        return f"<KeyEvent(id={self.event_id}, type={self.event_type})>"
 
 
 class OrderStatus(Base):

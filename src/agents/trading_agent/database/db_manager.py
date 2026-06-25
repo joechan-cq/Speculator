@@ -9,7 +9,7 @@ import json
 from src.monitor.logger import agent_logger as logger
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
-from .models import Decision, RiskValidation, KeyEvent, OrderStatus, PnlSnapshot, PnlPosition
+from .models import Decision, RiskValidation, OrderStatus, PnlSnapshot, PnlPosition
 
 DEFAULT_DB_PATH = "data/trading_agent.sqlite"
 
@@ -169,28 +169,6 @@ class TradingDBManager:
             logger.error(f"插入盈亏快照失败：{e}")
             return False
 
-    # ========== 关键事件相关操作 ==========
-
-    def insert_event(self, event_data: Dict[str, Any]) -> bool:
-        try:
-            with self.db.session_scope() as session:
-                event = KeyEvent(
-                    event_id=event_data['event_id'],
-                    timestamp=datetime.fromisoformat(event_data['timestamp']) if isinstance(event_data['timestamp'], str) else event_data['timestamp'],
-                    event_type=event_data['event_type'],
-                    severity=event_data['severity'],
-                    stock_code=event_data['stock_code'],
-                    description=event_data['description'],
-                    decision_id=event_data['decision_id'],
-                    details=json.dumps(event_data.get('details', {})) if event_data.get('details') else None,
-                    action_taken=event_data['action_taken'],
-                    follow_up=event_data.get('follow_up')
-                )
-                session.add(event)
-            return True
-        except Exception as e:
-            logger.error(f"插入关键事件失败：{e}")
-            return False
 
     # ========== 订单状态相关操作 ==========
 

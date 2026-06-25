@@ -744,7 +744,6 @@ const dbTables = [
   { key: 'pnl_positions',    label: '持仓明细' },
   { key: 'wakeup_tasks',     label: '唤醒任务' },
   { key: 'risk_validations', label: '风控记录' },
-  { key: 'key_events',       label: '关键事件' },
 ]
 
 async function loadDbTable() {

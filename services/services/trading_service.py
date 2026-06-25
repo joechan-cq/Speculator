@@ -432,7 +432,7 @@ class TradingService:
                 from sqlalchemy import create_engine
                 from sqlalchemy.orm import sessionmaker
                 from src.agents.trading_agent.database.models import (
-                    Decision, OrderStatus, RiskValidation, KeyEvent,
+                    Decision, OrderStatus, RiskValidation,
                     PnlSnapshot, PnlPosition,
                 )
                 from src.agents.trading_agent.database.schedule_models import WakeupTask
@@ -442,10 +442,9 @@ class TradingService:
                     if scope == "decisions":
                         session.query(OrderStatus).delete()
                         session.query(RiskValidation).delete()
-                        session.query(KeyEvent).delete()
                         session.query(Decision).delete()
                     else:
-                        for model in [OrderStatus, RiskValidation, KeyEvent,
+                        for model in [OrderStatus, RiskValidation,
                                       PnlPosition, PnlSnapshot, Decision, WakeupTask]:
                             session.query(model).delete()
                     session.commit()
