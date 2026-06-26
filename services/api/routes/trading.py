@@ -94,7 +94,7 @@ async def query_trading_db(
     """查询 trading agent 数据库指定表"""
     ALLOWED_TABLES = {
         "decisions", "order_statuses", "pnl_snapshots",
-        "pnl_positions", "wakeup_tasks", "risk_validations",
+        "pnl_positions", "wakeup_tasks", "risk_validations", "daily_summaries",
     }
     if table not in ALLOWED_TABLES:
         from fastapi import HTTPException
