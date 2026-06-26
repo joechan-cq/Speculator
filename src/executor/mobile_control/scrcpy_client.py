@@ -101,6 +101,12 @@ class ScrcpyClient:
             devices = adb.device_list()
             if not devices:
                 raise RuntimeError("No ADB device found")
+            if len(devices) > 1:
+                serials = ", ".join(str(d.serial) for d in devices if d.serial)
+                raise RuntimeError(
+                    f"检测到多台设备 [{serials}]，"
+                    f"请在前端选择并连接设备，或在 config.yaml 中明确指定 mobile_control.device.serial"
+                )
             self.device = devices[0]
         sdk = self.device.shell("getprop ro.build.version.sdk").strip()
         android = self.device.shell("getprop ro.build.version.release").strip()
