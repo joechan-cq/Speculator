@@ -195,6 +195,48 @@ class PnlPosition(Base):
         return f"<PnlPosition(stock={self.stock_code}, pnl={self.pnl_pct})>"
 
 
+class DailySummary(Base):
+    """每日盘后总结模型"""
+
+    __tablename__ = 'daily_summaries'
+
+    summary_id = Column(String, primary_key=True, comment='总结唯一 ID，如 summary_20260625')
+    date = Column(String, nullable=False, unique=True, index=True, comment='总结日期 YYYY-MM-DD')
+    timestamp = Column(DateTime, nullable=False, comment='生成时间')
+
+    # 当日核心数据
+    total_pnl_amount = Column(Float, comment='当日盈亏金额（元）')
+    total_pnl_pct = Column(Float, comment='当日盈亏百分比，如 0.0035')
+    total_assets = Column(Float, comment='收盘总资产')
+    position_count = Column(Integer, comment='收盘持仓股票数（有效持仓，volume > 0）')
+    buy_count = Column(Integer, comment='当日买入成交笔数')
+    sell_count = Column(Integer, comment='当日卖出成交笔数')
+
+    # 自由文本字段
+    position_summary = Column(Text, comment='持仓情况摘要')
+    trade_summary = Column(Text, comment='今日交易记录摘要')
+    reflection = Column(Text, comment='策略反思（哪些有效/无效，明日关注点）')
+
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), comment='创建时间')
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'summary_id': self.summary_id,
+            'date': self.date,
+            'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
+            'total_pnl_amount': self.total_pnl_amount,
+            'total_pnl_pct': self.total_pnl_pct,
+            'total_assets': self.total_assets,
+            'position_count': self.position_count,
+            'buy_count': self.buy_count,
+            'sell_count': self.sell_count,
+            'position_summary': self.position_summary,
+            'trade_summary': self.trade_summary,
+            'reflection': self.reflection,
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None,
+        }
+
+
 class OrderStatus(Base):
     """订单状态模型（记录决策产生的实际订单状态）"""
     

@@ -9,7 +9,7 @@ import json
 from src.monitor.logger import agent_logger as logger
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
-from .models import Decision, RiskValidation, OrderStatus, PnlSnapshot, PnlPosition
+from .models import Decision, RiskValidation, OrderStatus, PnlSnapshot, PnlPosition, DailySummary
 
 DEFAULT_DB_PATH = "data/trading_agent.sqlite"
 
@@ -261,6 +261,71 @@ class TradingDBManager:
         except Exception as e:
             logger.error(f"删除决策失败：{e}")
             return False
+
+    # ========== 每日盘后总结 ==========
+
+    def upsert_daily_summary(self, data: Dict[str, Any]) -> bool:
+        """写入或更新某天的盘后总结（同一日期重复写入会覆盖）"""
+        try:
+            date_str = data['date']  # YYYY-MM-DD
+            summary_id = data.get('summary_id') or f"summary_{date_str.replace('-', '')}"
+            ts = data.get('timestamp')
+            if isinstance(ts, str):
+                ts = datetime.fromisoformat(ts)
+            ts = ts or datetime.now()
+
+            with self.db.session_scope() as session:
+                existing = session.query(DailySummary).filter(
+                    DailySummary.date == date_str
+                ).first()
+                if existing:
+                    # 覆盖更新
+                    for field in (
+                        'total_pnl_amount', 'total_pnl_pct', 'total_assets',
+                        'position_count', 'buy_count', 'sell_count',
+                        'position_summary', 'trade_summary', 'reflection',
+                    ):
+                        if field in data:
+                            setattr(existing, field, data[field])
+                    existing.timestamp = ts
+                else:
+                    summary = DailySummary(
+                        summary_id=summary_id,
+                        date=date_str,
+                        timestamp=ts,
+                        total_pnl_amount=data.get('total_pnl_amount'),
+                        total_pnl_pct=data.get('total_pnl_pct'),
+                        total_assets=data.get('total_assets'),
+                        position_count=data.get('position_count'),
+                        buy_count=data.get('buy_count'),
+                        sell_count=data.get('sell_count'),
+                        position_summary=data.get('position_summary'),
+                        trade_summary=data.get('trade_summary'),
+                        reflection=data.get('reflection'),
+                    )
+                    session.add(summary)
+            return True
+        except Exception as e:
+            logger.error(f"写入每日总结失败：{e}")
+            return False
+
+    def query_daily_summary(
+        self,
+        date: Optional[str] = None,
+        limit: int = 10,
+    ) -> List[Dict[str, Any]]:
+        """查询每日总结。指定 date 返回单日；否则按时间倒序返回最近 limit 条"""
+        try:
+            with self.db.session_scope() as session:
+                q = session.query(DailySummary)
+                if date:
+                    q = q.filter(DailySummary.date == date)
+                else:
+                    q = q.order_by(DailySummary.date.desc()).limit(limit)
+                return [s.to_dict() for s in q.all()]
+        except Exception as e:
+            logger.error(f"查询每日总结失败：{e}")
+            return []
 
     def close(self):
         """关闭数据库连接"""
