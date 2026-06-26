@@ -230,6 +230,12 @@ class TradingService:
 
             self._scrcpy_client = client
             self._save_state({"device_serial": serial, "device_connected": True})
+            # 持久化设备序列号到 config.yaml，确保 AndroidControlTool 后续使用同一台设备
+            try:
+                from services.services.config_service import get_config_service
+                get_config_service().update_config("mobile_control.device.serial", serial)
+            except Exception as e:
+                logger.warning(f"持久化 device.serial 到 config 失败：{e}")
             self._push_log({
                 "time": datetime.now().isoformat(),
                 "type": "system",

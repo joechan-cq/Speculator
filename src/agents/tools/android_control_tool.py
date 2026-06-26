@@ -162,10 +162,24 @@ class AndroidControlTool(BaseTool):
     def _ensure_connected(self) -> bool:
         """
         确保设备已连接
-        
+
         Returns:
             是否已连接
         """
+        # 实时重读 config，避免使用初始化时的旧 serial（前端连接后会持久化新 serial）
+        from config import get_config as _get_config, reload_config as _reload_config
+        _reload_config()  # 强制重读 yaml，确保拿到前端最新写入的 serial
+        latest_serial = _get_config().mobile_control.device.serial
+        if latest_serial != self.device_serial:
+            logger.info(f"检测到 config.serial 变更: {self.device_serial} → {latest_serial}，重连设备")
+            self.device_serial = latest_serial
+            if self.controller:
+                try:
+                    self.controller.disconnect()
+                except Exception:
+                    pass
+                self.controller = None
+
         if self.controller is None or not self.controller.connected:
             logger.warning("设备未连接，尝试自动连接...")
             result = self.connect()

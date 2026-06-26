@@ -39,7 +39,7 @@ mobile_control:
     max_fps: 25
     bit_rate: 2M
   device:
-    serial: null
+    serial: 2B231FDH300AG9
     connect_timeout: 10
 collector:
   batch_size: 10
