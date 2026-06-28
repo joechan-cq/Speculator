@@ -18,7 +18,7 @@ _quote_cache: Dict[str, Any] = {
     "em":   {"df": None, "ts": 0.0},
     "sina": {"df": None, "ts": 0.0},
 }
-_QUOTE_CACHE_TTL = 60.0      # 缓存 60 秒
+_QUOTE_CACHE_TTL = 300.0     # 缓存 5 分钟
 _SOURCE_COOLDOWN  = 120.0    # 某源失败后，120 秒内跳过
 
 

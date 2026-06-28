@@ -36,7 +36,6 @@ class MarketDataTool(BaseTool):
             "get_quote",
             {
                 "symbol": {"type": "string", "description": "股票代码（如 '600519'）"},
-                "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
             },
             {"symbol": "股票代码", "name": "股票名称", "current_price": "当前价格", "change_percent": "涨跌幅（%）", "change_amount": "涨跌额", "volume": "成交量", "turnover": "成交额", "high": "最高价", "low": "最低价", "open": "开盘价", "prev_close": "昨收价"}
         ),
@@ -68,7 +67,6 @@ class MarketDataTool(BaseTool):
             "get_batch_quote",
             {
                 "symbols": {"type": "array", "items": {"type": "string"}, "description": "股票代码列表"},
-                "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
             },
             {"count": "成功获取的股票数量", "quotes": "行情数据字典"}
         ),
@@ -165,25 +163,21 @@ class MarketDataTool(BaseTool):
         """初始化工具"""
         logger.debug("MarketDataTool 初始化完成")
     
-    def get_quote(self, symbol: str, use_cache: bool = True) -> Dict[str, Any]:
+    def get_quote(self, symbol: str) -> Dict[str, Any]:
         """
-        获取单个股票实时行情
+        获取单个股票实时行情（强制使用 5 分钟缓存）
         
         Args:
             symbol: 股票代码
-            use_cache: 是否使用缓存
         
         Returns:
             行情数据字典
         """
         try:
-            # 类型转换（LLM 传递的参数都是字符串）
-            use_cache = use_cache.lower() == 'true' if isinstance(use_cache, str) else use_cache
-            
             logger.debug(f"获取股票 {symbol} 实时行情...")
             
             stock = Stock(symbol, self.market_data)
-            quote = stock.quote(use_cache=use_cache)
+            quote = stock.quote(use_cache=True)
             
             result = {
                 "symbol": symbol,
@@ -298,15 +292,13 @@ class MarketDataTool(BaseTool):
     
     def get_batch_quote(
         self,
-        symbols: List[str],
-        use_cache: bool = True
+        symbols: List[str]
     ) -> Dict[str, Any]:
         """
-        批量获取行情
+        批量获取行情（强制使用 5 分钟缓存）
         
         Args:
             symbols: 股票代码列表
-            use_cache: 是否使用缓存
         
         Returns:
             行情数据字典
@@ -324,7 +316,7 @@ class MarketDataTool(BaseTool):
             result = {}
             for symbol in symbols:
                 try:
-                    quote_result = self.get_quote(symbol, use_cache)
+                    quote_result = self.get_quote(symbol)
                     if "error" not in quote_result:
                         result[symbol] = quote_result
                 except Exception as e:
