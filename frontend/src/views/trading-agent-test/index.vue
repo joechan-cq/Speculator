@@ -197,11 +197,13 @@
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(row, i) in dbRows" :key="i" class="border-b border-border hover:bg-muted/20">
+            <tr v-for="(row, i) in dbRows" :key="i"
+                :class="['border-b border-border hover:bg-muted/20', dbActiveTable === 'daily_summaries' ? 'cursor-pointer' : '']"
+                @click="dbActiveTable === 'daily_summaries' && openRowDetail(row)">
               <td v-for="col in dbColumns" :key="col"
-                  class="px-3 py-1.5 whitespace-nowrap font-mono text-[11px]"
+                  class="px-3 py-1.5 whitespace-nowrap font-mono text-[11px] max-w-[300px] truncate"
                   :title="String(row[col] ?? '')">
-                {{ row[col] ?? '—' }}
+                {{ formatCellValue(row[col]) }}
               </td>
             </tr>
           </tbody>
@@ -224,6 +226,59 @@
           <Button size="sm" variant="outline" :disabled="dbPage <= 1" @click="dbPage--; loadDbTable()">上一页</Button>
           <span class="px-2">第 {{ dbPage }} / {{ Math.ceil(dbTotal / dbPageSize) || 1 }} 页</span>
           <Button size="sm" variant="outline" :disabled="dbPage * dbPageSize >= dbTotal" @click="dbPage++; loadDbTable()">下一页</Button>
+        </div>
+      </div>
+    </div>
+  </Dialog>
+
+  <!-- 每日总结详情弹窗 -->
+  <Dialog v-model="showSummaryDetail">
+    <div class="relative z-50 flex flex-col bg-background border border-border rounded-xl shadow-xl overflow-hidden"
+         style="width: min(85vw, 800px); max-height: 80vh;">
+      <div class="flex items-center justify-between px-4 py-3 border-b border-border flex-shrink-0">
+        <span class="text-sm font-semibold">每日总结：{{ summaryDetail?.date || '—' }}</span>
+        <button class="text-muted-foreground hover:text-foreground text-xl leading-none" @click="showSummaryDetail = false">×</button>
+      </div>
+      <div class="flex-1 overflow-auto p-5 space-y-4 text-sm" v-if="summaryDetail">
+        <!-- 关键指标 -->
+        <div class="grid grid-cols-3 gap-3">
+          <div class="p-3 rounded-md bg-muted/30 border border-border">
+            <div class="text-xs text-muted-foreground mb-1">当日盈亏</div>
+            <div :class="['text-base font-bold', (summaryDetail.total_pnl_amount ?? 0) >= 0 ? 'text-green-600' : 'text-red-600']">
+              {{ formatPnlAmount(summaryDetail.total_pnl_amount) }}
+              <span class="text-xs ml-1">({{ formatPnlPct(summaryDetail.total_pnl_pct) }})</span>
+            </div>
+          </div>
+          <div class="p-3 rounded-md bg-muted/30 border border-border">
+            <div class="text-xs text-muted-foreground mb-1">总资产</div>
+            <div class="text-base font-bold tabular-nums">{{ formatAmount(summaryDetail.total_assets) }}</div>
+          </div>
+          <div class="p-3 rounded-md bg-muted/30 border border-border">
+            <div class="text-xs text-muted-foreground mb-1">持仓 / 交易</div>
+            <div class="text-base font-bold">
+              {{ summaryDetail.position_count ?? 0 }} 只
+              <span class="text-xs text-muted-foreground ml-1">买{{ summaryDetail.buy_count ?? 0 }} / 卖{{ summaryDetail.sell_count ?? 0 }}</span>
+            </div>
+          </div>
+        </div>
+        <!-- 持仓情况 -->
+        <div v-if="summaryDetail.position_summary">
+          <div class="text-xs font-semibold text-muted-foreground mb-1.5">📦 持仓情况</div>
+          <div class="p-3 rounded-md bg-muted/20 border border-border whitespace-pre-wrap text-xs leading-relaxed">{{ summaryDetail.position_summary }}</div>
+        </div>
+        <!-- 交易记录 -->
+        <div v-if="summaryDetail.trade_summary">
+          <div class="text-xs font-semibold text-muted-foreground mb-1.5">💱 交易记录</div>
+          <div class="p-3 rounded-md bg-muted/20 border border-border whitespace-pre-wrap text-xs leading-relaxed">{{ summaryDetail.trade_summary }}</div>
+        </div>
+        <!-- 策略反思 -->
+        <div v-if="summaryDetail.reflection">
+          <div class="text-xs font-semibold text-muted-foreground mb-1.5">🤔 策略反思</div>
+          <div class="p-3 rounded-md bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 whitespace-pre-wrap text-xs leading-relaxed">{{ summaryDetail.reflection }}</div>
+        </div>
+        <!-- 元数据 -->
+        <div class="text-[11px] text-muted-foreground pt-2 border-t border-border">
+          ID: {{ summaryDetail.summary_id }} · 生成时间: {{ summaryDetail.timestamp }}
         </div>
       </div>
     </div>
@@ -737,6 +792,39 @@ const dbViewMode = ref('table')   // 'table' | 'chart'
 const pnlChartRef = ref(null)
 let pnlChartInstance = null
 
+// 每日总结详情
+const showSummaryDetail = ref(false)
+const summaryDetail = ref(null)
+
+function openRowDetail(row) {
+  summaryDetail.value = row
+  showSummaryDetail.value = true
+}
+
+function formatCellValue(v) {
+  if (v === null || v === undefined) return '—'
+  const s = String(v)
+  // 长文本字段在表格里截断显示
+  return s.length > 60 ? s.slice(0, 60) + '…' : s
+}
+
+function formatPnlAmount(v) {
+  if (v === null || v === undefined) return '—'
+  const num = Number(v)
+  return (num >= 0 ? '+' : '') + num.toFixed(2) + ' 元'
+}
+
+function formatPnlPct(v) {
+  if (v === null || v === undefined) return '—'
+  const num = Number(v) * 100
+  return (num >= 0 ? '+' : '') + num.toFixed(2) + '%'
+}
+
+function formatAmount(v) {
+  if (v === null || v === undefined) return '—'
+  return Number(v).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
+}
+
 const dbTables = [
   { key: 'decisions',        label: '决策记录' },
   { key: 'order_statuses',   label: '订单状态' },
@@ -744,6 +832,7 @@ const dbTables = [
   { key: 'pnl_positions',    label: '持仓明细' },
   { key: 'wakeup_tasks',     label: '唤醒任务' },
   { key: 'risk_validations', label: '风控记录' },
+  { key: 'daily_summaries',  label: '每日总结' },
 ]
 
 async function loadDbTable() {
@@ -883,6 +972,7 @@ onBeforeUnmount(() => {
   // 比父组件的 fade 动画（150ms）更长，导致 transition 状态机卡死
   showDbDialog.value = false
   showResetDialog.value = false
+  showSummaryDetail.value = false
   // 清理 echarts 实例
   if (pnlChartInstance) { pnlChartInstance.dispose(); pnlChartInstance = null }
 })

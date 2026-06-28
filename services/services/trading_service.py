@@ -230,6 +230,12 @@ class TradingService:
 
             self._scrcpy_client = client
             self._save_state({"device_serial": serial, "device_connected": True})
+            # 持久化设备序列号到 config.yaml，确保 AndroidControlTool 后续使用同一台设备
+            try:
+                from services.services.config_service import get_config_service
+                get_config_service().update_config("mobile_control.device.serial", serial)
+            except Exception as e:
+                logger.warning(f"持久化 device.serial 到 config 失败：{e}")
             self._push_log({
                 "time": datetime.now().isoformat(),
                 "type": "system",
@@ -433,7 +439,7 @@ class TradingService:
                 from sqlalchemy.orm import sessionmaker
                 from src.agents.trading_agent.database.models import (
                     Decision, OrderStatus, RiskValidation,
-                    PnlSnapshot, PnlPosition,
+                    PnlSnapshot, PnlPosition, DailySummary,
                 )
                 from src.agents.trading_agent.database.schedule_models import WakeupTask
                 engine = create_engine("sqlite:///data/trading_agent.sqlite")
@@ -445,7 +451,8 @@ class TradingService:
                         session.query(Decision).delete()
                     else:
                         for model in [OrderStatus, RiskValidation,
-                                      PnlPosition, PnlSnapshot, Decision, WakeupTask]:
+                                      PnlPosition, PnlSnapshot, DailySummary,
+                                      Decision, WakeupTask]:
                             session.query(model).delete()
                     session.commit()
             return {"success": True}

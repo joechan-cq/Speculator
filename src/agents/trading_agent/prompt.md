@@ -65,7 +65,8 @@
    - 今日盈亏：今日总盈亏金额和百分比
    - 今日交易记录：成交订单列表
    - 今日策略反思：哪些操作有效/无效，明日关注点
-6. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
+6. **调用 `trade_history_record_daily_summary` 将上述总结持久化到数据库**（字段：date、total_pnl_amount、total_pnl_pct、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
+7. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
 
 ### 启动阶段
 
