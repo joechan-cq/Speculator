@@ -282,17 +282,25 @@ class IndustryDataService:
             行业名称
         """
         try:
-            # 获取股票基本信息
+            # 优先使用巨潮资讯接口（stock_profile_cninfo）
+            df = ak.stock_profile_cninfo(symbol=symbol)
+            
+            if df is not None and not df.empty and '所属行业' in df.columns:
+                industry = str(df['所属行业'].iloc[0])
+                if industry and industry != 'nan':
+                    logger.debug(f"股票 {symbol} 所属行业（巨潮资讯）：{industry}")
+                    return industry
+            
+            # 回退到东方财富接口（stock_individual_info_em）
             df = ak.stock_individual_info_em(symbol=symbol)
             
             if df is None or df.empty:
                 return None
             
-            # 查找行业信息
             industry_row = df[df['item'] == '行业']
             if not industry_row.empty:
                 industry = str(industry_row['value'].values[0])  # type: ignore
-                logger.debug(f"股票 {symbol} 所属行业：{industry}")
+                logger.debug(f"股票 {symbol} 所属行业（东方财富）：{industry}")
                 return industry
             
             return None

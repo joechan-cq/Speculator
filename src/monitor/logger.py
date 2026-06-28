@@ -3,9 +3,52 @@
 提供统一的日志记录功能
 """
 import logging
+import os
+import sys
+import time
 from pathlib import Path
 from logging.handlers import TimedRotatingFileHandler
 import colorlog
+
+
+class WindowsSafeTimedRotatingFileHandler(TimedRotatingFileHandler):
+    """Windows 兼容的日志轮转 Handler。
+    
+    Windows 不允许重命名被其他进程打开的文件，因此需要在轮转前
+    先关闭文件流，重命名后再重新打开。
+    """
+
+    def doRollover(self):
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+
+        # 计算目标文件名（使用 time.localtime 替代 self.converter）
+        current_time = int(self.rolloverAt - self.interval)
+        time_tuple = time.localtime(current_time)
+        dfn = self.rotation_filename(self.baseFilename + "." + time.strftime(self.suffix, time_tuple))
+
+        if os.path.exists(dfn):
+            try:
+                os.remove(dfn)
+            except PermissionError:
+                pass
+
+        try:
+            self.rotate(self.baseFilename, dfn)
+        except PermissionError:
+            # Windows 下文件可能被其他进程占用，跳过轮转
+            pass
+
+        self.mode = 'a'
+        self.stream = self._open()
+
+        if self.backupCount > 0:
+            for s in self.getFilesToDelete():
+                try:
+                    os.remove(s)
+                except PermissionError:
+                    pass
 
 # 日志根目录（项目根目录下）
 LOG_ROOT = Path("logs")
@@ -94,7 +137,7 @@ class Logger:
             log_file = module_log_dir / f"{module_name}.log"
             
             # 按时间轮转的 FileHandler（每天一个文件）
-            file_handler = TimedRotatingFileHandler(
+            file_handler = WindowsSafeTimedRotatingFileHandler(
                 filename=log_file,
                 when='D',
                 interval=1,
