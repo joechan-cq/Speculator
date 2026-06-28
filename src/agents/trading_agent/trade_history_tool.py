@@ -90,6 +90,34 @@ class TradeHistoryTool(BaseTool):
             },
             {"trend": "盈亏趋势列表，按时间倒序", "count": "返回数量"}
         ),
+        (
+            "record_daily_summary",
+            "记录每日盘后总结（盘后总结流程结束时调用，同一日期重复写入会覆盖）",
+            "record_daily_summary",
+            {
+                "date": "总结日期，格式 YYYY-MM-DD",
+                "total_pnl_amount": "当日盈亏金额（元）",
+                "total_pnl_pct": "当日盈亏百分比（如 0.0035）",
+                "total_assets": "收盘总资产",
+                "position_count": "收盘持仓股票数（有效持仓，volume > 0）",
+                "buy_count": "当日买入成交笔数",
+                "sell_count": "当日卖出成交笔数",
+                "position_summary": "持仓情况摘要（自由文本）",
+                "trade_summary": "今日交易记录摘要（自由文本）",
+                "reflection": "策略反思：哪些操作有效/无效，明日关注点（自由文本）"
+            },
+            {"success": "是否成功", "summary_id": "总结 ID", "message": "结果消息"}
+        ),
+        (
+            "query_daily_summary",
+            "查询每日盘后总结（指定 date 返回单日，否则按时间倒序返回最近 N 天）",
+            "query_daily_summary",
+            {
+                "date": "总结日期 YYYY-MM-DD（可选，不传则返回最近多天）",
+                "limit": "返回最近 N 天（默认 10）"
+            },
+            {"summaries": "总结列表", "count": "返回数量"}
+        ),
     ]
 
     def __init__(self, db_manager=None, history_query=None):
@@ -267,7 +295,6 @@ class TradeHistoryTool(BaseTool):
         stock_code: Optional[str] = None,
         limit: int = 10,
         mode: str = "recent",
-        **kwargs
     ) -> Dict[str, Any]:
         if self.history_query is None:
             return {"decisions": [], "count": 0, "message": "历史记录查询未初始化"}
@@ -284,10 +311,7 @@ class TradeHistoryTool(BaseTool):
                 return {"summary": self.history_query.get_today_summary()}
 
             elif mode == "full":
-                return self.history_query.load_history_for_llm(
-                    recent_limit=limit,
-                    events_limit=kwargs.get('events_limit', 5)
-                )
+                return self.history_query.load_history_for_llm(recent_limit=limit)
 
             else:
                 return {"message": f"不支持的查询模式：{mode}"}
@@ -311,3 +335,54 @@ class TradeHistoryTool(BaseTool):
         except Exception as e:
             logger.error(f"TradeHistoryTool: 查询盈亏趋势失败：{e}")
             return {"trend": [], "count": 0, "message": f"查询失败：{str(e)}"}
+
+    def record_daily_summary(
+        self,
+        date: str,
+        total_pnl_amount: Optional[float] = None,
+        total_pnl_pct: Optional[float] = None,
+        total_assets: Optional[float] = None,
+        position_count: Optional[int] = None,
+        buy_count: Optional[int] = None,
+        sell_count: Optional[int] = None,
+        position_summary: Optional[str] = None,
+        trade_summary: Optional[str] = None,
+        reflection: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """记录每日盘后总结（同一日期覆盖）"""
+        if self.db_manager is None:
+            return {"success": False, "message": "数据库未初始化"}
+        summary_id = f"summary_{date.replace('-', '')}"
+        ok = self.db_manager.upsert_daily_summary({
+            'summary_id': summary_id,
+            'date': date,
+            'timestamp': datetime.now(),
+            'total_pnl_amount': total_pnl_amount,
+            'total_pnl_pct': total_pnl_pct,
+            'total_assets': total_assets,
+            'position_count': position_count,
+            'buy_count': buy_count,
+            'sell_count': sell_count,
+            'position_summary': position_summary,
+            'trade_summary': trade_summary,
+            'reflection': reflection,
+        })
+        if ok:
+            logger.info(f"TradeHistoryTool: 每日总结已保存 - {summary_id}")
+            return {"success": True, "summary_id": summary_id, "message": "每日总结已保存"}
+        return {"success": False, "message": "保存失败"}
+
+    def query_daily_summary(
+        self,
+        date: Optional[str] = None,
+        limit: int = 10,
+    ) -> Dict[str, Any]:
+        """查询每日盘后总结"""
+        if self.db_manager is None:
+            return {"summaries": [], "count": 0, "message": "数据库未初始化"}
+        try:
+            summaries = self.db_manager.query_daily_summary(date=date, limit=limit)
+            return {"summaries": summaries, "count": len(summaries)}
+        except Exception as e:
+            logger.error(f"TradeHistoryTool: 查询每日总结失败：{e}")
+            return {"summaries": [], "count": 0, "message": f"查询失败：{str(e)}"}
