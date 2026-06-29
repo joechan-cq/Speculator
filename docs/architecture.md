@@ -107,7 +107,7 @@ Speculator/
 基于 Kronos 时序模型，输入历史 K 线数据，输出未来价格预测。
 
 配置参数：
-- `model_name`：`NeoQuasar/Kronos-mini`（默认）/ `Kronos-small` / `Kronos-base`
+- `model_name`：`NeoQuasar/Kronos-small`（默认）/ `Kronos-small` / `Kronos-base`
 - `max_context`：2048（最大历史输入长度）
 - `default_pred_len`：30（默认预测天数）
 

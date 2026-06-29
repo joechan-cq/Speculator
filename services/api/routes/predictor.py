@@ -89,7 +89,7 @@ async def get_supported_models():
     return {
         'models': [
             {
-                'name': 'Kronos-mini',
+                'name': 'Kronos-small',
                 'description': '轻量级 K 线预测模型',
                 'max_context': 2048,
                 'default': True

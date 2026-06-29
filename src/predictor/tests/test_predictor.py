@@ -108,7 +108,7 @@ def test_prediction_with_mock_data():
         
         # 2. 初始化预测器
         print("\n初始化 Kronos 预测器...")
-        predictor = KlinePredictor(model_name="NeoQuasar/Kronos-mini")
+        predictor = KlinePredictor(model_name="NeoQuasar/Kronos-small")
         print("✓ 预测器初始化成功")
         
         # 3. 进行预测
@@ -180,7 +180,7 @@ def test_market_data_integration():
                 
                 # 3. 使用预测器
                 print("\n初始化预测器...")
-                predictor = KlinePredictor(model_name="NeoQuasar/Kronos-mini")
+                predictor = KlinePredictor(model_name="NeoQuasar/Kronos-small")
                 
                 print("开始预测未来 60 根 K 线...")
                 result = predictor.predict(df, pred_len=60)
@@ -234,7 +234,7 @@ def test_batch_prediction():
         print(f"\n准备 {len(stocks)} 只股票的数据...")
         
         # 初始化预测器
-        predictor = KlinePredictor(model_name="NeoQuasar/Kronos-mini")
+        predictor = KlinePredictor(model_name="NeoQuasar/Kronos-small")
         
         results = {}
         for stock_code, stock_name in stocks:

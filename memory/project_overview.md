@@ -16,7 +16,7 @@ type: project
 - API Server: FastAPI，端口 8188
 - LLM: 阿里云 DashScope（qwen3.6-flash），情绪分析 max_tokens=500，Agent max_tokens=8000
 - 数据源: AKShare
-- K线预测模型: Kronos (NeoQuasar/Kronos-mini)
+- K线预测模型: Kronos (NeoQuasar/Kronos-small)
 
 ## 核心模块
 - `src/market_data/` — 行情、K线、财务、行业、估值、资金流向（AKShare封装）

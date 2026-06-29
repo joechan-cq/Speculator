@@ -65,7 +65,7 @@ class KlinePredictorTool(BaseTool):
         ),
     ]
     
-    def __init__(self, model_name: str = "NeoQuasar/Kronos-mini"):
+    def __init__(self, model_name: str = "NeoQuasar/Kronos-small"):
         """
         初始化 K 线预测工具
         
