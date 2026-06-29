@@ -90,10 +90,17 @@ class MarketDataTool(BaseTool):
         ),
         (
             "market_overview",
-            "获取市场概览数据",
+            "获取市场概览数据，包含市场情绪和熊市判断（is_bear_market）",
             "get_market_overview",
             {},
-            {"market_sentiment": "市场情绪", "exchange_rate": "汇率", "global_indices": "全球股指", "commodities": "大宗商品"}
+            {"market_sentiment": "市场情绪（含 is_bear_market 熊市标记）", "exchange_rate": "汇率", "global_indices": "全球股指", "commodities": "大宗商品"}
+        ),
+        (
+            "strong_stocks",
+            "获取当日强势股池，并统计各行业占比，返回占比最大行业及其股票列表，用于熊市对冲建仓选股",
+            "get_strong_stocks",
+            {},
+            {"top_industry": "强势股最多的行业名称", "industry_count": "该行业在强势股池中的数量", "total_count": "强势股池总数量", "stocks": "该行业的强势股列表（code/name/change_pct/reason）"}
         ),
         (
             "market_sentiment",
@@ -446,16 +453,92 @@ class MarketDataTool(BaseTool):
     # ============== 新增工具方法实现 ==============
     
     def get_market_overview(self) -> Dict[str, Any]:
-        """获取市场概览数据"""
+        """获取市场概览数据，并附加熊市判断"""
         try:
-            from ...market_data import get_market_overview
+            from ...market_data import get_market_overview, get_market_sentiment
             result = get_market_overview()
-            
+
+            # 附加熊市判断
+            if 'market_sentiment' not in result:
+                result['market_sentiment'] = {}
+            result['market_sentiment']['is_bear_market'] = None
+
+            try:
+                sentiment = get_market_sentiment()
+                rise_count = sentiment.get('rise_count', 0)
+                fall_count = sentiment.get('fall_count', 0)
+                total = rise_count + fall_count
+                rise_ratio = rise_count / total if total > 0 else 1.0
+
+                kline_data = self.market_data.get_kline(code='000001', period='daily', days=5)
+                bear_consecutive = False
+                bear_total_drop = False
+                if kline_data and len(kline_data) >= 3:
+                    recent3 = kline_data[-3:]
+                    closes = [d['close'] for d in recent3]
+                    bear_consecutive = closes[0] > closes[1] > closes[2]
+                    total_drop = (closes[2] - closes[0]) / closes[0] * 100
+                    bear_total_drop = total_drop < -3.0
+
+                result['market_sentiment']['is_bear_market'] = bear_consecutive and bear_total_drop and rise_ratio < 0.3
+                result['market_sentiment']['rise_ratio'] = round(rise_ratio, 3)
+                result['market_sentiment']['bear_signals'] = {
+                    'consecutive_down_3d': bear_consecutive,
+                    'total_drop_over_3pct': bear_total_drop,
+                    'rise_ratio_below_30pct': rise_ratio < 0.3,
+                }
+            except Exception as e:
+                logger.warning(f"熊市判断失败，is_bear_market 置为 None：{e}")
+
             logger.debug("市场概览数据获取成功")
             return result
-            
+
         except Exception as e:
             logger.error(f"获取市场概览失败：{e}")
+            return {"error": str(e)}
+
+    def get_strong_stocks(self) -> Dict[str, Any]:
+        """获取当日强势股池，统计行业占比，返回占比最大行业的股票"""
+        try:
+            import akshare as ak
+            from datetime import date
+            today = date.today().strftime('%Y%m%d')
+
+            df = ak.stock_zt_pool_strong_em(date=today)
+            if df is None or df.empty:
+                return {"error": "强势股池数据为空", "total_count": 0}
+
+            total_count = len(df)
+
+            # 统计各行业数量，取最多的行业
+            industry_counts = df['所属行业'].value_counts()
+            top_industry = str(industry_counts.index[0])
+            industry_count = int(industry_counts.iloc[0])
+
+            # 筛选该行业股票
+            industry_df = df[df['所属行业'] == top_industry]
+            stocks = [
+                {
+                    "code": str(row['代码']),
+                    "name": str(row['名称']),
+                    "change_pct": round(float(row['涨跌幅']), 2),
+                    "reason": str(row['入选理由']),
+                    "turnover_rate": round(float(row['换手率']), 2),
+                }
+                for _, row in industry_df.iterrows()
+            ]
+
+            logger.debug(f"强势股池获取成功：共 {total_count} 只，最强行业 {top_industry}（{industry_count} 只）")
+            return {
+                "top_industry": top_industry,
+                "industry_count": industry_count,
+                "total_count": total_count,
+                "industry_ratio": round(industry_count / total_count * 100, 1),
+                "stocks": stocks,
+            }
+
+        except Exception as e:
+            logger.error(f"获取强势股池失败：{e}")
             return {"error": str(e)}
     
     def get_market_sentiment(self) -> Dict[str, Any]:
