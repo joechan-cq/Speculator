@@ -239,6 +239,11 @@ def get_token_usage_logger(level: str = 'info') -> Logger:
     return get_logger('token_usage', level)
 
 
+def get_sub_agent_logger(level: str = 'debug') -> Logger:
+    """获取 AndroidSubAgent 专用日志记录器（输出到 sub_agent.log）"""
+    return get_logger('sub_agent', level)
+
+
 # 模块级别的快捷 logger
 collector_logger = get_collector_logger()
 market_data_logger = get_market_data_logger()

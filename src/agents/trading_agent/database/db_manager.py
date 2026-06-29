@@ -151,6 +151,20 @@ class TradingDBManager:
                 session.add(snapshot)
 
                 for i, pos in enumerate(positions):
+                    # pnl_pct 可能带 % 后缀，需剥离后转 float
+                    raw_pnl_pct = pos.get('pnl_pct')
+                    if isinstance(raw_pnl_pct, str):
+                        raw_pnl_pct = raw_pnl_pct.replace('%', '').strip()
+                    pnl_pct = float(raw_pnl_pct) if raw_pnl_pct not in (None, '') else None
+
+                    # market_value 为空时用 volume * current_price 补全
+                    market_value = pos.get('market_value')
+                    if market_value is None:
+                        vol = pos.get('volume')
+                        price = pos.get('current_price')
+                        if vol is not None and price is not None:
+                            market_value = float(vol) * float(price)
+
                     position = PnlPosition(
                         id=f"{snapshot_id}_{i}",
                         snapshot_id=snapshot_id,
@@ -159,8 +173,8 @@ class TradingDBManager:
                         volume=pos.get('volume'),
                         cost_price=pos.get('cost_price'),
                         current_price=pos.get('current_price'),
-                        market_value=pos.get('market_value'),
-                        pnl_pct=pos.get('pnl_pct'),
+                        market_value=market_value,
+                        pnl_pct=pnl_pct,
                         pnl_amount=pos.get('pnl_amount'),
                     )
                     session.add(position)

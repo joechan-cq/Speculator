@@ -257,9 +257,24 @@ class TradeHistoryTool(BaseTool):
         if self.db_manager is None:
             return {"success": False, "message": "数据库管理器未初始化"}
 
+        def _to_float(v):
+            """把 LLM 可能传来的百分比字符串（如 '-5.00%'）转为 float，已是数值则直接返回。"""
+            if v is None:
+                return None
+            if isinstance(v, str):
+                v = v.replace('%', '').strip()
+                return float(v) if v else None
+            return float(v)
+
         try:
             now = datetime.now()
             snapshot_id = f"pnl_{now.strftime('%Y%m%d%H%M%S')}{now.microsecond // 1000:03d}"
+
+            total_pnl_pct       = _to_float(total_pnl_pct)
+            total_pnl_amount    = _to_float(total_pnl_amount)
+            total_market_value  = _to_float(total_market_value)
+            cash_available      = _to_float(cash_available)
+            total_assets        = _to_float(total_assets)
 
             # LLM 有时会把 positions 序列化成 JSON 字符串传过来，需先反序列化
             if isinstance(positions, str):
