@@ -16,7 +16,7 @@ class PredictorService:
     
     def __init__(self):
         self.market_data = MarketData(enable_cache=False)
-        self.model_path = "/Users/joechan/.cache/huggingface/hub/models--NeoQuasar--Kronos-small/snapshots/901c26c1332695a2a8f243eb2f37243a37bea320"
+        self.model_path = "NeoQuasar/Kronos-small"
         self._predictor = None
     
     def _get_predictor(self) -> KlinePredictor:

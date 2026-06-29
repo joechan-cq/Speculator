@@ -25,83 +25,75 @@ except ImportError as e:
 # 获取日志记录器
 logger = get_predictor_logger()
 
+# 模型本地存储目录（项目根目录下的 hub_models 文件夹）
+HUB_MODELS_DIR = Path(__file__).parent.parent.parent / "hub_models"
+
+
+def _ensure_local_model(model_id: str) -> Path:
+    """确保模型已下载到 hub_models 目录，返回本地路径。
+
+    若 model_id 本身已是本地路径则直接返回，不尝试下载。
+    """
+    # 已经是本地路径，直接返回
+    candidate = Path(model_id)
+    if candidate.is_absolute() and candidate.exists():
+        return candidate
+
+    local_path = HUB_MODELS_DIR / model_id.replace("/", "--")
+    if not local_path.exists() or not any(local_path.iterdir()):
+        from huggingface_hub import snapshot_download
+        logger.info(f"正在下载模型 {model_id} 到 {local_path} ...")
+        snapshot_download(repo_id=model_id, local_dir=str(local_path))
+        logger.info(f"模型 {model_id} 下载完成")
+    return local_path
+
 
 class KlinePredictor:
     """K 线预测器"""
-    
-    def __init__(self, model_name: str = "NeoQuasar/Kronos-small", use_local: bool = False):
+
+    def __init__(self, model_name: str = "NeoQuasar/Kronos-small"):
         """
         初始化预测器
-        
+
         Args:
-            model_name: 模型名称（Hugging Face 路径）或本地路径
-            use_local: 是否使用本地路径（当 model_name 为本地路径时自动设为 True）
+            model_name: 模型名称（Hugging Face repo_id，如 'NeoQuasar/Kronos-mini'）
         """
         if not KRONOS_AVAILABLE:
             raise ImportError(
                 "Kronos 模型未安装。请运行：pip install torch transformers huggingface_hub"
             )
-        
-        # 检测是否为本地路径
-        if Path(model_name).exists():
-            use_local = True
-            logger.debug(f"检测到本地路径：{model_name}")
-        
-        logger.debug(f"初始化 K 线预测器，模型：{model_name}, 本地模式：{use_local}")
-        
+
+        logger.debug(f"初始化 K 线预测器，模型：{model_name}")
+
         self.model_name = model_name
-        self.use_local = use_local
         self.tokenizer = None
         self.model = None
         self.predictor = None
         self.max_context = None  # 将在 _load_model 中根据模型设置
-        
+
         self._load_model()
-    
+
     def _load_model(self):
-        """加载模型和分词器"""
+        """加载模型和分词器（始终从 hub_models 目录加载）"""
         try:
-            logger.debug("正在加载分词器...")
             # 根据模型选择对应的 tokenizer
             if "mini" in self.model_name.lower():
                 tokenizer_name = "NeoQuasar/Kronos-Tokenizer-2k"
                 self.max_context = 2048
             else:
-                # Kronos-small/base 使用 base tokenizer
                 tokenizer_name = "NeoQuasar/Kronos-Tokenizer-base"
                 self.max_context = 512
-            
-            # 使用本地路径或 HF Hub 加载
-            if self.use_local:
-                # 从本地路径加载 tokenizer
-                tokenizer_path = Path(self.model_name).parent / "models--NeoQuasar--Kronos-Tokenizer-base"
-                if not tokenizer_path.exists():
-                    # 尝试从缓存中查找
-                    import subprocess
-                    result = subprocess.run(
-                        ["find", str(Path.home() / ".cache/huggingface"), "-name", "*Kronos-Tokenizer-base*", "-type", "d"],
-                        capture_output=True, text=True
-                    )
-                    if result.stdout.strip():
-                        tokenizer_path = Path(result.stdout.strip().split('\n')[0])
-                    else:
-                        raise FileNotFoundError("无法找到 Kronos-Tokenizer-base")
-                
-                # 查找 snapshot 目录
-                snapshot_path = tokenizer_path / "snapshots"
-                if snapshot_path.exists():
-                    tokenizer_path = list(snapshot_path.iterdir())[0]
-                
-                self.tokenizer = KronosTokenizer.from_pretrained(str(tokenizer_path))
-                logger.debug(f"分词器加载成功（本地）：{tokenizer_path}")
-            else:
-                self.tokenizer = KronosTokenizer.from_pretrained(tokenizer_name)
-                logger.debug(f"分词器加载成功：{tokenizer_name}")
-            
+
+            logger.debug("正在加载分词器...")
+            tokenizer_path = _ensure_local_model(tokenizer_name)
+            self.tokenizer = KronosTokenizer.from_pretrained(str(tokenizer_path))
+            logger.debug(f"分词器加载成功：{tokenizer_path}")
+
             logger.debug(f"正在加载模型：{self.model_name}...")
-            self.model = Kronos.from_pretrained(self.model_name)
-            logger.debug(f"模型加载成功：{self.model_name}")
-            
+            model_path = _ensure_local_model(self.model_name)
+            self.model = Kronos.from_pretrained(str(model_path))
+            logger.debug(f"模型加载成功：{model_path}")
+
             # 创建预测器
             self.predictor = KronosPredictor(
                 self.model,
