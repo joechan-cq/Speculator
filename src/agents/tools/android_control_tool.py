@@ -180,11 +180,13 @@ class AndroidControlTool(BaseTool):
                     pass
                 self.controller = None
 
-        if self.controller is None or not self.controller.connected:
-            logger.warning("设备未连接，尝试自动连接...")
-            result = self.connect()
-            return result.get("success", False)
-        return True
+        # serial 对应的 controller 已存在，直接复用，不重新创建
+        if self.controller is not None:
+            return True
+
+        logger.info("设备未连接，正在建立连接...")
+        result = self.connect()
+        return result.get("success", False)
     
     def connect(self) -> Dict[str, Any]:
         """
