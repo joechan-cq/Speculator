@@ -28,7 +28,7 @@ market_data:
       financial_report: 604800
       default: 300
 predictor:
-  model_name: NeoQuasar/Kronos-mini
+  model_name: NeoQuasar/Kronos-small
   max_context: 2048
   default_pred_len: 30
   temperature: 1.0

@@ -136,7 +136,7 @@ def test_prediction_result_model():
             df=pred_df,
             stock_code="600519",
             stock_name="贵州茅台",
-            model_name="Kronos-mini",
+            model_name="Kronos-small",
             lookback=600,
             pred_len=30
         )

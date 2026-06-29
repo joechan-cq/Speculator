@@ -18,7 +18,7 @@ class PredictionResult:
     stock_code: str
     stock_name: str
     predict_time: datetime = field(default_factory=datetime.now)
-    model_name: str = "Kronos-mini"
+    model_name: str = "Kronos-small"
     
     # 预测参数
     lookback: int = 0  # 历史数据长度

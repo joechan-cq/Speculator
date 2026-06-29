@@ -51,7 +51,7 @@ config/
 
 | 配置项 | 默认值 | 说明 |
 |--------|--------|------|
-| `model_name` | `NeoQuasar/Kronos-mini` | 模型名称（Hugging Face 路径） |
+| `model_name` | `NeoQuasar/Kronos-small` | 模型名称（Hugging Face 路径） |
 | `max_context` | `2048` | 最大上下文长度 |
 | `default_pred_len` | `30` | 默认预测长度（天数） |
 | `temperature` | `1.0` | 采样温度（越高越随机，越低越确定） |

@@ -56,7 +56,7 @@ class KlinePredictor:
         初始化预测器
 
         Args:
-            model_name: 模型名称（Hugging Face repo_id，如 'NeoQuasar/Kronos-mini'）
+            model_name: 模型名称（Hugging Face repo_id，如 'NeoQuasar/Kronos-small'）
         """
         if not KRONOS_AVAILABLE:
             raise ImportError(
@@ -228,7 +228,7 @@ class KlinePredictor:
         return pd.Series(y_timestamp)
 
 
-def create_predictor(model_name: str = "NeoQuasar/Kronos-mini") -> KlinePredictor:
+def create_predictor(model_name: str = "NeoQuasar/Kronos-small") -> KlinePredictor:
     """
     创建预测器的工厂函数
     

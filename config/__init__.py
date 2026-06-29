@@ -82,7 +82,7 @@ class MarketDataConfig:
 @dataclass
 class PredictorConfig:
     """预测器配置"""
-    model_name: str = "NeoQuasar/Kronos-mini"
+    model_name: str = "NeoQuasar/Kronos-small"
     max_context: int = 2048
     default_pred_len: int = 30
     temperature: float = 1.0
@@ -243,7 +243,7 @@ class Config:
     def _load_predictor_config(self) -> PredictorConfig:
         """加载预测器配置"""
         return PredictorConfig(
-            model_name=self._get_nested(['predictor', 'model_name'], "NeoQuasar/Kronos-mini"),
+            model_name=self._get_nested(['predictor', 'model_name'], "NeoQuasar/Kronos-small"),
             max_context=self._get_nested(['predictor', 'max_context'], 2048),
             default_pred_len=self._get_nested(['predictor', 'default_pred_len'], 30),
             temperature=self._get_nested(['predictor', 'temperature'], 1.0),
