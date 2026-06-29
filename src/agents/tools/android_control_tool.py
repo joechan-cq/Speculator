@@ -112,6 +112,13 @@ class AndroidControlTool(BaseTool):
             {"success": "操作是否成功"}
         ),
         (
+            "hide_keyboard",
+            "尝试隐藏软键盘（发送 KEYCODE_ESCAPE）。注意：此方法不可靠，部分设备或输入法可能无效。调用一次即可，失败时不要重试，直接继续后续操作",
+            "hide_keyboard",
+            {},
+            {"success": "操作是否成功"}
+        ),
+        (
             "wait",
             "等待指定时间（秒）",
             "wait",
@@ -573,6 +580,24 @@ class AndroidControlTool(BaseTool):
             logger.error(f"按键操作失败：{e}")
             return {"error": f"按键失败：{str(e)}"}
     
+    def hide_keyboard(self) -> Dict[str, Any]:
+        """隐藏软键盘"""
+        try:
+            if not self._ensure_connected():
+                return {"error": "设备未连接"}
+
+            assert self.controller is not None, "设备控制器未初始化"
+
+            logger.debug("隐藏软键盘")
+            self.controller.hide_keyboard()
+
+            time.sleep(0.5)
+            return {"success": True, "message": "已隐藏软键盘"}
+
+        except Exception as e:
+            logger.error(f"隐藏键盘失败：{e}")
+            return {"error": f"隐藏键盘失败：{str(e)}"}
+
     def wait(self, seconds: float) -> Dict[str, Any]:
         """
         等待指定时间
