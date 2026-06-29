@@ -217,6 +217,8 @@ class LLMClient:
             message = response.choices[0].message
             usage = response.usage.model_dump() if response.usage else {}
 
+            thinking = getattr(message, 'reasoning_content', None) or ""
+
             if message.tool_calls:
                 logger.debug(f"LLM 返回工具调用：{len(message.tool_calls)} 个")
                 tool_calls = [
@@ -230,11 +232,11 @@ class LLMClient:
                     }
                     for tc in message.tool_calls
                 ]
-                return {"tool_calls": tool_calls, "usage": usage}
+                return {"tool_calls": tool_calls, "usage": usage, "thinking": thinking}
             else:
                 content = message.content or ""
                 logger.debug(f"LLM 返回文本，长度：{len(content)}")
-                return {"content": content, "usage": usage}
+                return {"content": content, "usage": usage, "thinking": thinking}
 
         except openai.APITimeoutError:
             logger.error("LLM 请求超时")

@@ -16,7 +16,9 @@ from typing import Any, Dict, List, Optional
 
 from ..llm_client import LLMClient, log_token_usage
 from ..tools.android_control_tool import AndroidControlTool
-from src.monitor.logger import agent_logger as logger
+from src.monitor.logger import get_sub_agent_logger
+
+logger = get_sub_agent_logger()
 
 
 _SYSTEM_PROMPT_BASE = """你是手机 APP 的设备操作助手。你接收的是**业务级任务**（如"进入持仓页面并返回持仓数据"、"市价买入 000063 2600 股"），你需要自主拆解为具体的截图/点击/输入操作序列来完成。
@@ -27,10 +29,27 @@ _SYSTEM_PROMPT_BASE = """你是手机 APP 的设备操作助手。你接收的�
 3. 操作后截图确认结果，必要时重试
 4. 所有操作完成后，输出纯文字结果摘要，不再调用任何工具
 
-## 特别注意事项
+## 强制规则（不可跳过）
+
+### 输入框填写：必须三步走
+每次向输入框填写内容，**无论输入框看起来是否为空**，都必须严格按以下顺序执行：
+1. `tap` 点击输入框使其聚焦
+2. `clear_input` 清空输入框中的原有内容
+3. `input_text` 输入实际需要的内容
+
+**禁止**在未执行 `clear_input` 的情况下直接 `input_text`，否则会在旧内容后追加导致数值错误。
+
+### 交易面板：必须先确认并切换委托方式
+进入买入/卖出交易面板后，在填写任何数据之前：
+1. 截图确认当前委托方式（市价 or 限价）
+2. 如果当前委托方式与目标不符，**点击目标委托方式的文字**（"市价"或"限价"）进行切换
+3. 截图确认切换成功后，再继续填写价格/数量
+
+**禁止**在未确认委托方式的情况下直接填写数据。
+
+## 其他注意事项
 - 如果连续 5 次操作未实现目标，结束此次任务，输出 "失败" 结果
 - 最多只能调用50次工具，超过后结束任务，输出 "失败" 结果
-- 清空输入框操作，需要使用 `clear_input` 工具
 
 ## 输出规范
 完成所有操作后，输出纯文字摘要（不再调用工具）：
@@ -202,8 +221,7 @@ class AndroidSubAgent:
             {"role": "user", "content": task},
         ]
         tools = self._get_openai_tools()
-        # 子 Agent 做机械 UI 操作，不需要 thinking，禁用以加快响应
-        call_kwargs = {"extra_body": {"thinking": {"type": "disabled"}}}
+        call_kwargs = {"extra_body": {"thinking": {"type": "enabled", "budget_tokens": 2000}}}
         logger.info(f"[AndroidSubAgent] 执行任务: {task}")
 
         for i in range(max_iterations):
@@ -219,6 +237,10 @@ class AndroidSubAgent:
                     session_id=session_id,
                 )
 
+            thinking = response.get("thinking", "")
+            if thinking:
+                logger.debug(f"[AndroidSubAgent] <thinking>\n{thinking}\n</thinking>")
+
             if "tool_calls" in response:
                 messages.append({
                     "role": "assistant",
@@ -227,8 +249,24 @@ class AndroidSubAgent:
                 })
                 for tc in response["tool_calls"]:
                     tool_name = tc["function"]["name"]
-                    logger.debug(f"[AndroidSubAgent] 调用: {tool_name}")
+                    raw_args = tc["function"]["arguments"]
+                    try:
+                        args_obj = json.loads(raw_args)
+                        # 截图 base64 太长，不打印
+                        args_obj.pop("screenshot_base64", None)
+                        args_display = json.dumps(args_obj, ensure_ascii=False)
+                    except Exception:
+                        args_display = raw_args
+                    logger.info(f"[AndroidSubAgent] 工具调用: {tool_name}  参数: {args_display}")
                     result = await self._call_tool(tool_name, tc["function"]["arguments"])
+                    # 截图结果不打印 base64
+                    try:
+                        result_obj = json.loads(result)
+                        result_obj.pop("screenshot_base64", None)
+                        result_display = json.dumps(result_obj, ensure_ascii=False)
+                    except Exception:
+                        result_display = result
+                    logger.info(f"[AndroidSubAgent] 工具结果: {tool_name}  {result_display}")
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],
