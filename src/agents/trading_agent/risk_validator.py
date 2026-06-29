@@ -139,9 +139,13 @@ class RiskValidator:
             logger.warning("止损检查：position_data 缺少 profit_loss 字段，SELL 方向跳过")
             return {'passed': True}
 
+        # SELL 方向本身就是止损操作，直接放行
+        if action == 'SELL':
+            return {'passed': True}
+
         profit_loss = float(position['profit_loss'])
 
-        # 如果亏损超过阈值，强制卖出
+        # 亏损超过阈值时，禁止继续买入
         if profit_loss < self.STOP_LOSS_THRESHOLD:
             return {
                 'passed': False,
