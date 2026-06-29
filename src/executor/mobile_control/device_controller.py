@@ -236,6 +236,10 @@ class DeviceController:
         for _ in range(max_chars):
             self.client.press_key(67)  # KEYCODE_DEL (Backspace)
 
+    def hide_keyboard(self):
+        """隐藏软键盘（KEYCODE_ESCAPE，不触发返回导航）"""
+        self.client.press_key(111)  # KEYCODE_ESCAPE
+
     def back(self):
         """返回操作"""
         self.client.press_key(4)  # KEYCODE_BACK
