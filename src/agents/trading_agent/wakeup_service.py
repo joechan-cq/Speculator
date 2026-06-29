@@ -126,6 +126,28 @@ class WakeupService:
                 session.commit()
                 logger.info(f"已注入今日盘后总结任务: {target}")
 
+    def _ensure_pre_market_scheduled(self) -> None:
+        """每天开盘前 (09:15) 注入一次盘前分析任务，幂等，跳过周末。"""
+        now = datetime.now()
+        if now.weekday() >= 5:
+            return
+        target = now.replace(hour=9, minute=15, second=0, microsecond=0)
+        if now >= target:
+            return
+        task_id = f"pre_market_{now.strftime('%Y%m%d')}"
+        with self.SessionLocal() as session:
+            exists = session.query(WakeupTask).filter(WakeupTask.task_id == task_id).first()
+            if not exists:
+                session.add(WakeupTask(
+                    task_id=task_id,
+                    symbol="",
+                    scheduled_time=target,
+                    wake_reason="pre_market_analysis",
+                    status="pending",
+                ))
+                session.commit()
+                logger.info(f"已注入今日盘前分析任务: {target}")
+
     async def _check_and_execute(self) -> None:
         """
         查询到期任务并原子 claim，防止重复执行。
@@ -134,6 +156,7 @@ class WakeupService:
         （单进程场景）。
         """
         self._ensure_daily_summary_scheduled()
+        self._ensure_pre_market_scheduled()
         now = datetime.now()
 
         with self.SessionLocal() as session:

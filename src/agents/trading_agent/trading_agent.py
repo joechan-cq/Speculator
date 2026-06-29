@@ -19,6 +19,7 @@ from .android_agent_tool import AndroidAgentTool
 from .risk_validator import RiskValidator
 from .trade_history_tool import TradeHistoryTool
 from .decision_tool import SubmitDecisionTool
+from .daily_memo_tool import DailyMemoTool
 
 from src.monitor.logger import agent_logger as logger
 
@@ -152,15 +153,33 @@ class TradingAgent(BaseAnalystAgent):
         except Exception as e:
             logger.warning(f"添加 AndroidAgentTool 失败：{e}")
         
-        # 添加 TradeHistoryTool
+        # 创建共享数据库实例（风控、备忘录复用同一连接池，避免 SQLite 锁竞争）
+        from .database import TradingDBManager
         try:
-            trade_history_tool = TradeHistoryTool()
+            shared_db = TradingDBManager()
+        except Exception as e:
+            logger.warning(f"初始化共享数据库失败：{e}")
+            shared_db = None
+
+        # 添加 TradeHistoryTool（复用 shared_db）
+        try:
+            trade_history_tool = TradeHistoryTool(db_manager=shared_db)
             merged_tools.append(trade_history_tool)
             self.trade_history_tool = trade_history_tool
             logger.debug("✅ 已添加 TradeHistoryTool 到 custom_tools")
         except Exception as e:
             logger.warning(f"添加 TradeHistoryTool 失败：{e}")
-        
+
+        # 添加 DailyMemoTool
+        self.daily_memo_tool: Optional[DailyMemoTool] = None
+        try:
+            daily_memo_tool = DailyMemoTool(db_manager=shared_db)
+            merged_tools.append(daily_memo_tool)
+            self.daily_memo_tool = daily_memo_tool
+            logger.debug("✅ 已添加 DailyMemoTool 到 custom_tools")
+        except Exception as e:
+            logger.warning(f"添加 DailyMemoTool 失败：{e}")
+
         super().__init__(
             llm_client=llm_client,
             max_iterations=max_iterations,
@@ -169,15 +188,13 @@ class TradingAgent(BaseAnalystAgent):
             mcp_servers=mcp_servers,
             custom_tools=merged_tools,
         )
-        
-        # 初始化风控校验器
+
+        # 初始化风控校验器（复用 shared_db）
         self.enable_risk_control = enable_risk_control
         self.risk_validator = None
         if enable_risk_control:
             try:
-                from .database import TradingDBManager
-                db_manager = TradingDBManager()
-                self.risk_validator = RiskValidator(db_manager)
+                self.risk_validator = RiskValidator(shared_db)
                 logger.debug("✅ 已初始化风控校验器")
             except Exception as e:
                 logger.warning(f"初始化风控校验器失败：{e}")
@@ -262,8 +279,15 @@ class TradingAgent(BaseAnalystAgent):
                 f"{len(history_data.get('pending_orders', []))} 个待确认订单"
             )
 
+            # 加载当日有效备忘录
+            daily_memos: List[Dict[str, Any]] = []
+            if self.daily_memo_tool and self.daily_memo_tool.db_manager:
+                daily_memos = self.daily_memo_tool.db_manager.get_valid_memos()
+                if daily_memos:
+                    logger.info(f"已加载 {len(daily_memos)} 条当日备忘")
+
             # 构建初始 prompt
-            initial_prompt = self._build_initial_prompt(symbol, history_data, wakeup_context)
+            initial_prompt = self._build_initial_prompt(symbol, history_data, wakeup_context, daily_memos)
             
             yield {
                 "type": "start",
@@ -291,6 +315,7 @@ class TradingAgent(BaseAnalystAgent):
         symbol: str,
         history_data: Dict[str, Any],
         wakeup_context: Optional[Dict[str, Any]] = None,
+        daily_memos: Optional[List[Dict[str, Any]]] = None,
     ) -> str:
         """
         构建初始 prompt
@@ -299,10 +324,12 @@ class TradingAgent(BaseAnalystAgent):
             symbol: 股票代码
             history_data: 历史数据（从 HistoryQuery.load_history_for_llm 获取）
             wakeup_context: 本次唤醒的上下文（来自 WakeupTask，仅 WAKEUP 触发时有值）
+            daily_memos: 当日有效备忘录列表
         """
         prompt_parts = []
 
         # WAKEUP 上下文（有则置顶，让 LLM 第一眼就知道本次唤醒的背景）
+        is_pre_market = wakeup_context and wakeup_context.get('wake_reason') == 'pre_market_analysis'
         if wakeup_context:
             wake_lines = ["【本次唤醒背景】"]
             if wakeup_context.get('wake_reason'):
@@ -311,7 +338,26 @@ class TradingAgent(BaseAnalystAgent):
                 wake_lines.append(f"- 上次市场状况：{wakeup_context['market_condition']}")
             if wakeup_context.get('action_plan'):
                 wake_lines.append(f"- 上次制定的行动计划：{wakeup_context['action_plan']}")
+            if is_pre_market:
+                wake_lines.append(
+                    "\n【盘前分析要求】\n"
+                    "当前为盘前唤醒，请在开始分析前依次完成：\n"
+                    "1. 调用 SmartNewsTool 查询各持仓股及关注标的的昨日和今日新闻\n"
+                    "2. 调用 SmartNewsTool 查询相关板块/市场整体新闻\n"
+                    "3. 将新闻关键结论（含对持仓的影响判断）通过 daily_memo_write_memo 记录，"
+                    "有效期选 today，便于今日后续会话复用\n"
+                    "完成以上步骤后再进行行情分析和交易决策。"
+                )
             prompt_parts.append("\n".join(wake_lines))
+
+        # 当日备忘录（置于唤醒背景之后，历史决策之前）
+        if daily_memos:
+            memo_lines = [f"【当日备忘录（{len(daily_memos)} 条）】"]
+            for m in daily_memos:
+                ts = (m.get('created_at') or '')[:16]
+                validity_label = "当日+次日" if m.get('validity') == 'today_and_tomorrow' else "当日"
+                memo_lines.append(f"- [{ts}]（{validity_label}）{m['content']}")
+            prompt_parts.append("\n".join(memo_lines))
 
         # 待确认订单（紧跟唤醒背景，优先级最高）
         pending_orders = history_data.get('pending_orders', [])
