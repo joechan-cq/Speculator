@@ -16,7 +16,7 @@ opencv-python>=4.8.0
 # akshare-one>=0.3.0
 
 # Python 3.9 使用 akshare
-akshare>=1.12.0
+akshare>=1.18.64
 
 # 数据处理
 pandas>=2.0.0
