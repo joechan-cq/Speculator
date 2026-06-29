@@ -3,13 +3,13 @@
 交易数据库操作管理器
 """
 from typing import Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timedelta, date as date_type
 import json
 
 from src.monitor.logger import agent_logger as logger
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
-from .models import Decision, RiskValidation, OrderStatus, PnlSnapshot, PnlPosition, DailySummary
+from .models import Decision, RiskValidation, OrderStatus, PnlSnapshot, PnlPosition, DailySummary, DailyMemo
 
 DEFAULT_DB_PATH = "data/trading_agent.sqlite"
 
@@ -339,6 +339,57 @@ class TradingDBManager:
                 return [s.to_dict() for s in q.all()]
         except Exception as e:
             logger.error(f"查询每日总结失败：{e}")
+            return []
+
+    # ========== 当日备忘录 ==========
+
+    def insert_daily_memo(self, content: str, validity: str = 'today') -> bool:
+        """写入一条备忘录"""
+        try:
+            now = datetime.now()
+            trade_date = now.strftime('%Y%m%d')
+            memo_id = f"memo_{now.strftime('%Y%m%d%H%M%S')}{now.microsecond:06d}"
+            with self.db.session_scope() as session:
+                session.add(DailyMemo(
+                    memo_id=memo_id,
+                    created_at=now,
+                    trade_date=trade_date,
+                    content=content,
+                    validity=validity,
+                ))
+            return True
+        except Exception as e:
+            logger.error(f"写入备忘录失败：{e}")
+            return False
+
+    def get_valid_memos(self) -> List[Dict[str, Any]]:
+        """返回当前仍有效的所有备忘录（按创建时间升序）"""
+        try:
+            today = date_type.today()
+            # 上一个交易日（跳过周末），用于 today_and_tomorrow 跨周末场景
+            prev = today - timedelta(days=1)
+            while prev.weekday() >= 5:  # 5=Saturday, 6=Sunday
+                prev -= timedelta(days=1)
+            today_str = today.strftime('%Y%m%d')
+            yesterday_str = prev.strftime('%Y%m%d')
+            with self.db.session_scope() as session:
+                rows = (
+                    session.query(DailyMemo)
+                    .filter(
+                        (
+                            (DailyMemo.validity == 'today') &
+                            (DailyMemo.trade_date == today_str)
+                        ) | (
+                            (DailyMemo.validity == 'today_and_tomorrow') &
+                            (DailyMemo.trade_date.in_([today_str, yesterday_str]))
+                        )
+                    )
+                    .order_by(DailyMemo.created_at)
+                    .all()
+                )
+                return [r.to_dict() for r in rows]
+        except Exception as e:
+            logger.error(f"查询备忘录失败：{e}")
             return []
 
     def close(self):

@@ -237,6 +237,28 @@ class DailySummary(Base):
         }
 
 
+class DailyMemo(Base):
+    """当日备忘录 — LLM 在会话中主动记录的跨会话观察和判断"""
+
+    __tablename__ = 'daily_memos'
+
+    memo_id    = Column(String,   primary_key=True, comment='备忘录唯一 ID')
+    created_at = Column(DateTime, nullable=False,   comment='记录时间')
+    trade_date = Column(String,   nullable=False, index=True, comment='交易日 YYYYMMDD')
+    content    = Column(Text,     nullable=False,   comment='备忘内容')
+    # 'today'：仅当日有效；'today_and_tomorrow'：当日及次日均有效
+    validity   = Column(String,   nullable=False, default='today', comment='有效期类型')
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            'memo_id':    self.memo_id,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'trade_date': self.trade_date,
+            'content':    self.content,
+            'validity':   self.validity,
+        }
+
+
 class OrderStatus(Base):
     """订单状态模型（记录决策产生的实际订单状态）"""
     
