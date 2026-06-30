@@ -76,6 +76,15 @@ class IndustryTool(BaseTool):
             },
             {"symbol": "股票代码", "industry": "所属行业名称"}
         ),
+        (
+            "industry_stocks",
+            "获取指定行业板块的成分股列表",
+            "get_industry_stocks",
+            {
+                "industry_name": {"type": "string", "description": "行业名称（如 '半导体'、'银行'），需与板块排行中的名称一致"},
+            },
+            {"industry_name": "行业名称", "count": "股票数量", "stocks": "成分股列表（code/name/change_pct/price）"}
+        ),
     ]
     
     def __init__(self):
@@ -276,3 +285,34 @@ class IndustryTool(BaseTool):
         except Exception as e:
             logger.error(f"查询股票 {symbol} 所属行业失败：{e}")
             return {"error": str(e), "symbol": symbol}
+
+    def get_industry_stocks(self, industry_name: str) -> Dict[str, Any]:
+        """获取指定行业板块的成分股列表"""
+        try:
+            import akshare as ak
+            logger.debug(f"获取行业 {industry_name} 成分股")
+            df = ak.stock_board_industry_cons_em(symbol=industry_name)
+            if df is None or df.empty:
+                return {"error": f"未找到行业 {industry_name} 的成分股", "industry_name": industry_name}
+
+            stocks = []
+            for _, row in df.iterrows():
+                try:
+                    stocks.append({
+                        "code": str(row.get("代码", "")),
+                        "name": str(row.get("名称", "")),
+                        "price": float(row.get("最新价", 0) or 0),
+                        "change_pct": float(row.get("涨跌幅", 0) or 0),
+                    })
+                except Exception:
+                    continue
+
+            logger.debug(f"行业 {industry_name} 共 {len(stocks)} 只成分股")
+            return {
+                "industry_name": industry_name,
+                "count": len(stocks),
+                "stocks": stocks,
+            }
+        except Exception as e:
+            logger.error(f"获取行业成分股失败：{e}")
+            return {"error": str(e), "industry_name": industry_name}

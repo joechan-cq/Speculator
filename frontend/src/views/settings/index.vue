@@ -252,7 +252,7 @@ const agentTypes = [
     key: 'stock_analyst',
     apiType: 'stock-analyst',
     label: '个股分析 Agent',
-    hint: '用于单只股票深度分析，需要较强推理能力。',
+    hint: '用于单只股票深度分析和推荐选股，需要较强推理能力。',
     modelHint: '推荐 deepseek-v3 / deepseek-r1 等具备长文本推理能力的模型。',
     tokenHint: '单次响应最大输出长度（建议 4000+）',
   },
