@@ -32,6 +32,12 @@ const routes = [
         meta: { title: 'AI 股票分析', icon: 'ChatDotRound' }
       },
       {
+        path: '/stock-recommend',
+        name: 'StockRecommend',
+        component: () => import('@/views/stock-recommend/index.vue'),
+        meta: { title: '推荐选股', icon: 'StarFilled' }
+      },
+      {
         path: '/trading-agent-test',
         name: 'TradingAgentTest',
         component: () => import('@/views/trading-agent-test/index.vue'),

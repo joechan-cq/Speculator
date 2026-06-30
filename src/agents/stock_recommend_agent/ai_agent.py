@@ -1,0 +1,79 @@
+"""
+推荐选股 Agent
+基于多因子评分，从候选池中筛选短线波段标的
+"""
+from typing import Optional, List
+
+from ..base_analyst_agent import BaseAnalystAgent
+from ..llm_client import LLMClient
+from .prompts import STOCK_RECOMMEND_PROMPT
+
+from src.monitor.logger import agent_logger as logger
+
+
+class StockRecommendAgent(BaseAnalystAgent):
+    """推荐选股 Agent"""
+
+    name = "stock_recommend_agent"
+    description = "多因子推荐选股 Agent，支持指定行业或全市场推荐"
+    system_prompt = STOCK_RECOMMEND_PROMPT
+    max_iterations_default = 30
+
+    def __init__(
+        self,
+        llm_client: Optional[LLMClient] = None,
+        max_iterations: Optional[int] = None,
+        enable_cache: bool = True,
+        enable_mcp: Optional[bool] = None,
+        mcp_servers: Optional[List[str]] = None,
+    ):
+        if max_iterations is None:
+            max_iterations = self.max_iterations_default
+        super().__init__(
+            llm_client=llm_client,
+            max_iterations=max_iterations,
+            enable_cache=enable_cache,
+            enable_mcp=enable_mcp,
+            mcp_servers=mcp_servers,
+        )
+
+    def _build_task(self, industry: str = "", exclude_kechuangban: bool = False) -> str:
+        kechuangban_note = "**注意：排除科创板（代码以 688 开头的股票）。**\n\n" if exclude_kechuangban else ""
+
+        per_stock_steps = """\
+对每只候选股依次调用（控制在 8 只以内，优先选当日成交额 > 5000 万、涨幅靠前的）：
+   a. `market_data_get_main_force_flow(target_type='stock', symbol=...)` — 主力资金净流入（35分维度）
+   b. `kline_predictor_quick_predict(symbol=...)` — Kronos 量化预测方向（15分维度，down 则直接否决）
+   c. `market_data_get_margin_data(symbol=...)` — 融资融券余额占比（否决条件：>8% 跳过）
+   d. `valuation_get_metrics(symbol=...)` — PE/PB 估值分位（5分维度）
+   e. `smart_news_get_stock_news(symbol=...)` — 近期新闻情绪（10分维度）"""
+
+        if industry:
+            return f"""{kechuangban_note}请对 **{industry}** 行业进行推荐选股分析。
+
+步骤：
+1. `market_data_get_sector_rank(rank_type='fund_flow')` — 确认 {industry} 行业的资金流向排名（板块资金25分维度）
+2. `industry_get_industry_stocks(industry_name='{industry}')` — 获取全部成分股及各股当日 change_pct
+3. 一票否决过滤：排除 ST、股价 < 2 元
+4. 根据所有成分股的 change_pct 排序，计算每只候选股在行业内的涨幅百分位排名（行业内排名10分维度）
+5. {per_stock_steps}
+6. 按评分规则打分，输出 Top 5 推荐及市场研判。"""
+        else:
+            return f"""{kechuangban_note}请进行**全市场**推荐选股分析。
+
+步骤：
+1. `market_data_get_market_overview()` — 了解市场整体状态（含熊市判断），如当前为下行趋势则直接输出观望建议
+2. `market_data_get_sector_rank(rank_type='fund_flow')` — 获取资金净流入 Top 3 行业（板块资金25分维度）
+3. `industry_get_industry_stocks(industry_name=...)` — 取资金流入排名第1的行业全部成分股及各股 change_pct
+4. 一票否决过滤：排除 ST、股价 < 2 元
+5. 根据所有成分股的 change_pct 排序，计算每只候选股在行业内的涨幅百分位排名（行业内排名10分维度）
+6. {per_stock_steps}
+7. 按评分规则打分，输出 Top 5 推荐及市场研判。"""
+
+    async def recommend_stream(self, industry: str = "", exclude_kechuangban: bool = False):
+        """流式推荐选股"""
+        task = self._build_task(industry=industry, exclude_kechuangban=exclude_kechuangban)
+        system_message = self._build_system_message()
+        logger.info(f"开始推荐选股，行业：{industry or '全市场'}，排除科创板：{exclude_kechuangban}")
+        async for event in self.execute_stream(task, system_prompt=system_message):
+            yield event

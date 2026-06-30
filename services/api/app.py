@@ -21,6 +21,7 @@ from services.api.routes.agent_logs import router as agent_logs_router
 from services.api.routes.llm_debug import router as llm_debug_router
 from services.api.routes.daily_reports import router as daily_reports_router
 from services.api.routes.trading import router as trading_router
+from services.api.routes.stock_recommend import router as stock_recommend_router
 from services.api.routes.websocket import websocket_endpoint
 from src.monitor.logger import services_logger
 import asyncio
@@ -56,6 +57,7 @@ app.include_router(agent_logs_router, prefix="/api")
 app.include_router(llm_debug_router, prefix="/api")
 app.include_router(daily_reports_router, prefix="/api")
 app.include_router(trading_router, prefix="/api")
+app.include_router(stock_recommend_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws")(websocket_endpoint)
