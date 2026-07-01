@@ -880,17 +880,13 @@ class MarketDataTool(BaseTool):
             latest = records[0]
             margin_balance = latest["margin_balance"]
 
-            # 计算融资占流通市值比（需要流通市值）
+            # 计算融资占流通市值比
             margin_ratio = None
             risk_level = "未知"
             try:
-                stock = Stock(symbol, self.market_data)
-                info = stock.info(use_cache=True)
-                quote = stock.quote(use_cache=True)
-                circ_shares = getattr(info, "circulating_shares", 0) or 0
-                price = getattr(quote, "current_price", 0) or 0
-                if circ_shares > 0 and price > 0:
-                    circ_market_cap = circ_shares * price
+                from ...market_data.fundamental_data import get_circulating_market_cap
+                circ_market_cap = get_circulating_market_cap(symbol)
+                if circ_market_cap and circ_market_cap > 0:
                     margin_ratio = round(margin_balance / circ_market_cap * 100, 2)
                     if margin_ratio > 8:
                         risk_level = "高杠杆风险（>8%）"

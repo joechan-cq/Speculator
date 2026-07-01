@@ -124,6 +124,7 @@ class DataCache:
     
     def get(self, key: str) -> Optional[Any]:
         """获取缓存"""
+        key = self._safe_filename(key)
         with self._lock:
             entry = self._cache.get(key)
             
@@ -141,6 +142,7 @@ class DataCache:
     
     def set(self, key: str, data: Any, ttl: int):
         """设置缓存"""
+        key = self._safe_filename(key)
         with self._lock:
             if len(self._cache) >= self.config.MAX_CACHE_SIZE:
                 self._cleanup_oldest(100)
@@ -176,10 +178,15 @@ class DataCache:
         for key, _ in sorted_entries[:count]:
             del self._cache[key]
     
+    @staticmethod
+    def _safe_filename(key: str) -> str:
+        """将 cache key 转为 Windows 安全的文件名（替换不合法字符）"""
+        return key.replace(':', '_').replace('/', '_').replace('\\', '_').replace('*', '_').replace('?', '_').replace('"', '_').replace('<', '_').replace('>', '_').replace('|', '_')
+
     def _save_to_disk(self, key: str, entry: CacheEntry):
         """持久化到磁盘"""
         try:
-            cache_file = self.config.CACHE_DIR / f"{key}.json"
+            cache_file = self.config.CACHE_DIR / f"{self._safe_filename(key)}.json"
             data = {
                 'data': entry.data,
                 'created_at': entry.created_at,
@@ -200,7 +207,9 @@ class DataCache:
                 try:
                     with open(cache_file, 'r', encoding='utf-8') as f:
                         data = json.load(f, object_hook=custom_json_decoder)
-                    
+
+                    # 文件名中 _ 可能是原始 key 里的 :，也可能本来就是 _
+                    # 直接用文件名作 key（存取都用安全 key）
                     key = cache_file.stem
                     entry = CacheEntry(
                         data=data['data'],

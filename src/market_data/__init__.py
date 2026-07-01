@@ -145,27 +145,25 @@ class MarketData:
         today = datetime.now().strftime('%Y%m%d')
         cache_key = f"kline:{code}:{period}:{days}"
         
-        # 对于日线数据，检查最后一条数据的日期
-        if period in ['daily', 'day']:
-            try:
-                # 先获取一次数据检查日期（不缓存）
-                temp_list = _fetch_kline()
-                if temp_list and len(temp_list) > 0:
-                    last_date = temp_list[-1].get('date', '')
-                    if last_date == today:
-                        # 包含当日数据，缩短缓存时间
-                        base_ttl = 60
-                        print(f"⚠️ K 线数据包含当日行情，缓存 {base_ttl} 秒")
-            except Exception as e:
-                # 检查失败，使用默认 TTL
-                pass
-        
-        return self.cache_manager.get_or_set(
-            cache_key,
-            _fetch_kline,
-            ttl=base_ttl,
-            use_cache=use_cache
-        )
+        # 对于日线数据，检查最后一条数据的日期，决定 TTL
+        # 先查内存缓存，命中则直接返回，避免重复拉取
+        cached = self.cache_manager.get(cache_key)
+        if cached is not None:
+            return cached
+
+        # 拉取一次数据，同时用于日期检查和缓存存储
+        try:
+            fetched = _fetch_kline()
+        except Exception:
+            return []
+
+        if period in ['daily', 'day'] and fetched:
+            last_date = fetched[-1].get('date', '')
+            if last_date == today:
+                base_ttl = 60
+
+        self.cache_manager.set(cache_key, fetched, ttl=base_ttl)
+        return fetched
     
     def get_kline_by_date(
         self, 

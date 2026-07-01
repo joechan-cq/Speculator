@@ -52,26 +52,28 @@ class StockRecommendAgent(BaseAnalystAgent):
    f. `smart_news_get_stock_news(symbol=...)` — 近期新闻情绪（5分维度）"""
 
         if industry:
-            return f"""{kechuangban_note}请对 **{industry}** 行业进行推荐选股分析。
+            return f"""{kechuangban_note}请对 **{industry}** 行业进行推荐选股分析。**严格按以下步骤执行，不得跳步或扩展到其他行业。**
 
 步骤：
 1. `market_data_get_sector_rank(rank_type='fund_flow')` — 确认 {industry} 行业的资金流向排名（板块资金25分维度）
 2. `industry_get_industry_stocks(industry_name='{industry}')` — 获取全部成分股及各股当日 change_pct
-3. 一票否决过滤：排除 ST、股价 < 2 元
+3. 一票否决过滤：排除名称含 ST、股价 < 2 元。按当日成交额降序，**取前5只**作为最终候选股，不再扩展行业
 4. 根据所有成分股的 change_pct 排序，计算每只候选股在行业内的涨幅百分位排名（行业内排名10分维度）
 5. {per_stock_steps}
-6. 按评分规则打分，输出 Top 5 推荐及市场研判。"""
+6. **完成上述工具调用后，立即打分并输出 Top 3 推荐及市场研判，不再调用任何工具。**"""
         else:
-            return f"""{kechuangban_note}请进行**全市场**推荐选股分析。
+            return f"""{kechuangban_note}请进行**全市场**推荐选股分析。**严格按以下步骤执行，只允许分析1个行业，不得扩展。**
 
 步骤：
 1. `market_data_get_market_overview()` — 了解市场整体状态（含熊市判断），如当前为下行趋势则直接输出观望建议
-2. `market_data_get_sector_rank(rank_type='fund_flow')` — 获取资金净流入 Top 3 行业（板块资金25分维度）
-3. `industry_get_industry_stocks(industry_name=...)` — 取资金流入排名第1的行业全部成分股及各股 change_pct
-4. 一票否决过滤：排除 ST、股价 < 2 元
+2. `market_data_get_sector_rank(rank_type='fund_flow')` — 获取资金净流入排行，**记录排名第1和第2的行业名称备用**
+3. `industry_get_industry_stocks(industry_name=<排名第1的行业>)` — 获取成分股
+   - 若过滤后候选股 **< 1 只**，则改为调用 `industry_get_industry_stocks(industry_name=<排名第2的行业>)`
+   - **只允许这一次换行业，之后不得再调用其他行业的成分股接口**
+4. 一票否决过滤：排除名称含 ST、股价 < 2 元。按当日成交额降序，**取前5只**作为最终候选股
 5. 根据所有成分股的 change_pct 排序，计算每只候选股在行业内的涨幅百分位排名（行业内排名10分维度）
 6. {per_stock_steps}
-7. 按评分规则打分，输出 Top 5 推荐及市场研判。"""
+7. **完成上述工具调用后，立即打分并输出 Top 3 推荐及市场研判，不再调用任何工具。**"""
 
     async def recommend_stream(self, industry: str = "", exclude_kechuangban: bool = False):
         """流式推荐选股"""

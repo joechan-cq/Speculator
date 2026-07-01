@@ -6,6 +6,7 @@ Fundamental Data Service
 
 import akshare as ak
 import pandas as pd
+import requests
 import time
 from typing import Dict, Any, List, Optional
 
@@ -20,6 +21,33 @@ _quote_cache: Dict[str, Any] = {
 }
 _QUOTE_CACHE_TTL = 300.0     # 缓存 5 分钟
 _SOURCE_COOLDOWN  = 120.0    # 某源失败后，120 秒内跳过
+
+
+def get_circulating_market_cap(symbol: str) -> Optional[float]:
+    """
+    获取单只股票的流通市值（元）。
+    直接调用东方财富行情 API，比 stock_individual_info_em 更稳定。
+    """
+    # 判断市场前缀：6xx/5xx → 沪市(1)，其他 → 深市(0)
+    market = "1" if symbol.startswith(("6", "5")) else "0"
+    try:
+        resp = requests.get(
+            "https://push2.eastmoney.com/api/qt/stock/get",
+            params={
+                "ut": "fa5fd1943c7b386f172d6893dbfba10b",
+                "fltt": "2",
+                "invt": "2",
+                "fields": "f117",   # f117 = 流通市值
+                "secid": f"{market}.{symbol}",
+            },
+            timeout=5,
+        )
+        data = resp.json().get("data") or {}
+        val = data.get("f117")
+        return float(val) if val else None
+    except Exception as e:
+        logger.debug(f"获取流通市值失败 {symbol}：{e}")
+        return None
 
 
 def _get_em_df() -> Optional[pd.DataFrame]:
