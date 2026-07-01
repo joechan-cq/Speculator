@@ -32,7 +32,10 @@ class SystemInitializer:
         
         try:
             db = get_database(config.database.path)
-            
+
+            # 触发所有模型注册到 Base.metadata
+            from src.storage.agent_session import AgentSessionLog, AgentSessionEvent  # noqa: F401
+
             # 使用 SQLAlchemy ORM 初始化所有表
             db.init_tables()
             
