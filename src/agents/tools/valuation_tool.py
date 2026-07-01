@@ -141,7 +141,7 @@ class ValuationTool(BaseTool):
                 "analysis": self._analyze_pe_percentile(percentile)
             }
             
-            logger.debug(f"股票 {symbol} PE 分位点计算成功：{percentile.get('percentile', 0):.2f}%")
+            logger.debug(f"股票 {symbol} PE 分位点计算成功：{percentile.get('percentile') or 0:.2f}%")
             return result
             
         except Exception as e:
