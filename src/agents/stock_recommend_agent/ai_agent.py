@@ -41,12 +41,15 @@ class StockRecommendAgent(BaseAnalystAgent):
         kechuangban_note = "**注意：排除科创板（代码以 688 开头的股票）。**\n\n" if exclude_kechuangban else ""
 
         per_stock_steps = """\
-对每只候选股依次调用（控制在 8 只以内，优先选当日成交额 > 5000 万、涨幅靠前的）：
-   a. `market_data_get_main_force_flow(target_type='stock', symbol=...)` — 主力资金净流入（35分维度）
-   b. `kline_predictor_quick_predict(symbol=...)` — Kronos 量化预测方向（15分维度，down 则直接否决）
-   c. `market_data_get_margin_data(symbol=...)` — 融资融券余额占比（否决条件：>8% 跳过）
-   d. `valuation_get_metrics(symbol=...)` — PE/PB 估值分位（5分维度）
-   e. `smart_news_get_stock_news(symbol=...)` — 近期新闻情绪（10分维度）"""
+对每只候选股依次调用（控制在 8 只以内，优先选当日成交额 > 5000 万的）：
+   a. `market_data_get_kline(symbol=..., period='daily', days=60)` — 获取60日K线，**一次调用同时用于**：
+      - 计算近5日累计涨幅（若 > 15% 直接否决，追高风险）
+      - 计算 MA5/MA10/MA20，判断当前价是否处于回踩均线企稳区间（优先选回踩均线而非当日领涨的股票）
+   b. `kline_predictor_quick_predict(symbol=...)` — Kronos 量化预测（15分维度，down 直接否决；工具自行获取数据，无需重传K线）
+   c. `market_data_get_main_force_flow(target_type='stock', symbol=...)` — 主力资金净流入（40分维度）
+   d. `market_data_get_margin_data(symbol=...)` — 融资融券余额占比（否决条件：>8% 跳过）
+   e. `valuation_get_metrics(symbol=...)` — PE/PB 估值分位（5分维度）
+   f. `smart_news_get_stock_news(symbol=...)` — 近期新闻情绪（5分维度）"""
 
         if industry:
             return f"""{kechuangban_note}请对 **{industry}** 行业进行推荐选股分析。
