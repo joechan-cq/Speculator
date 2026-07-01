@@ -114,7 +114,7 @@ class MarketDataTool(BaseTool):
             "获取板块排行榜",
             "get_sector_rank",
             {
-                "rank_type": {"type": "string", "enum": ["rise", "fall", "fund_flow"], "description": "排行榜类型（rise=涨幅，fall=跌幅，fund_flow=资金流）"},
+                "rank_type": {"type": "string", "enum": ["rise", "fall"], "description": "排行榜类型（rise=涨幅，fall=跌幅）"},
                 "top_n": {"type": "integer", "description": "返回前 N 个", "default": 10},
             },
             {"rank_type": "排行榜类型", "sectors": "板块列表"}
