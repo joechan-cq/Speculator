@@ -31,13 +31,17 @@ class SystemInitializer:
         services_logger.info("开始初始化数据库表结构...")
         
         try:
-            db = get_database(config.database.path)
-
             # 触发所有模型注册到 Base.metadata
+            from src.storage.task import SentimentTaskConfig, SentimentTaskLog, CollectorTaskConfig, DailyReportConfig, DailyReport, DailyReportLog  # noqa: F401
             from src.storage.agent_session import AgentSessionLog, AgentSessionEvent  # noqa: F401
 
-            # 使用 SQLAlchemy ORM 初始化所有表
+            # 初始化主数据库（speculator.db）
+            db = get_database(config.database.path)
             db.init_tables()
+
+            # 初始化 app.db（agent session log 使用的数据库）
+            app_db = get_database()
+            app_db.init_tables()
             
             services_logger.info("✓ 数据库表初始化完成")
             services_logger.debug(f"数据库路径：{config.database.path}")
