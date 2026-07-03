@@ -8,15 +8,11 @@ from .logger import (
     get_collector_logger,
     get_market_data_logger,
     get_storage_logger,
-    get_mobile_control_logger,
-    get_system_logger,
     get_predictor_logger,
     collector_logger,
     market_data_logger,
     storage_logger,
-    mobile_control_logger,
-    system_logger,
-    predictor_logger
+    predictor_logger,
 )
 
 from .system_monitor import (
@@ -39,14 +35,10 @@ __all__ = [
     'get_collector_logger',
     'get_market_data_logger',
     'get_storage_logger',
-    'get_mobile_control_logger',
-    'get_system_logger',
     'get_predictor_logger',
     'collector_logger',
     'market_data_logger',
     'storage_logger',
-    'mobile_control_logger',
-    'system_logger',
     'predictor_logger',
     # 系统监控相关
     'update_heartbeat',

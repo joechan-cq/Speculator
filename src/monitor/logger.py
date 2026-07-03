@@ -204,15 +204,6 @@ def get_storage_logger(level: str = 'info') -> Logger:
     return get_logger('storage', level)
 
 
-def get_mobile_control_logger(level: str = 'info') -> Logger:
-    """获取移动端控制模块日志记录器"""
-    return get_logger('mobile_control', level)
-
-
-def get_system_logger(level: str = 'info') -> Logger:
-    """获取系统日志记录器"""
-    return get_logger('system', level)
-
 
 def get_predictor_logger(level: str = 'info') -> Logger:
     """获取预测模块日志记录器"""
@@ -248,12 +239,9 @@ def get_sub_agent_logger(level: str = 'debug') -> Logger:
 collector_logger = get_collector_logger()
 market_data_logger = get_market_data_logger()
 storage_logger = get_storage_logger()
-mobile_control_logger = get_mobile_control_logger()
-system_logger = get_system_logger()
 predictor_logger = get_predictor_logger()
 services_logger = get_services_logger()
 sentiment_logger = get_sentiment_logger()
 agent_logger = get_agent_logger()
 token_usage_logger = get_token_usage_logger()
-daily_report_logger = get_logger('daily_report')
 daily_report_task_logger = get_logger('daily_report_task')
