@@ -123,11 +123,14 @@ class SimpleTaskScheduler:
                     await asyncio.sleep(self.check_interval)
         services_logger.info("调度器 _run while 循环正常结束（running=False）")
 
-    def _is_task_running(self, task_id: int) -> bool:
+    def _is_task_running(self, task_id: int, task_type: str = "") -> bool:
         try:
-            # Celery-based tasks (collector/sentiment) write task:config:status:{id}
-            # BaseTask subclasses (DailyReportTask) write task:status:{id}
-            for key in (f"task:config:status:{task_id}", f"task:status:{task_id}"):
+            keys = [f"task:config:status:{task_id}"]
+            if task_type:
+                keys.append(f"task:status:{task_type}:{task_id}")
+            else:
+                keys.append(f"task:status:{task_id}")
+            for key in keys:
                 data = redis_client.get(key)
                 if data and json.loads(str(data)).get('status') == 'running':
                     return True
@@ -160,7 +163,7 @@ class SimpleTaskScheduler:
                 SentimentTaskConfig.next_run != None,  # noqa: E711
                 SentimentTaskConfig.next_run <= now,
             ).all():
-                if self._is_task_running(task.id):  # type: ignore[arg-type]
+                if self._is_task_running(task.id, "sentiment"):  # type: ignore[arg-type]
                     continue
                 new_next_run = _calc_next_run(str(task.cron_expression))
                 session.execute(
@@ -180,7 +183,7 @@ class SimpleTaskScheduler:
                 CollectorTaskConfig.next_run != None,  # noqa: E711
                 CollectorTaskConfig.next_run <= now,
             ).all():
-                if self._is_task_running(task.id):  # type: ignore[arg-type]
+                if self._is_task_running(task.id, "collector"):  # type: ignore[arg-type]
                     continue
                 new_next_run = _calc_next_run(str(task.cron_expression))
                 session.execute(
@@ -199,7 +202,7 @@ class SimpleTaskScheduler:
                 DailyReportConfig.next_run != None,  # noqa: E711
                 DailyReportConfig.next_run <= now,
             ).all():
-                if self._is_task_running(task.id):  # type: ignore[arg-type]
+                if self._is_task_running(task.id, "daily_report"):  # type: ignore[arg-type]
                     continue
                 new_next_run = _calc_next_run(str(task.cron_expression))
                 session.execute(

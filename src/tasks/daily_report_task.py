@@ -20,7 +20,7 @@ class DailyReportTask(BaseTask):
         super().__init__(
             task_id=task_id,
             name=name,
-            task_type=TaskType.CUSTOM,
+            task_type=TaskType.DAILY_REPORT,
             config=config_data,
             enabled=enabled
         )
