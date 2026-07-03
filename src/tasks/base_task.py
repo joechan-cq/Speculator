@@ -14,10 +14,11 @@ from src.monitor.logger import services_logger
 
 class TaskType(str, Enum):
     """任务类型枚举"""
-    COLLECTOR = "collector"  # 新闻采集
-    SENTIMENT = "sentiment"  # 情绪分析
-    PREDICTOR = "predictor"  # 预测
-    CUSTOM = "custom"  # 自定义
+    COLLECTOR = "collector"      # 新闻采集
+    SENTIMENT = "sentiment"      # 情绪分析
+    DAILY_REPORT = "daily_report"  # 日报生成
+    PREDICTOR = "predictor"      # 预测
+    CUSTOM = "custom"            # 自定义
 
 
 class TaskStatus(str, Enum):
@@ -86,8 +87,8 @@ class BaseTask(ABC):
                 **kwargs
             }
             
-            # 存储到 Redis
-            key = f"task:status:{self.task_id}"
+            # 存储到 Redis（key 含 task_type 防止不同类型的同 ID 互相覆盖）
+            key = f"task:status:{self.task_type.value}:{self.task_id}"
             redis_client.setex(
                 key,
                 3600,  # 1 小时后过期

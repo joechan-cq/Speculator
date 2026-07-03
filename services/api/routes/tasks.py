@@ -78,9 +78,9 @@ async def get_all_tasks():
                 else:
                     continue
                 
-                # 从 Redis 获取实时运行状态
+                # 从 Redis 获取实时运行状态（key 含 task_type 防止不同类型同 ID 冲突）
                 try:
-                    redis_key = f"task:status:{task_dict['id']}"
+                    redis_key = f"task:status:{task_dict['task_type']}:{task_dict['id']}"
                     redis_data = redis_client.get(redis_key)
                     if redis_data:
                         status_info = json.loads(str(redis_data))
@@ -184,7 +184,7 @@ async def start_task(task_id: str):
     
     # 从 Redis 检查实时状态
     try:
-        redis_key = f"task:status:{tid}"
+        redis_key = f"task:status:{task_type}:{tid}"
         redis_data = redis_client.get(redis_key)
         if redis_data:
             status_info = json.loads(str(redis_data))
