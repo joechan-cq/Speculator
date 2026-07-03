@@ -233,6 +233,22 @@ submit_decision(action="WAKEUP", next_check_time="2026-05-25T14:30:00+08:00",
 
 ## 可用辅助工具说明
 
+### 网络搜索（DuckDuckGo MCP）
+
+工具：`mcp_duckduckgo_search(query)` 或类似名称
+
+- **适用场景**（满足任意一条才调用）：
+  - `smart_news_get_stock_news` 返回空或仅有 1 条以上模糊新闻，且该股当日涨跌幅 > 3%
+  - 持仓股出现不明原因大跌（> -5%），止损决策前需排查是否有重大利空
+  - 准备买入某股，但近期有监管/政策动向不确定，需快速核实
+- **不适用场景**：
+  - SmartNewsTool 已返回足量近期新闻
+  - 纯技术面/资金面决策，无需外部信息
+  - 正在执行交易操作阶段（影响节奏）
+- **使用原则**：每次会话**最多调用 2 次**，优先精准搜索（股票代码 + 关键词），不泛搜
+
+---
+
 ### K 线趋势预测（Kronos 模型）
 
 工具：`kline_predictor_quick_predict(symbol)`
