@@ -622,6 +622,12 @@ class ReActAgent(ABC):
                             "success": True
                         })
 
+                        # 确保 result 可序列化（MCP 返回的 Pydantic 对象需转换）
+                        if not isinstance(result, (dict, list, str, int, float, bool, type(None))):
+                            if hasattr(result, "model_dump"):
+                                result = result.model_dump()
+                            else:
+                                result = str(result)
                         _result_str = json.dumps(result, ensure_ascii=False)
                         agent_logger.info(f"[SESSION {session_id}] [TOOL RESULT] 工具 {tool_name} 执行成功 | 结果长度：{len(_result_str)} 字符")
                         agent_logger.debug(f"[SESSION {session_id}] [TOOL RESULT] 结果：{_result_str[:500]}...")
