@@ -4,6 +4,7 @@ Redis 客户端单例管理
 提供全局统一的 Redis 客户端实例，避免重复创建连接
 """
 import redis
+import sys
 from typing import Optional, cast
 from src.monitor.logger import services_logger
 from config import get_config
@@ -39,6 +40,7 @@ class RedisClientManager:
         
         if cache_key not in self._clients:
             try:
+                use_resp2 = sys.platform == 'win32'
                 client = redis.Redis(
                     host='localhost',
                     port=self.config.ports.redis,
@@ -46,7 +48,8 @@ class RedisClientManager:
                     decode_responses=decode_responses,
                     socket_connect_timeout=5,
                     socket_timeout=5,
-                    retry_on_timeout=True
+                    retry_on_timeout=True,
+                    protocol=2 if use_resp2 else 3
                 )
                 # 测试连接
                 client.ping()
