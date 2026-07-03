@@ -45,6 +45,11 @@ collector:
   batch_size: 10
   delay_between_requests: 1
   max_retries: 3
+notification:
+  wechat:
+    enabled: false
+    admin_user_id: ""   # 格式：xxxx@im.wechat，用户主动发一条消息后可在日志中查到
+
 ports:
   frontend: 3088
   api: 8188

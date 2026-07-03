@@ -140,6 +140,19 @@ class PortsConfig:
     redis: int = 6379
 
 
+class WeChatNotificationConfig:
+    """微信通知配置"""
+    def __init__(self, enabled: bool = False, admin_user_id: str = ""):
+        self.enabled = enabled
+        self.admin_user_id = admin_user_id
+
+
+class NotificationConfig:
+    """通知配置（可扩展多渠道）"""
+    def __init__(self, wechat: WeChatNotificationConfig):
+        self.wechat = wechat
+
+
 class Config:
     """配置管理器"""
     
@@ -182,6 +195,7 @@ class Config:
         self.ports = self._load_ports_config()
         self.llm = self._load_llm_config()
         self.mcp = self._load_mcp_config()
+        self.notification = self._load_notification_config()
     
     def _get_nested(self, keys: list, default=None) -> Any:
         """获取嵌套配置值"""
@@ -328,6 +342,14 @@ class Config:
             servers=servers
         )
     
+    def _load_notification_config(self) -> NotificationConfig:
+        """加载通知配置"""
+        wechat = WeChatNotificationConfig(
+            enabled=self._get_nested(['notification', 'wechat', 'enabled'], False),
+            admin_user_id=self._get_nested(['notification', 'wechat', 'admin_user_id'], ""),
+        )
+        return NotificationConfig(wechat=wechat)
+
     def reload(self):
         """重新加载配置"""
         self.__init__()

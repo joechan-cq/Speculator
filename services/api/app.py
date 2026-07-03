@@ -22,6 +22,7 @@ from services.api.routes.llm_debug import router as llm_debug_router
 from services.api.routes.daily_reports import router as daily_reports_router
 from services.api.routes.trading import router as trading_router
 from services.api.routes.stock_recommend import router as stock_recommend_router
+from services.api.routes.notification import router as notification_router
 from services.api.routes.websocket import websocket_endpoint
 from src.monitor.logger import services_logger
 import asyncio
@@ -58,6 +59,7 @@ app.include_router(llm_debug_router, prefix="/api")
 app.include_router(daily_reports_router, prefix="/api")
 app.include_router(trading_router, prefix="/api")
 app.include_router(stock_recommend_router, prefix="/api")
+app.include_router(notification_router, prefix="/api")
 
 # WebSocket 路由
 app.websocket("/ws")(websocket_endpoint)
@@ -102,6 +104,17 @@ async def startup_event():
     # 向 TradingService 注入当前事件循环，供跨线程回调使用
     from services.services.trading_service import get_trading_service
     get_trading_service().set_event_loop(asyncio.get_event_loop())
+
+    # 若已配置微信通知，启动后台接收循环（维持 context token）
+    try:
+        from config import get_config
+        cfg = get_config()
+        if cfg.notification.wechat.enabled and cfg.notification.wechat.admin_user_id:
+            from src.notifier.wechat_bot import ensure_polling
+            await ensure_polling()
+            services_logger.info("微信通知接收循环已启动")
+    except Exception as e:
+        services_logger.warning(f"微信通知启动失败（不影响主服务）：{e}")
 
     # 自动启动 WakeupService，确保进程重启后仍能执行数据库中的待唤醒任务
     try:

@@ -162,6 +162,20 @@ class SubmitDecisionTool:
             tool_result = risk_feedback
             yield {"type": "info" if risk_passed else "warning", "message": risk_feedback}
 
+            if risk_passed:
+                import asyncio
+                from src.notifier import get_notification_service
+                decision_id = risk_feedback.split('decision_id：')[-1].split('\n')[0].strip() if 'decision_id：' in risk_feedback else ""
+                asyncio.create_task(get_notification_service().send_trade_decision(
+                    action=action,
+                    stock_code=parsed.get('stock_code', ''),
+                    stock_name=parsed.get('stock_name', ''),
+                    volume=parsed.get('volume', 0),
+                    price=parsed.get('price') or parsed.get('target_price'),
+                    reason=parsed.get('reason', ''),
+                    decision_id=decision_id,
+                ))
+
         elif action == 'CANCEL':
             tool_result = "系统反馈：CANCEL 决策已允许，请执行撤单操作并通过 TradeHistoryTool 更新订单状态"
             yield {"type": "info", "message": "CANCEL 决策已允许"}
