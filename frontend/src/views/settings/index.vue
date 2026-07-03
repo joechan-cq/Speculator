@@ -221,9 +221,82 @@
     </div>
 
     <!-- Disabled tabs -->
-    <div v-if="activeTab === 'collector' || activeTab === 'predictor' || activeTab === 'notification'" class="flex flex-col items-center justify-center py-20 text-muted-foreground">
+    <div v-if="activeTab === 'collector' || activeTab === 'predictor'" class="flex flex-col items-center justify-center py-20 text-muted-foreground">
       <Settings class="w-8 h-8 mb-3 opacity-20" />
       <p class="text-sm">该配置功能开发中...</p>
+    </div>
+
+    <!-- 通知配置 -->
+    <div v-if="activeTab === 'notification'" class="space-y-4">
+      <Card>
+        <div class="p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="font-medium">微信通知</h3>
+              <p class="text-xs text-muted-foreground mt-0.5">交易决策和盘后总结将发送到绑定的微信账号</p>
+            </div>
+            <span
+              :class="wechat.bound ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' : 'bg-muted text-muted-foreground'"
+              class="text-xs px-2 py-0.5 rounded-full font-medium"
+            >{{ wechat.bound ? '已绑定' : '未绑定' }}</span>
+          </div>
+
+          <!-- 已绑定状态 -->
+          <div v-if="wechat.bound" class="space-y-3">
+            <div class="text-xs text-muted-foreground bg-muted/50 rounded px-3 py-2">
+              已绑定账号：{{ wechat.admin_user_id }}
+            </div>
+            <div class="flex gap-2">
+              <Button variant="outline" size="sm" @click="sendTestMessage" :disabled="wechat.testing">
+                {{ wechat.testing ? '发送中...' : '发送测试消息' }}
+              </Button>
+              <Button variant="outline" size="sm" @click="unbindWechat">解除绑定</Button>
+            </div>
+          </div>
+
+          <!-- 未绑定状态 -->
+          <div v-else class="space-y-3">
+            <Button @click="startBinding" :disabled="wechat.binding" size="sm">
+              {{ wechat.binding ? '绑定中...' : '开始绑定微信' }}
+            </Button>
+
+            <!-- 绑定流程 -->
+            <div v-if="wechat.binding" class="space-y-3">
+              <!-- 步骤提示 -->
+              <div class="text-sm space-y-1">
+                <div :class="wechat.state === 'qr_loading' ? 'text-primary' : wechat.qr_base64 ? 'text-muted-foreground line-through' : 'text-muted-foreground'">
+                  1. 获取二维码...
+                </div>
+                <div :class="['qr_shown','scanned','waiting_message','bound'].includes(wechat.state) ? (wechat.state === 'qr_shown' ? 'text-primary' : 'text-muted-foreground line-through') : 'text-muted-foreground'">
+                  2. 用微信扫码
+                </div>
+                <div :class="wechat.state === 'waiting_message' ? 'text-primary font-medium' : wechat.state === 'bound' ? 'text-muted-foreground line-through' : 'text-muted-foreground'">
+                  3. 向机器人发送任意一条消息
+                </div>
+                <div :class="wechat.state === 'bound' ? 'text-green-600 font-medium' : 'text-muted-foreground'">
+                  4. 绑定完成 ✓
+                </div>
+              </div>
+
+              <!-- 二维码 -->
+              <div v-if="wechat.qr_base64" class="flex flex-col items-center gap-2">
+                <img :src="`data:image/png;base64,${wechat.qr_base64}`" class="w-40 h-40 border rounded" alt="微信二维码" />
+                <p class="text-xs text-muted-foreground">二维码 120 秒内有效</p>
+              </div>
+
+              <!-- 等待消息提示 -->
+              <div v-if="wechat.state === 'waiting_message'" class="text-sm text-primary bg-primary/10 rounded px-3 py-2">
+                ✅ 扫码成功！请向机器人发送任意消息以完成绑定
+              </div>
+
+              <!-- 错误 -->
+              <div v-if="wechat.state === 'error'" class="text-sm text-red-500 bg-red-50 dark:bg-red-950 rounded px-3 py-2">
+                {{ wechat.error || '绑定失败，请重试' }}
+              </div>
+            </div>
+          </div>
+        </div>
+      </Card>
     </div>
 
       </div><!-- end right content -->
@@ -235,6 +308,9 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { RefreshCw, Settings } from 'lucide-vue-next'
 import { Button, Card, Input, Label, Slider } from '@/components/ui'
+import axios from 'axios'
+
+const API_BASE = '/api'
 import { useToast } from '@/components/ui/use-toast.js'
 import request from '@/utils/request'
 
@@ -488,5 +564,74 @@ const saveConfig = async (row) => {
   } finally { row.saving = false }
 }
 
-onMounted(() => { loadConfig(); loadSystemConfigs() })
+// ── 微信通知绑定 ──────────────────────────────────────────────
+const wechat = reactive({
+  bound: false, admin_user_id: '', enabled: false,
+  binding: false, state: 'idle', qr_base64: null, error: null,
+  testing: false,
+})
+
+const loadWechatStatus = async () => {
+  try {
+    const res = await axios.get(`${API_BASE}/notification/wechat/status`)
+    if (res.data.code === 200) {
+      Object.assign(wechat, res.data.data)
+    }
+  } catch (e) { console.error(e) }
+}
+
+const startBinding = async () => {
+  wechat.binding = true
+  wechat.state = 'qr_loading'
+  wechat.qr_base64 = null
+  wechat.error = null
+  try {
+    await axios.post(`${API_BASE}/notification/wechat/bind/start`)
+    // SSE 监听状态
+    const resp = await fetch(`${API_BASE}/notification/wechat/bind/stream`)
+    const reader = resp.body.getReader()
+    const decoder = new TextDecoder()
+    let buf = ''
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      const lines = buf.split('\n'); buf = lines.pop() || ''
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue
+        try {
+          const ev = JSON.parse(line.slice(6))
+          wechat.state = ev.state
+          if (ev.qr_base64) wechat.qr_base64 = ev.qr_base64
+          if (ev.error) wechat.error = ev.error
+          if (ev.state === 'bound') {
+            wechat.binding = false
+            await loadWechatStatus()
+          }
+          if (ev.state === 'error') wechat.binding = false
+        } catch (e) {}
+      }
+    }
+  } catch (e) {
+    wechat.state = 'error'
+    wechat.error = e.message
+    wechat.binding = false
+  }
+}
+
+const unbindWechat = async () => {
+  await axios.post(`${API_BASE}/notification/wechat/unbind`)
+  await loadWechatStatus()
+}
+
+const sendTestMessage = async () => {
+  wechat.testing = true
+  try {
+    await axios.post(`${API_BASE}/notification/wechat/test`)
+  } finally {
+    wechat.testing = false
+  }
+}
+
+onMounted(() => { loadConfig(); loadSystemConfigs(); loadWechatStatus() })
 </script>

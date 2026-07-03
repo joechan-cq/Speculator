@@ -17,6 +17,8 @@ opencv-python>=4.8.0
 
 # Python 3.9 使用 akshare
 akshare>=1.18.64
+weixin-bot-sdk>=0.1.0
+qrcode[pil]>=7.0
 
 # 数据处理
 pandas>=2.0.0
