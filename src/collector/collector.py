@@ -76,7 +76,12 @@ class NewsCollector:
         try:
             # 目前只支持东方财富
             if source == 'eastmoney':
-                df = ak.stock_news_em(symbol=stock_code)
+                try:
+                    df = ak.stock_news_em(symbol=stock_code)
+                except KeyError:
+                    # AKShare stock_news_em 在部分股票上因响应字段缺失会抛 KeyError
+                    logger.warning(f"stock_news_em 字段解析失败（{stock_code}），跳过本次采集")
+                    return {'total': 0, 'inserted': 0, 'duplicate': 0}
             else:
                 raise ValueError(f"不支持的股票新闻数据源：{source}，目前只支持 eastmoney")
             

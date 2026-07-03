@@ -206,9 +206,16 @@ class MCPTool(BaseTool):
                             texts.append(item.text)
                         elif hasattr(item, "model_dump"):
                             texts.append(item.model_dump())
+                        else:
+                            texts.append(str(item))
                     return {"result": texts, "is_error": getattr(result, "isError", False)}
 
-                return result
+                # 兜底：Pydantic 模型转 dict，再不行转字符串
+                if hasattr(result, "model_dump"):
+                    return result.model_dump()
+                if hasattr(result, "__dict__"):
+                    return result.__dict__
+                return {"result": str(result)}
                 
             except Exception as e:
                 logger.error(f"MCP 工具调用失败：{tool_key}, 错误：{e}")
