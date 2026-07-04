@@ -28,7 +28,7 @@ sudo systemctl start redis
 ```
 
 **Windows：**
-推荐使用 WSL2，或下载 [Redis for Windows](https://github.com/microsoftarchive/redis/releases)。
+推荐使用 WSL2，或下载 [Redis for Windows](https://github.com/redis-windows/redis-windows/releases)。
 
 ---
 
@@ -94,6 +94,8 @@ adb devices  # 应显示已连接设备
 ```
 
 脚本会依次启动：Redis → Celery Worker → FastAPI → 前端开发服务器
+
+Redis Server 需要手动启动，这里只是检查 Redis 是否运行。
 
 ### 手动启动（分终端）
 
