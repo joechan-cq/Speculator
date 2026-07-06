@@ -73,6 +73,7 @@ async def ensure_polling():
             if msg._context_token:
                 _save_context_token(msg.user_id, msg._context_token)
                 logger.debug(f"[WeChatBot] context token 已更新：{msg.user_id}")
+                await bot.reply(msg, "✅ 已更新 context token，通知功能已激活")
 
         _polling_task = asyncio.create_task(_run_polling(bot))
         logger.info("[WeChatBot] 后台接收循环已启动")
