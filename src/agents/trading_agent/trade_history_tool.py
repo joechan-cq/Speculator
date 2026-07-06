@@ -386,15 +386,29 @@ class TradeHistoryTool(BaseTool):
             logger.info(f"TradeHistoryTool: 每日总结已保存 - {summary_id}")
             import asyncio
             from src.notifier import get_notification_service
-            asyncio.create_task(get_notification_service().send_daily_summary(
-                date=date,
-                total_pnl_amount=total_pnl_amount,
-                total_pnl_pct=total_pnl_pct,
-                total_assets=total_assets,
-                position_summary=position_summary,
-                trade_summary=trade_summary,
-                reflection=reflection,
-            ))
+            try:
+                loop = asyncio.get_running_loop()
+                # 在已有 loop 的 async 上下文中（agent 主流程）
+                loop.create_task(get_notification_service().send_daily_summary(
+                    date=date,
+                    total_pnl_amount=total_pnl_amount,
+                    total_pnl_pct=total_pnl_pct,
+                    total_assets=total_assets,
+                    position_summary=position_summary,
+                    trade_summary=trade_summary,
+                    reflection=reflection,
+                ))
+            except RuntimeError:
+                # 无运行中的 loop（如 Celery worker），同步执行
+                asyncio.run(get_notification_service().send_daily_summary(
+                    date=date,
+                    total_pnl_amount=total_pnl_amount,
+                    total_pnl_pct=total_pnl_pct,
+                    total_assets=total_assets,
+                    position_summary=position_summary,
+                    trade_summary=trade_summary,
+                    reflection=reflection,
+                ))
             return {"success": True, "summary_id": summary_id, "message": "每日总结已保存"}
         return {"success": False, "message": "保存失败"}
 
