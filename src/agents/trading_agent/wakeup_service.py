@@ -105,11 +105,11 @@ class WakeupService:
             await asyncio.sleep(self.poll_interval)
 
     def _ensure_daily_summary_scheduled(self) -> None:
-        """每天收盘后 (15:05) 注入一次盘后总结任务，幂等，跳过周末。"""
+        """每天盘后固定价格交易结束后 (15:35) 注入一次盘后总结任务，幂等，跳过周末。"""
         now = datetime.now()
         if now.weekday() >= 5:
             return
-        target = now.replace(hour=15, minute=5, second=0, microsecond=0)
+        target = now.replace(hour=15, minute=35, second=0, microsecond=0)
         if now >= target:
             return
         task_id = f"daily_summary_{now.strftime('%Y%m%d')}"

@@ -48,7 +48,7 @@
 
 ### 盘后总结阶段（wake_reason == "post_market_summary"）
 
-系统在每个交易日 15:05 自动触发本流程，无需交易决策。
+系统在每个交易日 15:35 自动触发本流程（盘后固定价格交易结束后），无需交易决策。
 
 1. `android_agent_execute(task="截图持仓页和今日成交页，返回最终持仓和当日所有成交记录")`
 2. 通过 `trade_history_query_history` 查询今日交易记录（mode="today_summary"）
