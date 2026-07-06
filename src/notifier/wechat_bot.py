@@ -44,7 +44,7 @@ def _restore_context_tokens(bot) -> None:
     if not tokens:
         return
     for user_id, token in tokens.items():
-        bot._client._context_tokens[user_id] = token
+        bot._context_tokens[user_id] = token
     logger.info(f"[WeChatBot] 已恢复 {len(tokens)} 个 context token")
 
 
