@@ -197,7 +197,20 @@ class WakeupService:
         """执行单个唤醒任务，将完整 wakeup 上下文传入 agent"""
         task_id = task_info["task_id"]
         symbol = task_info["symbol"]
+        wake_reason = task_info.get("wake_reason", "")
         logger.info(f"WakeupService: 执行任务 {task_id}，标的 {symbol}")
+
+        # 发送微信通知
+        try:
+            from src.notifier import get_notification_service
+            now_str = datetime.now().strftime('%m-%d %H:%M')
+            asyncio.create_task(get_notification_service().send(
+                f"⏰ 唤醒触发 {now_str}\n"
+                f"标的：{symbol or '—'}\n"
+                f"原因：{wake_reason}"
+            ))
+        except Exception:
+            pass
 
         # 接入 TradingService 的日志推送，让前端 WebSocket 能看到执行日志
         try:

@@ -166,7 +166,7 @@ class SubmitDecisionTool:
                 import asyncio
                 from src.notifier import get_notification_service
                 decision_id = risk_feedback.split('decision_id：')[-1].split('\n')[0].strip() if 'decision_id：' in risk_feedback else ""
-                asyncio.create_task(get_notification_service().send_trade_decision(
+                coro = get_notification_service().send_trade_decision(
                     action=action,
                     stock_code=parsed.get('stock_code', ''),
                     stock_name=parsed.get('stock_name', ''),
@@ -174,7 +174,12 @@ class SubmitDecisionTool:
                     price=parsed.get('price') or parsed.get('target_price'),
                     reason=parsed.get('reason', ''),
                     decision_id=decision_id,
-                ))
+                )
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(coro)
+                except RuntimeError:
+                    asyncio.run(coro)
 
         elif action == 'CANCEL':
             tool_result = "系统反馈：CANCEL 决策已允许，请执行撤单操作并通过 TradeHistoryTool 更新订单状态"
