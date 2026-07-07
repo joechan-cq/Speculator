@@ -34,34 +34,42 @@ class KlinePredictorTool(BaseTool):
     tools = [
         (
             "predict",
-            "预测股票未来 K 线",
+            "预测股票未来 K 线走势（日K级别，仅使用已收盘的完整日线）",
             "predict",
             {
                 "symbol": {"type": "string", "description": "股票代码（如 '600519'）"},
-                "pred_len": {"type": "integer", "description": "预测长度（K 线数量）", "default": 7},
+                "pred_len": {"type": "integer", "description": "预测交易日数量，默认 7", "default": 7},
                 "period": {"type": "string", "enum": ["daily", "weekly", "monthly"], "description": "K 线周期", "default": "daily"},
                 "temperature": {"type": "number", "description": "采样温度（0.1-2.0，越高越随机）", "default": 1.0},
                 "top_p": {"type": "number", "description": "Top P 参数（0.1-1.0）", "default": 0.9},
             },
             {
-                "symbol": "股票代码",
-                "period": "周期",
-                "pred_len": "预测长度",
-                "predictions": "预测数据列表",
-                "latest_price": "最新预测价格",
-                "price_change": "预测涨跌幅",
-                "trend": "趋势判断"
+                "historical_latest": "最后一个已收盘交易日的收盘价（预测基准价）",
+                "total_change": "pred_len 个交易日后的预测累计涨跌幅（%），相对 historical_latest。用于判断中期趋势和止损，例如 total_change=-9% 表示预测未来7日累计跌9%",
+                "day1_date": "第1预测日的日期（YYYY-MM-DD），明确表明预测的是哪天",
+                "day1_change": "第1预测日（day1_date当天）相对 historical_latest 的涨跌幅（%），适合短期止损判断",
+                "trend": "基于 total_change 的趋势判断：strong_bullish(>+5%) / bullish(+2~5%) / neutral(-2~+2%) / bearish(-5~-2%) / strong_bearish(<-5%)",
+                "trend_desc": "趋势中文：强烈看涨 / 看涨 / 震荡 / 看跌 / 强烈看跌",
+                "predictions": "逐日预测 OHLC 数据列表"
             }
         ),
         (
             "quick_predict",
-            "快速预测（使用默认参数）",
+            "快速预测（默认7个交易日，日K，仅使用已收盘数据）",
             "quick_predict",
             {
                 "symbol": {"type": "string", "description": "股票代码"},
-                "pred_len": {"type": "integer", "description": "预测长度", "default": 7},
+                "pred_len": {"type": "integer", "description": "预测交易日数量，默认 7", "default": 7},
             },
-            {"symbol": "股票代码", "predictions": "预测数据", "trend": "趋势"}
+            {
+                "historical_latest": "最后已收盘交易日收盘价",
+                "total_change": "7日累计预测涨跌幅（%）。负值表示预测下跌，止损判断用此字段，例如 -9% 表示7日内预测跌9%",
+                "day1_date": "第1预测日日期（YYYY-MM-DD）",
+                "day1_change": "第1预测日（day1_date）相对当前收盘价的涨跌幅（%），适合短期止损判断",
+                "trend": "趋势：strong_bullish / bullish / neutral / bearish / strong_bearish",
+                "trend_desc": "趋势中文描述",
+                "predictions": "逐日预测数据列表"
+            }
         ),
     ]
     
@@ -162,6 +170,16 @@ class KlinePredictorTool(BaseTool):
                     "symbol": symbol,
                     "period": period
                 }
+
+            # 日线模型只用已收盘的完整日线：若最后一条是今日且盘中（<15:00），剔除
+            if period in ("daily", "day"):
+                from datetime import datetime as _dt
+                now = _dt.now()
+                today_str = now.strftime("%Y-%m-%d")
+                last_date = kline_data[-1].get("date", "")
+                if str(last_date)[:10] == today_str and now.hour < 15:
+                    kline_data = kline_data[:-1]
+                    logger.debug(f"盘中调用，已剔除今日未收盘 K 线（{today_str}）")
             
             # 转换为 DataFrame（Kronos 需要）
             df = pd.DataFrame(kline_data)
@@ -198,6 +216,9 @@ class KlinePredictorTool(BaseTool):
             # 获取历史最新价格用于对比
             historical_latest = float(df.iloc[-1]["close"]) if len(df) > 0 else 0
             total_change = ((latest_price - historical_latest) / historical_latest * 100) if historical_latest > 0 else 0
+            # 次日（第1预测日）相对当前价格的涨跌幅
+            day1_change = ((first_price - historical_latest) / historical_latest * 100) if historical_latest > 0 else 0
+            day1_date = predictions[0]["date"] if predictions else ""
             
             # 趋势判断
             if total_change > 5:
@@ -227,6 +248,8 @@ class KlinePredictorTool(BaseTool):
                 "historical_latest": round(float(historical_latest), 2),
                 "price_change": round(price_change, 2),
                 "total_change": round(total_change, 2),
+                "day1_date": day1_date,
+                "day1_change": round(day1_change, 2),
                 "trend": trend,
                 "trend_desc": trend_desc,
                 "model_name": result.model_name
