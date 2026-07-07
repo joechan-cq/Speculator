@@ -386,14 +386,28 @@ class TradeHistoryTool(BaseTool):
             logger.info(f"TradeHistoryTool: 每日总结已保存 - {summary_id}")
             import asyncio
             from src.notifier import get_notification_service
+            
+            # LLM 传入的可能是字符串，通知服务需要 float 格式化
+            def _to_float(v):
+                if v is None:
+                    return None
+                try:
+                    return float(v)
+                except (ValueError, TypeError):
+                    return None
+            
+            notify_pnl_amount = _to_float(total_pnl_amount)
+            notify_pnl_pct = _to_float(total_pnl_pct)
+            notify_assets = _to_float(total_assets)
+            
             try:
                 loop = asyncio.get_running_loop()
                 # 在已有 loop 的 async 上下文中（agent 主流程）
                 loop.create_task(get_notification_service().send_daily_summary(
                     date=date,
-                    total_pnl_amount=total_pnl_amount,
-                    total_pnl_pct=total_pnl_pct,
-                    total_assets=total_assets,
+                    total_pnl_amount=notify_pnl_amount,
+                    total_pnl_pct=notify_pnl_pct,
+                    total_assets=notify_assets,
                     position_summary=position_summary,
                     trade_summary=trade_summary,
                     reflection=reflection,
@@ -402,9 +416,9 @@ class TradeHistoryTool(BaseTool):
                 # 无运行中的 loop（如 Celery worker），同步执行
                 asyncio.run(get_notification_service().send_daily_summary(
                     date=date,
-                    total_pnl_amount=total_pnl_amount,
-                    total_pnl_pct=total_pnl_pct,
-                    total_assets=total_assets,
+                    total_pnl_amount=notify_pnl_amount,
+                    total_pnl_pct=notify_pnl_pct,
+                    total_assets=notify_assets,
                     position_summary=position_summary,
                     trade_summary=trade_summary,
                     reflection=reflection,
