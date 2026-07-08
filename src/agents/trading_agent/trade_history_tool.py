@@ -402,6 +402,9 @@ class TradeHistoryTool(BaseTool):
                     position_summary=position_summary,
                     trade_summary=trade_summary,
                     reflection=reflection,
+                    position_count=position_count,
+                    buy_count=buy_count,
+                    sell_count=sell_count,
                 ))
             except RuntimeError:
                 # 无运行中的 loop（如 Celery worker），同步执行

@@ -65,22 +65,43 @@ class NotificationService:
         position_summary: Optional[str],
         trade_summary: Optional[str],
         reflection: Optional[str],
+        position_count: Optional[int] = None,
+        buy_count: Optional[int] = None,
+        sell_count: Optional[int] = None,
     ) -> None:
-        """发送盘后总结通知"""
-        pnl_str = f"{total_pnl_amount:+.0f}元（{total_pnl_pct:+.2%}）" if total_pnl_amount is not None and total_pnl_pct is not None else "N/A"
+        """发送盘后总结通知（拆成3条消息避免超长）"""
+        def fmt_pct(v):
+            if v is None:
+                return "N/A"
+            return f"{v:+.2f}%" if abs(v) > 1 else f"{v:+.2%}"
+
+        # 第1条：资金与持仓概况
+        pnl_str = f"{total_pnl_amount:+.0f}元（{fmt_pct(total_pnl_pct)}）" if total_pnl_amount is not None else "N/A"
         assets_str = f"¥{total_assets:,.0f}" if total_assets else "N/A"
-        msg = (
+        pos_str = f"{position_count} 只" if position_count is not None else "—"
+        msg1 = (
             f"📈 盘后总结 {date}\n"
             f"今日盈亏：{pnl_str}\n"
             f"总资产：{assets_str}\n"
+            f"持仓数量：{pos_str}"
         )
         if position_summary:
-            msg += f"\n持仓：{position_summary[:200]}"
+            msg1 += f"\n持仓：{position_summary}"
+        await self.send(msg1)
+        await asyncio.sleep(1)
+
+        # 第2条：交易记录
+        buys = f"{buy_count} 笔" if buy_count is not None else "—"
+        sells = f"{sell_count} 笔" if sell_count is not None else "—"
+        msg2 = f"📋 今日交易\n买入：{buys}  卖出：{sells}"
         if trade_summary:
-            msg += f"\n交易：{trade_summary[:200]}"
+            msg2 += f"\n{trade_summary}"
+        await self.send(msg2)
+        await asyncio.sleep(1)
+
+        # 第3条：策略反思
         if reflection:
-            msg += f"\n反思：{reflection[:200]}"
-        await self.send(msg)
+            await self.send(f"💡 策略反思\n{reflection}")
 
 
 # 全局单例
