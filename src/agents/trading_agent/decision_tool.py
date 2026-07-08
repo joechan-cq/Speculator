@@ -230,6 +230,22 @@ class SubmitDecisionTool:
                                 f"下次检查: {next_check_time_str}）。会话即将关闭。"
                             )
                             yield {"type": "info", "message": f"WAKEUP 调度已记录: {next_check_time_str}"}
+
+                            # 发送微信通知（创建时带上标的和原因）
+                            import asyncio
+                            from src.notifier import get_notification_service
+                            next_check_cst = next_check_time.strftime('%m-%d %H:%M')
+                            coro = get_notification_service().send(
+                                f"💤 已设置唤醒\n"
+                                f"下次回检：{next_check_cst}\n"
+                                f"标的：{symbol or '—'}\n"
+                                f"原因：{reason}"
+                            )
+                            try:
+                                loop = asyncio.get_running_loop()
+                                loop.create_task(coro)
+                            except RuntimeError:
+                                asyncio.run(coro)
                             end_event = {
                                 "type": "end",
                                 "success": True,
