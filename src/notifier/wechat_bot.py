@@ -96,12 +96,22 @@ async def ensure_polling():
             if msg._context_token:
                 _save_context_token(msg.user_id, msg._context_token)
                 logger.debug(f"[WeChatBot] context token 已更新：{msg.user_id}")
-            # 绑定流程等待第一条消息
+
+            # 绑定流程：等待第一条消息
             if _binding_future is not None and not _binding_future.done():
                 _binding_future.set_result(msg.user_id)
-                await bot.reply(msg, "✅ 绑定成功！交易通知将发送到此账号。")
-            else:
-                await bot.reply(msg, "✅ 已更新 context token，通知功能正常")
+                await bot.reply(msg, "✅ 绑定成功！交易通知将发送到此账号。\n发送"帮助"查看可用指令。")
+                return
+
+            # 指令分发
+            from .wechat_commands import dispatch
+            response = await dispatch(msg.text or "")
+            if response:
+                await bot.reply(msg, response)
+                return
+
+            # 非指令消息，静默更新 token（不回复，避免骚扰）
+            logger.debug(f"[WeChatBot] 收到非指令消息，token 已更新")
 
         _polling_task = asyncio.create_task(_run_polling(bot))
         logger.info("[WeChatBot] 后台接收循环已启动")
