@@ -410,7 +410,10 @@ class NewsCollector:
                 raw_time = row.get('发布时间')
                 if raw_time is not None:
                     try:
-                        publish_time = pd.Timestamp(raw_time).to_pydatetime().replace(tzinfo=None)
+                        from datetime import datetime as _dt
+                        converted = pd.Timestamp(raw_time).to_pydatetime()
+                        if isinstance(converted, _dt):
+                            publish_time = converted.replace(tzinfo=None)
                     except Exception:
                         pass
                 news_list.append(NewsItem(

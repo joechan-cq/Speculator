@@ -252,7 +252,7 @@ class DailyMemo(Base):
     def to_dict(self) -> Dict[str, Any]:
         return {
             'memo_id':    self.memo_id,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'created_at': self.created_at.isoformat() if self.created_at is not None else None,
             'trade_date': self.trade_date,
             'content':    self.content,
             'validity':   self.validity,
