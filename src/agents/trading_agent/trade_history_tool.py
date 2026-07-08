@@ -4,6 +4,7 @@ Trade History Tool
 """
 
 from typing import Any, Dict, List, Optional
+from src.agents.tools._coerce import to_int, to_float, strip_pct_float
 from datetime import datetime
 
 from ..base_tool import BaseTool
@@ -156,6 +157,8 @@ class TradeHistoryTool(BaseTool):
         reason: str = "",
         **kwargs
     ) -> Dict[str, Any]:
+        volume = to_int(volume) or volume
+        price = to_float(price)
         if self.db_manager is None:
             return {"success": False, "message": "数据库管理器未初始化"}
 
@@ -209,6 +212,8 @@ class TradeHistoryTool(BaseTool):
         cancel_reason: Optional[str] = None,
         reason: str = "",
     ) -> Dict[str, Any]:
+        executed_volume = to_int(executed_volume)
+        executed_price = to_float(executed_price)
         if self.db_manager is None:
             return {"success": False, "message": "数据库管理器未初始化"}
 
@@ -257,24 +262,15 @@ class TradeHistoryTool(BaseTool):
         if self.db_manager is None:
             return {"success": False, "message": "数据库管理器未初始化"}
 
-        def _to_float(v):
-            """把 LLM 可能传来的百分比字符串（如 '-5.00%'）转为 float，已是数值则直接返回。"""
-            if v is None:
-                return None
-            if isinstance(v, str):
-                v = v.replace('%', '').strip()
-                return float(v) if v else None
-            return float(v)
-
         try:
             now = datetime.now()
             snapshot_id = f"pnl_{now.strftime('%Y%m%d%H%M%S')}{now.microsecond // 1000:03d}"
 
-            total_pnl_pct       = _to_float(total_pnl_pct)
-            total_pnl_amount    = _to_float(total_pnl_amount)
-            total_market_value  = _to_float(total_market_value)
-            cash_available      = _to_float(cash_available)
-            total_assets        = _to_float(total_assets)
+            total_pnl_pct       = strip_pct_float(total_pnl_pct)
+            total_pnl_amount    = to_float(total_pnl_amount)
+            total_market_value  = to_float(total_market_value)
+            cash_available      = to_float(cash_available)
+            total_assets        = to_float(total_assets)
 
             # LLM 有时会把 positions 序列化成 JSON 字符串传过来，需先反序列化
             if isinstance(positions, str):
@@ -341,6 +337,7 @@ class TradeHistoryTool(BaseTool):
         limit: int = 10,
     ) -> Dict[str, Any]:
         """查询盈亏变化趋势"""
+        limit = to_int(limit) or limit
         if self.history_query is None:
             return {"trend": [], "count": 0, "message": "历史记录查询未初始化"}
 
@@ -365,6 +362,9 @@ class TradeHistoryTool(BaseTool):
         reflection: Optional[str] = None,
     ) -> Dict[str, Any]:
         """记录每日盘后总结（同一日期覆盖）"""
+        position_count = to_int(position_count)
+        buy_count = to_int(buy_count)
+        sell_count = to_int(sell_count)
         if self.db_manager is None:
             return {"success": False, "message": "数据库未初始化"}
         summary_id = f"summary_{date.replace('-', '')}"
@@ -387,18 +387,9 @@ class TradeHistoryTool(BaseTool):
             import asyncio
             from src.notifier import get_notification_service
             
-            # LLM 传入的可能是字符串，通知服务需要 float 格式化
-            def _to_float(v):
-                if v is None:
-                    return None
-                try:
-                    return float(v)
-                except (ValueError, TypeError):
-                    return None
-            
-            notify_pnl_amount = _to_float(total_pnl_amount)
-            notify_pnl_pct = _to_float(total_pnl_pct)
-            notify_assets = _to_float(total_assets)
+            notify_pnl_amount = to_float(total_pnl_amount)
+            notify_pnl_pct = strip_pct_float(total_pnl_pct)
+            notify_assets = to_float(total_assets)
             
             try:
                 loop = asyncio.get_running_loop()

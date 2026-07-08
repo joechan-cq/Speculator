@@ -6,6 +6,7 @@ Valuation Tool
 """
 
 from typing import Any, Dict, List, Optional
+from ._coerce import to_int
 import pandas as pd
 
 from ..base_tool import BaseTool
@@ -117,7 +118,7 @@ class ValuationTool(BaseTool):
     def get_pe_percentile(self, symbol: str, months: int = 36) -> Dict[str, Any]:
         """
         计算当前 PE 在历史中的分位点
-        
+
         Args:
             symbol: 股票代码
             months: 历史月数
@@ -126,8 +127,9 @@ class ValuationTool(BaseTool):
             PE 分位点数据
         """
         try:
+            months = to_int(months) or months
             logger.debug(f"计算股票 {symbol} PE 分位点，月数：{months}")
-            
+
             percentile = self.valuation_service.calculate_pe_percentile(symbol, months)
             
             if not percentile:
@@ -160,8 +162,9 @@ class ValuationTool(BaseTool):
             历史 PE 数据
         """
         try:
+            months = to_int(months) or months
             logger.debug(f"获取股票 {symbol} 历史 PE，月数：{months}")
-            
+
             data_list = self.valuation_service.get_pe_history(symbol, months)
             
             if not data_list:
@@ -194,8 +197,9 @@ class ValuationTool(BaseTool):
             估值区间与评级
         """
         try:
+            months = to_int(months) or months
             logger.debug(f"获取股票 {symbol} 估值区间, 月数：{months}")
-            
+
             valuation_range = self.valuation_service.get_pe_valuation_range(symbol, months)
             
             if not valuation_range:
