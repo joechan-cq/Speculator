@@ -244,6 +244,9 @@ class WakeupService:
                 "message": "Agent 执行完成",
             })
 
+            # 发送持仓盈亏通知
+            asyncio.create_task(self._notify_position_summary())
+
         except Exception as e:
             logger.error(f"WakeupService: 任务 {task_id} 执行失败: {e}")
             self._set_status(task_id, "failed")
@@ -252,6 +255,69 @@ class WakeupService:
                 "type": "error",
                 "message": f"WakeupService 执行失败：{e}",
             })
+
+    async def _notify_position_summary(self) -> None:
+        """查询最新持仓快照并发送微信通知"""
+        try:
+            from src.agents.trading_agent.database import HistoryQuery, TradingDBManager
+            from src.agents.trading_agent.database.models import PnlPosition
+            from src.notifier import get_notification_service
+
+            snapshots = HistoryQuery().get_pnl_trend(limit=1)
+            if not snapshots:
+                return
+
+            s = snapshots[0]
+            snapshot_id = s.get('snapshot_id', '')
+            now_str = datetime.now().strftime('%m-%d %H:%M')
+            total_assets = s.get('total_assets')
+            cash = s.get('cash_available')
+            pnl_pct = s.get('total_pnl_pct')
+            pnl_amt = s.get('total_pnl_amount')
+
+            # 查该快照的持仓明细
+            db = TradingDBManager()
+            positions = []
+            with db.db.session_scope() as session:
+                rows = session.query(PnlPosition).filter(
+                    PnlPosition.snapshot_id == snapshot_id,
+                    PnlPosition.volume > 0
+                ).all()
+                positions = [r.to_dict() for r in rows]
+
+            def fmt_pct(v) -> str:
+                """兼容两种存储格式：小数（-0.1036）或百分比数（-10.36）"""
+                if v is None:
+                    return "N/A"
+                return f"{v:+.2f}%" if abs(v) > 1 else f"{v:+.2%}"
+
+            pnl_str = f"{pnl_amt:+.0f}元（{fmt_pct(pnl_pct)}）" if pnl_amt is not None else "N/A"
+            assets_str = f"¥{total_assets:,.0f}" if total_assets else "N/A"
+            cash_str = f"¥{cash:,.0f}" if cash else "N/A"
+
+            lines = [
+                f"📋 持仓快照 {now_str}",
+                f"总资产：{assets_str}  可用：{cash_str}",
+                f"总浮盈亏：{pnl_str}",
+            ]
+
+            if positions:
+                lines.append("─" * 16)
+                for p in positions:
+                    code = p.get('stock_code', '')
+                    name = p.get('stock_name', '')
+                    vol = p.get('volume', 0)
+                    pp = p.get('pnl_pct')
+                    pa = p.get('pnl_amount')
+                    pp_str = fmt_pct(pp) if pp is not None else ""
+                    pa_str = f"{pa:+.0f}元" if pa is not None else ""
+                    lines.append(f"{name}({code}) {vol}股  {pp_str} {pa_str}")
+            else:
+                lines.append("当前空仓")
+
+            await get_notification_service().send("\n".join(lines))
+        except Exception as e:
+            logger.warning(f"[WakeupService] 持仓通知发送失败：{e}")
 
     def _set_status(self, task_id: str, status: str) -> None:
         try:
