@@ -217,7 +217,9 @@ class AndroidSubAgent:
 
         for i in range(max_iterations):
             logger.debug(f"[AndroidSubAgent] 第 {i + 1} 轮")
-            response = await self.llm_client.chat_with_tools(messages=messages, tools=tools, **call_kwargs)
+            response = await self.llm_client.chat_with_tools(
+                messages=messages, tools=tools, system_prompt=None, **call_kwargs
+            )
 
             usage = response.get("usage", {})
             if usage:

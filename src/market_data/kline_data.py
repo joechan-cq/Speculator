@@ -348,7 +348,8 @@ class KlineSourceManager:
                     and (source.last_success_time is None or last_err > source.last_success_time)
                 )
             if in_cooldown:
-                print(f"⏭️ 数据源 {source.name} 冷却中（上次失败 {int((now - source.last_error_time).total_seconds())}s 前），跳过")
+                elapsed = int((now - source.last_error_time).total_seconds()) if source.last_error_time else 0
+                print(f"⏭️ 数据源 {source.name} 冷却中（上次失败 {elapsed}s 前），跳过")
                 errors.append(f"{source.name}: 冷却中")
                 continue
 

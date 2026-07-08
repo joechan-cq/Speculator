@@ -63,8 +63,14 @@ async def cmd_wakeup_tasks() -> str:
             now = datetime.now()
             for t in tasks:
                 scheduled = t.scheduled_time
-                diff = int((scheduled - now).total_seconds() / 60) if scheduled > now else 0
-                time_str = scheduled.strftime('%m-%d %H:%M') if scheduled else "—"
+                if scheduled is None:
+                    diff, time_str = 0, "—"
+                else:
+                    try:
+                        diff = max(0, int((scheduled - now).total_seconds() / 60))
+                        time_str = scheduled.strftime('%m-%d %H:%M')
+                    except Exception:
+                        diff, time_str = 0, "—"
                 symbol = t.symbol or "—"
                 reason = (t.wake_reason or "")[:20]
                 lines.append(f"• {time_str}（{diff}分后）{symbol} {reason}")
@@ -78,7 +84,6 @@ async def cmd_positions() -> str:
     try:
         from src.agents.trading_agent.database import HistoryQuery, TradingDBManager
         from src.agents.trading_agent.database.models import PnlPosition
-        from datetime import datetime
 
         snapshots = HistoryQuery().get_pnl_trend(limit=1)
         if not snapshots:

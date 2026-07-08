@@ -100,7 +100,7 @@ async def ensure_polling():
             # 绑定流程：等待第一条消息
             if _binding_future is not None and not _binding_future.done():
                 _binding_future.set_result(msg.user_id)
-                await bot.reply(msg, "✅ 绑定成功！交易通知将发送到此账号。\n发送"帮助"查看可用指令。")
+                await bot.reply(msg, "✅ 绑定成功！交易通知将发送到此账号。\n发送「帮助」查看可用指令。")
                 return
 
             # 指令分发
