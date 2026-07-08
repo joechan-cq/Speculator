@@ -6,6 +6,7 @@ Market Data Tool
 """
 
 from typing import Any, Dict, List
+from ._coerce import to_int
 
 from ..base_tool import BaseTool
 from ...market_data import MarketData, Stock
@@ -558,6 +559,7 @@ class MarketDataTool(BaseTool):
     def get_sector_rank(self, rank_type: str = "rise", top_n: int = 10) -> Dict[str, Any]:
         """获取板块排行榜"""
         try:
+            top_n = to_int(top_n) or top_n
             from ...market_data import get_industry_service
             
             industry_service = get_industry_service()
