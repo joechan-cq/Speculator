@@ -125,27 +125,20 @@ class WeChatBindingService:
 
     async def _wait_first_message(self, bot, timeout: int = 120) -> Optional[str]:
         """等待用户发送第一条消息，返回 user_id"""
+        from .wechat_bot import ensure_polling, set_binding_future, clear_binding_future
+
         future: asyncio.Future = asyncio.get_event_loop().create_future()
+        set_binding_future(future)
 
-        @bot.on_message
-        async def _handler(msg):
-            if not future.done():
-                future.set_result(msg.user_id)
-                logger.info(f"[WeChatBinding] 收到消息，user_id: {msg.user_id}")
-                # 回复提示
-                try:
-                    await bot.reply(msg, "✅ 绑定成功！交易通知将发送到此账号。")
-                except Exception:
-                    pass
-
-        # 启动全局接收循环（不停止，后续发消息也需要它维持 context token）
-        from .wechat_bot import ensure_polling
+        # 确保接收循环在运行（handler 已在 ensure_polling 里统一注册）
         await ensure_polling()
 
         try:
             return await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:
             return None
+        finally:
+            clear_binding_future()
 
     async def _save_config(self, user_id: str) -> None:
         try:
