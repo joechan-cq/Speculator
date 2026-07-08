@@ -200,14 +200,12 @@ class WakeupService:
         wake_reason = task_info.get("wake_reason", "")
         logger.info(f"WakeupService: 执行任务 {task_id}，标的 {symbol}")
 
-        # 发送微信通知
+        # 发送微信通知（执行时只告知启动，不重复原因）
         try:
             from src.notifier import get_notification_service
             now_str = datetime.now().strftime('%m-%d %H:%M')
             asyncio.create_task(get_notification_service().send(
-                f"⏰ 唤醒触发 {now_str}\n"
-                f"标的：{symbol or '—'}\n"
-                f"原因：{wake_reason}"
+                f"⏰ Agent 已启动 {now_str}"
             ))
         except Exception:
             pass
