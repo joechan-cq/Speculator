@@ -6,7 +6,7 @@
 import asyncio
 import json
 from datetime import datetime
-from typing import Optional
+from typing import Optional, cast
 
 from croniter import croniter
 from sqlalchemy import update as sa_update
@@ -53,7 +53,7 @@ class SimpleTaskScheduler:
                 (SentimentTaskConfig.is_deleted == False) | (SentimentTaskConfig.is_deleted == None),  # noqa: E711,E712
                 SentimentTaskConfig.cron_expression != None,  # noqa: E711
             ).all():
-                if task.next_run is None or task.next_run <= now:
+                if cast(Optional[datetime], task.next_run) is None or cast(datetime, task.next_run) <= now:
                     new_next_run = _calc_next_run(str(task.cron_expression))
                     session.execute(
                         sa_update(SentimentTaskConfig)
@@ -67,7 +67,7 @@ class SimpleTaskScheduler:
                 (CollectorTaskConfig.is_deleted == False) | (CollectorTaskConfig.is_deleted == None),  # noqa: E711,E712
                 CollectorTaskConfig.cron_expression != None,  # noqa: E711
             ).all():
-                if task.next_run is None or task.next_run <= now:
+                if cast(Optional[datetime], task.next_run) is None or cast(datetime, task.next_run) <= now:
                     new_next_run = _calc_next_run(str(task.cron_expression))
                     session.execute(
                         sa_update(CollectorTaskConfig)
@@ -80,7 +80,7 @@ class SimpleTaskScheduler:
                 DailyReportConfig.enabled == True,  # noqa: E712
                 DailyReportConfig.cron_expression != None,  # noqa: E711
             ).all():
-                if task.next_run is None or task.next_run <= now:
+                if cast(Optional[datetime], task.next_run) is None or cast(datetime, task.next_run) <= now:
                     new_next_run = _calc_next_run(str(task.cron_expression))
                     session.execute(
                         sa_update(DailyReportConfig)
