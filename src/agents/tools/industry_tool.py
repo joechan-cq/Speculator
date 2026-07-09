@@ -287,32 +287,65 @@ class IndustryTool(BaseTool):
             return {"error": str(e), "symbol": symbol}
 
     def get_industry_stocks(self, industry_name: str) -> Dict[str, Any]:
-        """获取指定行业板块的成分股列表"""
+        """获取指定行业板块的成分股列表。
+        主接口：stock_board_industry_cons_em（完整成分股）
+        备用接口：stock_zt_pool_strong_em 强势股池按行业过滤（主接口不可用时）
+        """
+        import akshare as ak
+        from datetime import date as _date
+
+        # 主接口（完整成分股）
         try:
-            import akshare as ak
-            logger.debug(f"获取行业 {industry_name} 成分股")
+            logger.debug(f"获取行业 {industry_name} 成分股（主接口）")
             df = ak.stock_board_industry_cons_em(symbol=industry_name)
-            if df is None or df.empty:
-                return {"error": f"未找到行业 {industry_name} 的成分股", "industry_name": industry_name}
-
-            stocks = []
-            for _, row in df.iterrows():
-                try:
-                    stocks.append({
-                        "code": str(row.get("代码", "")),
-                        "name": str(row.get("名称", "")),
-                        "price": float(row.get("最新价", 0) or 0),
-                        "change_pct": float(row.get("涨跌幅", 0) or 0),
-                    })
-                except Exception:
-                    continue
-
-            logger.debug(f"行业 {industry_name} 共 {len(stocks)} 只成分股")
-            return {
-                "industry_name": industry_name,
-                "count": len(stocks),
-                "stocks": stocks,
-            }
+            if df is not None and not df.empty:
+                stocks = []
+                for _, row in df.iterrows():
+                    try:
+                        stocks.append({
+                            "code": str(row.get("代码", "")),
+                            "name": str(row.get("名称", "")),
+                            "price": float(row.get("最新价", 0) or 0),
+                            "change_pct": float(row.get("涨跌幅", 0) or 0),
+                        })
+                    except Exception:
+                        continue
+                logger.debug(f"行业 {industry_name} 共 {len(stocks)} 只成分股")
+                return {"industry_name": industry_name, "count": len(stocks), "stocks": stocks}
         except Exception as e:
-            logger.error(f"获取行业成分股失败：{e}")
-            return {"error": str(e), "industry_name": industry_name}
+            logger.warning(f"成分股主接口失败（{e}），切换备用接口")
+
+        # 备用接口：从强势股池按行业过滤
+        try:
+            logger.debug(f"获取行业 {industry_name} 成分股（备用：强势股池）")
+            today = _date.today().strftime('%Y%m%d')
+            strong_df = ak.stock_zt_pool_strong_em(date=today)
+            if strong_df is not None and not strong_df.empty:
+                filtered = strong_df[strong_df['所属行业'].str.contains(industry_name[:4], na=False)]
+                if filtered.empty:
+                    # 宽松匹配：取行业名前2字
+                    filtered = strong_df[strong_df['所属行业'].str.contains(industry_name[:2], na=False)]
+                stocks = []
+                for _, row in filtered.iterrows():
+                    try:
+                        stocks.append({
+                            "code": str(row.get("代码", "")),
+                            "name": str(row.get("名称", "")),
+                            "price": float(row.get("最新价", 0) or 0),
+                            "change_pct": float(row.get("涨跌幅", 0) or 0),
+                        })
+                    except Exception:
+                        continue
+                if stocks:
+                    logger.info(f"行业 {industry_name} 从强势股池获取到 {len(stocks)} 只（备用）")
+                    return {
+                        "industry_name": industry_name,
+                        "count": len(stocks),
+                        "stocks": stocks,
+                        "source": "strong_pool",
+                        "note": "数据来自当日强势股池，非完整成分股",
+                    }
+        except Exception as e:
+            logger.error(f"备用接口也失败：{e}")
+
+        return {"error": f"无法获取行业 {industry_name} 的股票数据，主备接口均不可用", "industry_name": industry_name}
