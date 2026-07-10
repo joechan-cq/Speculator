@@ -48,7 +48,7 @@ class KlinePredictorTool(BaseTool):
                 "total_change": "pred_len 个交易日后的预测累计涨跌幅（%），相对 historical_latest。用于判断中期趋势和止损，例如 total_change=-9% 表示预测未来7日累计跌9%",
                 "day1_date": "第1预测日的日期（YYYY-MM-DD），明确表明预测的是哪天",
                 "day1_change": "第1预测日（day1_date当天）相对 historical_latest 的涨跌幅（%），适合短期止损判断",
-                "trend": "基于 total_change 的趋势判断：strong_bullish(>+5%) / bullish(+2~5%) / neutral(-2~+2%) / bearish(-5~-2%) / strong_bearish(<-5%)",
+                "trend": "基于 total_change 的趋势判断：unreliable(|幅度|>20%，极端预测不可靠，降低权重) / strong_bullish(>+5%) / bullish(+2~5%) / neutral(-2~+2%) / bearish(-5~-2%) / strong_bearish(<-5%)",
                 "trend_desc": "趋势中文：强烈看涨 / 看涨 / 震荡 / 看跌 / 强烈看跌",
                 "predictions": "逐日预测 OHLC 数据列表"
             }
@@ -66,7 +66,7 @@ class KlinePredictorTool(BaseTool):
                 "total_change": "7日累计预测涨跌幅（%）。负值表示预测下跌，止损判断用此字段，例如 -9% 表示7日内预测跌9%",
                 "day1_date": "第1预测日日期（YYYY-MM-DD）",
                 "day1_change": "第1预测日（day1_date）相对当前收盘价的涨跌幅（%），适合短期止损判断",
-                "trend": "趋势：strong_bullish / bullish / neutral / bearish / strong_bearish",
+                "trend": "趋势：unreliable(极端预测，降低权重) / strong_bullish / bullish / neutral / bearish / strong_bearish",
                 "trend_desc": "趋势中文描述",
                 "predictions": "逐日预测数据列表"
             }
@@ -220,8 +220,11 @@ class KlinePredictorTool(BaseTool):
             day1_change = ((first_price - historical_latest) / historical_latest * 100) if historical_latest > 0 else 0
             day1_date = predictions[0]["date"] if predictions else ""
             
-            # 趋势判断
-            if total_change > 5:
+            # 趋势判断（极端预测优先标记为不可靠）
+            if abs(total_change) > 20:
+                trend = "unreliable"
+                trend_desc = f"预测不可靠（幅度过大：{total_change:+.1f}%，请降低 Kronos 权重）"
+            elif total_change > 5:
                 trend = "strong_bullish"
                 trend_desc = "强烈看涨"
             elif total_change > 2:
