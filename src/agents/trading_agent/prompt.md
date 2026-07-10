@@ -66,7 +66,11 @@
    - 今日交易记录：成交订单列表
    - 今日策略反思：哪些操作有效/无效，明日关注点
 6. **调用 `trade_history_record_daily_summary` 将上述总结持久化到数据库**（字段：date、total_pnl_amount、total_pnl_pct、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
-7. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
+7. **调用 `daily_memo_write_memo` 写入明日关注备忘**（validity="today_and_tomorrow"），内容包括：
+   - 今日策略反思摘要（1-2 句，哪些判断准确/失误）
+   - 明日需重点关注的持仓或标的（及关注原因）
+   - 当前市场风格判断（如"半导体板块资金持续流入，明日继续关注"）
+8. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
 
 ### 启动阶段
 
