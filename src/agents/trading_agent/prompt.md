@@ -255,7 +255,8 @@ submit_decision(action="WAKEUP", next_check_time="2026-05-25T14:30:00+08:00",
 
 - **预测粒度**：日 K 级别，仅使用已收盘的完整日线，**日内多次调用结果相同，无需重复调用**
 - **关键返回字段**：
-  - `trend`：趋势判断，值为 `strong_bullish / bullish / neutral / bearish / strong_bearish`
+  - `trend`：趋势判断，值为 `unreliable / strong_bullish / bullish / neutral / bearish / strong_bearish`
+    - **`unreliable`**：预测幅度超过 ±20%，模型可能出现过度外推，**此时应大幅降低 Kronos 权重，以板块资金流向和个股主力资金为主要判断依据**
   - `total_change`：预测期内（默认7日）相对当前收盘价的累计涨跌幅（%），止损/止盈判断用此字段
   - `day1_date`：第1预测日日期（YYYY-MM-DD），明确预测的是哪天
   - `day1_change`：第1预测日相对当前收盘价涨跌幅（%），反映最近一个交易日预测方向
