@@ -128,6 +128,7 @@ class WakeupService:
 
     def _ensure_pre_market_scheduled(self) -> None:
         """每天开盘前 (09:15) 注入一次盘前分析任务，幂等，跳过周末。"""
+        from datetime import timedelta
         now = datetime.now()
         if now.weekday() >= 5:
             return
@@ -135,18 +136,33 @@ class WakeupService:
         if now >= target:
             return
         task_id = f"pre_market_{now.strftime('%Y%m%d')}"
+        window = timedelta(minutes=2)
         with self.SessionLocal() as session:
+            # 已有同 task_id 的任务，直接跳过
             exists = session.query(WakeupTask).filter(WakeupTask.task_id == task_id).first()
-            if not exists:
-                session.add(WakeupTask(
-                    task_id=task_id,
-                    symbol="",
-                    scheduled_time=target,
-                    wake_reason="pre_market_analysis",
-                    status="pending",
-                ))
-                session.commit()
-                logger.info(f"已注入今日盘前分析任务: {target}")
+            if exists:
+                return
+            # 目标时间 ±2 分钟内已有其他 pending 任务（如 LLM 手动设置的 9:15 唤醒），跳过创建
+            conflict = session.query(WakeupTask).filter(
+                WakeupTask.status == "pending",
+                WakeupTask.scheduled_time >= target - window,
+                WakeupTask.scheduled_time <= target + window,
+            ).first()
+            if conflict is not None:
+                logger.info(
+                    f"盘前分析任务跳过：{target.strftime('%H:%M')} ±2分钟内已有任务"
+                    f"（{conflict.scheduled_time.strftime('%H:%M')}，{conflict.wake_reason}）"
+                )
+                return
+            session.add(WakeupTask(
+                task_id=task_id,
+                symbol="",
+                scheduled_time=target,
+                wake_reason="pre_market_analysis",
+                status="pending",
+            ))
+            session.commit()
+            logger.info(f"已注入今日盘前分析任务: {target}")
 
     async def _check_and_execute(self) -> None:
         """
