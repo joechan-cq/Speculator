@@ -15,6 +15,7 @@ _bot = None
 _polling_task: Optional[asyncio.Task] = None
 _expiry_check_task: Optional[asyncio.Task] = None
 _binding_future: Optional[asyncio.Future] = None  # 绑定流程等待第一条消息时设置
+_handler_registered = False  # 确保 on_message handler 只注册一次
 
 
 def set_binding_future(fut: asyncio.Future) -> None:
@@ -86,11 +87,12 @@ def get_bot():
 
 async def ensure_polling():
     """确保后台接收循环和过期检查任务在运行"""
-    global _polling_task, _expiry_check_task
+    global _polling_task, _expiry_check_task, _handler_registered
 
-    if _polling_task is None or _polling_task.done():
-        bot = get_bot()
+    bot = get_bot()
 
+    # handler 只注册一次，与 polling task 生命周期无关
+    if not _handler_registered:
         @bot.on_message
         async def _persist_token(msg):
             if msg._context_token:
@@ -110,9 +112,13 @@ async def ensure_polling():
                 await bot.reply(msg, response)
                 return
 
-            # 非指令消息，静默更新 token（不回复，避免骚扰）
+            # 非指令消息，静默更新 token
             logger.debug(f"[WeChatBot] 收到非指令消息，token 已更新")
 
+        _handler_registered = True
+        logger.info("[WeChatBot] on_message handler 已注册")
+
+    if _polling_task is None or _polling_task.done():
         _polling_task = asyncio.create_task(_run_polling(bot))
         logger.info("[WeChatBot] 后台接收循环已启动")
 
@@ -145,6 +151,32 @@ async def _run_expiry_check():
                         logger.warning(f"[WeChatBot] 发送过期提醒失败：{e}")
         except Exception as e:
             logger.warning(f"[WeChatBot] 过期检查异常：{e}")
+
+
+async def shutdown() -> None:
+    """服务关闭时调用，取消所有后台任务并断开 bot 连接"""
+    global _polling_task, _expiry_check_task, _bot, _handler_registered
+
+    for task in [_polling_task, _expiry_check_task]:
+        if task and not task.done():
+            task.cancel()
+            try:
+                await task
+            except (asyncio.CancelledError, Exception):
+                pass
+
+    if _bot is not None:
+        try:
+            # 重置 bot 状态，断开与 iLink 服务器的连接
+            _bot._context_tokens.clear()
+            _bot = None
+        except Exception as e:
+            logger.warning(f"[WeChatBot] 关闭 bot 异常：{e}")
+
+    _polling_task = None
+    _expiry_check_task = None
+    _handler_registered = False
+    logger.info("[WeChatBot] 已关闭")
 
 
 async def _run_polling(bot):
