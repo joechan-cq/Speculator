@@ -79,6 +79,72 @@ async def cmd_wakeup_tasks() -> str:
         return f"❌ 查询失败：{e}"
 
 
+@register("启动trading_agent")
+async def cmd_start_trading_agent() -> str:
+    try:
+        from src.agents.trading_agent.wakeup_service import wakeup_service
+        from datetime import datetime
+
+        task_info = {
+            "task_id": f"manual_{datetime.now().strftime('%Y%m%d%H%M%S')}",
+            "symbol": "",
+            "wake_reason": "手动触发",
+            "market_condition": "",
+            "action_plan": "",
+        }
+        import asyncio
+        asyncio.create_task(wakeup_service._execute_task(task_info))
+        return f"✅ TradingAgent 已启动\n触发时间：{datetime.now().strftime('%m-%d %H:%M:%S')}\n请通过「服务状态」确认执行情况"
+    except Exception as e:
+        return f"❌ 启动失败：{e}"
+
+
+@register("服务状态")
+async def cmd_service_status() -> str:
+    try:
+        from config import get_config
+        from src.storage.sqlalchemy_db import get_database
+        from src.storage.agent_session import AgentSessionLog
+        from src.agents.trading_agent.database import TradingDBManager
+        from src.agents.trading_agent.database.schedule_models import WakeupTask
+        from datetime import datetime, timedelta
+
+        lines = [f"🖥 服务状态 {datetime.now().strftime('%m-%d %H:%M')}"]
+
+        # 检查是否有 TradingAgent 正在执行
+        db = get_database(get_config().database.path)
+        with db.session_scope() as session:
+            running_sessions = session.query(AgentSessionLog).filter(
+                AgentSessionLog.status == "running",
+                AgentSessionLog.agent_name == "trading_agent",
+                AgentSessionLog.created_at >= datetime.now() - timedelta(hours=1),
+            ).all()
+
+        if running_sessions:
+            lines.append(f"⚡ TradingAgent 执行中（{len(running_sessions)} 个会话）")
+            for s in running_sessions:
+                started = str(s.created_at)[:16] if s.created_at is not None else "—"
+                lines.append(f"  · {s.session_id[:16]}... 开始于 {started}")
+        else:
+            lines.append("✅ TradingAgent 空闲")
+
+        # 检查是否有 WakeupTask 正在执行
+        tdb = TradingDBManager()
+        with tdb.db.session_scope() as session:
+            running_tasks = session.query(WakeupTask).filter(
+                WakeupTask.status == "running"
+            ).all()
+
+        if running_tasks:
+            lines.append(f"⏳ 唤醒任务执行中（{len(running_tasks)} 个）")
+            for t in running_tasks:
+                lines.append(f"  · {t.wake_reason or t.task_id}")
+
+        return "\n".join(lines)
+    except Exception as e:
+        return f"❌ 查询失败：{e}"
+
+
 @register("持仓")
 async def cmd_positions() -> str:
     try:
