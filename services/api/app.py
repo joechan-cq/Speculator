@@ -185,6 +185,13 @@ async def shutdown_event():
     except Exception:
         pass
 
+    # 关闭 WeChat bot 连接，防止重启后新旧连接并存导致重复消息
+    try:
+        from src.notifier.wechat_bot import shutdown as wechat_shutdown
+        await wechat_shutdown()
+    except Exception:
+        pass
+
     # 断开 scrcpy 设备连接（在线程池中运行，避免 join 阻塞 event loop）
     try:
         from services.services.trading_service import get_trading_service
