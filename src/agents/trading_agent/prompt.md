@@ -253,12 +253,34 @@ submit_decision(action="WAKEUP", next_check_time="2026-05-25T14:30:00+08:00",
 
 工具：`kline_predictor_quick_predict(symbol)`
 
-- **预测粒度**：日 K 级别，反映未来数日走势方向，**日内多次调用结果相同，无需重复调用**
-- **返回字段**：`trend`（up / down / sideways）、`price_change`（预测涨跌幅）、`confidence`
+- **预测粒度**：日 K 级别，仅使用已收盘的完整日线，**日内多次调用结果相同，无需重复调用**
+- **关键返回字段**：
+  - `trend`：趋势判断，值为 `strong_bullish / bullish / neutral / bearish / strong_bearish`
+  - `total_change`：预测期内（默认7日）相对当前收盘价的累计涨跌幅（%），止损/止盈判断用此字段
+  - `day1_date`：第1预测日日期（YYYY-MM-DD），明确预测的是哪天
+  - `day1_change`：第1预测日相对当前收盘价涨跌幅（%），反映最近一个交易日预测方向
+  - `historical_latest`：最后已收盘交易日收盘价（预测基准价）
 - **适用场景**：
   - 选股阶段辅助判断候选标的是否值得买入
   - 每日首次启动时评估已持仓股票的中期走势
+  - 浮盈 > 5% 时评估是否需要止盈
 - **不适用场景**：盘中周期性监控（日内多次唤醒时无需重复调用）
+
+---
+
+### 个股主力资金（持仓监控 / 选股验证）
+
+工具：`market_data_main_force_flow(target_type='stock', symbol=...)`
+
+- **适用场景**：持仓审查时检查主力资金动向；选股时验证个股资金与板块方向一致性
+- **关键返回字段**：
+  - `latest.main_force_net`：最新一日主力净流入额（元），正=流入，负=流出
+  - `latest.super_large_net`：最新一日超大单净流入额（元）
+  - `trend.consecutive_outflow_3d`：近3日是否连续净流出（True=主力持续出货信号）
+  - `trend.consecutive_inflow_3d`：近3日是否连续净流入（True=主力持续进场信号）
+- **判断规则**（见 a_share_strategy.md 第三章）：
+  - `consecutive_outflow_3d=True` → 主力出货，浮盈持仓提前进入止盈评估
+  - `super_large_net < -5亿` → 超大单单日大额出场，结合 Kronos 判断是否止盈
 
 ---
 
