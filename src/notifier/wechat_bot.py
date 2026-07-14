@@ -157,6 +157,13 @@ async def shutdown() -> None:
     """服务关闭时调用，取消所有后台任务并断开 bot 连接"""
     global _polling_task, _expiry_check_task, _bot, _handler_registered
 
+    # 先调 stop()，通知 bot 内部线程退出轮询循环
+    if _bot is not None:
+        try:
+            _bot.stop()
+        except Exception as e:
+            logger.warning(f"[WeChatBot] bot.stop() 异常：{e}")
+
     for task in [_polling_task, _expiry_check_task]:
         if task and not task.done():
             task.cancel()
@@ -165,14 +172,7 @@ async def shutdown() -> None:
             except (asyncio.CancelledError, Exception):
                 pass
 
-    if _bot is not None:
-        try:
-            # 重置 bot 状态，断开与 iLink 服务器的连接
-            _bot._context_tokens.clear()
-            _bot = None
-        except Exception as e:
-            logger.warning(f"[WeChatBot] 关闭 bot 异常：{e}")
-
+    _bot = None
     _polling_task = None
     _expiry_check_task = None
     _handler_registered = False
@@ -184,6 +184,10 @@ async def _run_polling(bot):
     try:
         await asyncio.to_thread(bot.run)
     except asyncio.CancelledError:
-        pass
+        # task 被取消时确保底层线程也退出
+        try:
+            bot.stop()
+        except Exception:
+            pass
     except Exception as e:
         logger.warning(f"[WeChatBot] 接收循环异常：{e}")
