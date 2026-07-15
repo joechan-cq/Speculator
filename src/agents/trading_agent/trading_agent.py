@@ -403,7 +403,7 @@ class TradingAgent(BaseAnalystAgent):
                 ts = s.get('timestamp', '')[:16]
                 pnl_pct = s.get('total_pnl_pct')
                 pnl_amt = s.get('total_pnl_amount')
-                pct_str = f"{pnl_pct:+.2%}" if pnl_pct is not None else "N/A"
+                pct_str = f"{pnl_pct:+.2f}%" if pnl_pct is not None else "N/A"
                 amt_str = f"{pnl_amt:+.0f}" if pnl_amt is not None else ""
                 pnl_lines.append(f"- [{ts}] 总浮盈：{pct_str}（{amt_str}元）")
             prompt_parts.append("盈亏趋势（最近快照）：\n" + "\n".join(pnl_lines))

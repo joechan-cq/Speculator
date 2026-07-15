@@ -300,10 +300,9 @@ class WakeupService:
                 positions = [r.to_dict() for r in rows]
 
             def fmt_pct(v) -> str:
-                """兼容两种存储格式：小数（-0.1036）或百分比数（-10.36）"""
                 if v is None:
                     return "N/A"
-                return f"{v:+.2f}%" if abs(v) > 1 else f"{v:+.2%}"
+                return f"{v:+.2f}%"
 
             pnl_str = f"{pnl_amt:+.0f}元（{fmt_pct(pnl_pct)}）" if pnl_amt is not None else "N/A"
             assets_str = f"¥{total_assets:,.0f}" if total_assets else "N/A"

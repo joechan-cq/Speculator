@@ -61,12 +61,12 @@ class TradeHistoryTool(BaseTool):
             "记录当前持仓盈亏快照（截图识别持仓页面后调用）",
             "record_pnl_snapshot",
             {
-                "total_pnl_pct": "总浮盈比例（如 0.05 表示 +5%）",
-                "total_pnl_amount": "总浮盈金额",
-                "total_market_value": "持仓总市值",
-                "cash_available": "可用资金",
-                "total_assets": "总资产",
-                "positions": "各持仓明细列表，每项包含 stock_code/stock_name/volume/cost_price/current_price/pnl_pct/pnl_amount"
+                "total_pnl_pct": "总浮盈比例，必须带 % 符号，如 '0.40%'、'+5.23%'、'-1.20%'",
+                "total_pnl_amount": "总浮盈金额（元）",
+                "total_market_value": "持仓总市值（元）",
+                "cash_available": "可用资金（元）",
+                "total_assets": "总资产（元）",
+                "positions": "各持仓明细列表，每项包含 stock_code/stock_name/volume/cost_price/current_price/pnl_pct/pnl_amount；其中 pnl_pct 必须带 % 符号，如 '+2.35%'、'-0.80%'"
             },
             {"success": "是否成功", "snapshot_id": "快照 ID", "message": "结果消息"}
         ),
@@ -98,7 +98,7 @@ class TradeHistoryTool(BaseTool):
             {
                 "date": "总结日期，格式 YYYY-MM-DD",
                 "total_pnl_amount": "当日盈亏金额（元）",
-                "total_pnl_pct": "当日盈亏百分比（如 0.0035）",
+                "total_pnl_pct": "当日盈亏百分比，必须带 % 符号，如 '0.35%'、'-1.20%'",
                 "total_assets": "收盘总资产",
                 "position_count": "收盘持仓股票数（有效持仓，volume > 0）",
                 "buy_count": "当日买入成交笔数",
