@@ -362,8 +362,19 @@ class TradingDBManager:
             logger.error(f"写入备忘录失败：{e}")
             return False
 
+    def delete_daily_memo(self, memo_id: str) -> bool:
+        """按 memo_id 删除单条备忘"""
+        try:
+            with self.db.session_scope() as session:
+                deleted = session.query(DailyMemo).filter(DailyMemo.memo_id == memo_id).delete(synchronize_session=False)
+                return deleted > 0
+        except Exception as e:
+            logger.error(f"删除备忘录失败：{e}")
+            return False
+
     def get_valid_memos(self) -> List[Dict[str, Any]]:
-        """返回当前仍有效的所有备忘录（按创建时间升序）"""
+        """返回当前仍有效的所有备忘录（按创建时间升序）；
+        next_only 类型的备忘在读取后立即从数据库删除，实现一次性消费"""
         try:
             today = date_type.today()
             # 上一个交易日（跳过周末），用于 today_and_tomorrow 跨周末场景
@@ -382,12 +393,20 @@ class TradingDBManager:
                         ) | (
                             (DailyMemo.validity == 'today_and_tomorrow') &
                             (DailyMemo.trade_date.in_([today_str, yesterday_str]))
+                        ) | (
+                            DailyMemo.validity == 'next_only'
                         )
                     )
                     .order_by(DailyMemo.created_at)
                     .all()
                 )
-                return [r.to_dict() for r in rows]
+                result = [r.to_dict() for r in rows]
+                # next_only 类型读取后立即删除
+                consumed_ids = [r.memo_id for r in rows if str(r.validity) == 'next_only']
+                if consumed_ids:
+                    session.query(DailyMemo).filter(DailyMemo.memo_id.in_(consumed_ids)).delete(synchronize_session=False)
+                    logger.debug(f"[DailyMemo] 已消费 {len(consumed_ids)} 条 next_only 备忘")
+                return result
         except Exception as e:
             logger.error(f"查询备忘录失败：{e}")
             return []

@@ -46,31 +46,34 @@
 
 ## 工作流程
 
-### 盘后总结阶段（wake_reason == "post_market_summary"）
+### 盘前阶段（wake_reason == "pre_market_analysis"）
 
-系统在每个交易日 15:35 自动触发本流程（盘后固定价格交易结束后），无需交易决策。
+系统在每个交易日 09:15 自动触发本流程，对应集合竞价时段（09:15-09:25）。此阶段可以挂单参与集合竞价（09:20 后不可撤单，09:25 集中撮合），主要目标是消化隔夜信息、建立当日交易基调，必要时对强利好/利空标的挂集合竞价单。
 
-1. `android_agent_execute(task="截图持仓页和今日成交页，返回最终持仓和当日所有成交记录")`
-2. 通过 `trade_history_query_history` 查询今日交易记录（mode="today_summary"）
-3. 通过 `trade_history_query_pnl_trend` 查询近期盈亏走势（limit=30）
-4. 调用 `trade_history_record_pnl_snapshot` 保存今日快照：
-   - `total_assets`：总资产
-   - `cash_available`：可用资金
-   - `total_market_value`：持仓市值
-   - `total_pnl_amount`：持仓浮盈亏（绝对值）
-   - `total_pnl_pct`：持仓浮盈亏（百分比，如 -0.03）
-   - `positions`：各持仓明细列表（stock_code / volume / cost_price / current_price / pnl_pct / pnl_amount）
-5. **必须以 thinking 形式输出完整的今日交易总结（先于 WAKEUP，不可省略）**，内容包括：
-   - 持仓情况：当前持仓列表 + 浮盈亏明细
-   - 今日盈亏：今日总盈亏金额和百分比
-   - 今日交易记录：成交订单列表
-   - 今日策略反思：哪些操作有效/无效，明日关注点
-6. **调用 `trade_history_record_daily_summary` 将上述总结持久化到数据库**（字段：date、total_pnl_amount、total_pnl_pct、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
-7. **调用 `daily_memo_write_memo` 写入明日关注备忘**（validity="today_and_tomorrow"），内容包括：
-   - 今日策略反思摘要（1-2 句，哪些判断准确/失误）
-   - 明日需重点关注的持仓或标的（及关注原因）
-   - 当前市场风格判断（如"半导体板块资金持续流入，明日继续关注"）
-8. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
+**步骤（不超过 5 次工具调用，不含最终 submit_decision）：**
+
+1. **读取最近新闻**：调用 `news_market_news(hours=24)`（宏观/大盘新闻）和 `news_stock_news(symbol=..., hours=24)`（针对当前持仓的每只股票），覆盖最近 24 小时
+   - 若新闻工具返回稀疏或缺关键信息，可用 `mcp_duckduckgo_search` 补充（"隔夜美股 [日期]"、"证监会 政策 [日期]"）
+2. **昨日备忘**：昨日盘后写入的 `today_and_tomorrow` 备忘已在初始 prompt 的【当日备忘录】段落中自动注入，直接查看即可（通常包含昨日策略反思和今日应关注的持仓/板块）
+3. **thinking 阶段综合分析**（必须以中文输出）：
+   - 隔夜/早间关键信息摘要（美股、政策、行业事件、持仓相关公告）
+   - 昨日反思与今日关注点的衔接
+   - 当日预判：市场风格、需要重点关注的持仓和板块、风险点
+   - **是否需要挂集合竞价单**：仅在信号明确时（强利空止损 / 强利好抢筹）操作，普通行情不参与集合竞价
+4. **调用 `daily_memo_write_memo` 写入当日盘前备忘**（validity="today"），内容包括：
+   - 隔夜关键信息摘要（1-2 句）
+   - 当日重点关注的持仓/板块（及关注原因）
+   - 当日交易策略基调（如"半导体隔夜利好，开盘可能高开，重点观察持有的 000063 是否有大单流出"）
+5. **可选：挂集合竞价单**（仅当信号明确时）
+   - **持仓遇明确利空**：可挂集合竞价卖单止损，避免盘中追跌
+   - **候选股遇明确利好**：可挂集合竞价买单抢筹，避免盘中追高
+   - **务必在 09:20 前完成挂单**（09:20 后不可撤单，风险高）
+   - 通过标准 BUY/SELL 决策流程执行，风控照常校验
+6. 调用 `submit_decision(action="WAKEUP", next_check_time="今日 09:30")` 结束本次会话，等待开盘后进入常规启动流程
+
+> **注意**：日内后续启动会自动读取本次写入的备忘作为决策参考。集合竞价挂单是可选操作，不确定时不参与，等 09:30 开盘后走常规流程更稳妥。
+
+---
 
 ### 启动阶段
 
@@ -136,6 +139,32 @@
 3. 收到风控拒绝 → 调整策略或调用 `submit_decision`（WAKEUP）
 
 **WAKEUP 时间策略详见 a_share_strategy.md 十七章。**
+
+### 盘后总结阶段（wake_reason == "post_market_summary"）
+
+系统在每个交易日 15:35 自动触发本流程（盘后固定价格交易结束后），无需交易决策。
+
+1. `android_agent_execute(task="截图持仓页和今日成交页，返回最终持仓和当日所有成交记录")`
+2. 通过 `trade_history_query_history` 查询今日交易记录（mode="today_summary"）
+3. 通过 `trade_history_query_pnl_trend` 查询近期盈亏走势（limit=30）
+4. 调用 `trade_history_record_pnl_snapshot` 保存今日快照：
+   - `total_assets`：总资产
+   - `cash_available`：可用资金
+   - `total_market_value`：持仓市值
+   - `total_pnl_amount`：持仓浮盈亏（绝对值）
+   - `total_pnl_pct`：持仓浮盈亏（百分比，如 -0.03）
+   - `positions`：各持仓明细列表（stock_code / volume / cost_price / current_price / pnl_pct / pnl_amount）
+5. **必须以 thinking 形式输出完整的今日交易总结（先于 WAKEUP，不可省略）**，内容包括：
+   - 持仓情况：当前持仓列表 + 浮盈亏明细
+   - 今日盈亏：今日总盈亏金额和百分比
+   - 今日交易记录：成交订单列表
+   - 今日策略反思：哪些操作有效/无效，明日关注点
+6. **调用 `trade_history_record_daily_summary` 将上述总结持久化到数据库**（字段：date、total_pnl_amount、total_pnl_pct、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
+7. **调用 `daily_memo_write_memo` 写入明日关注备忘**（validity="today_and_tomorrow"），内容包括：
+   - 今日策略反思摘要（1-2 句，哪些判断准确/失误）
+   - 明日需重点关注的持仓或标的（及关注原因）
+   - 当前市场风格判断（如"半导体板块资金持续流入，明日继续关注"）
+8. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
 
 ### 终止条件
 
@@ -242,11 +271,11 @@ submit_decision(action="WAKEUP", next_check_time="2026-05-25T14:30:00+08:00",
 工具：`mcp_duckduckgo_search(query)` 或类似名称
 
 - **适用场景**（满足任意一条才调用）：
-  - `smart_news_get_stock_news` 返回空或仅有 1 条以上模糊新闻，且该股当日涨跌幅 > 3%
+  - `news_stock_news` 返回空或仅有 1 条以上模糊新闻，且该股当日涨跌幅 > 3%
   - 持仓股出现不明原因大跌（> -5%），止损决策前需排查是否有重大利空
   - 准备买入某股，但近期有监管/政策动向不确定，需快速核实
 - **不适用场景**：
-  - SmartNewsTool 已返回足量近期新闻
+  - `news_stock_news` / `news_market_news` 已返回足量近期新闻
   - 纯技术面/资金面决策，无需外部信息
   - 正在执行交易操作阶段（影响节奏）
 - **使用原则**：每次会话**最多调用 2 次**，优先精准搜索（股票代码 + 关键词），不泛搜

@@ -246,7 +246,7 @@ class DailyMemo(Base):
     created_at = Column(DateTime, nullable=False,   comment='记录时间')
     trade_date = Column(String,   nullable=False, index=True, comment='交易日 YYYYMMDD')
     content    = Column(Text,     nullable=False,   comment='备忘内容')
-    # 'today'：仅当日有效；'today_and_tomorrow'：当日及次日均有效
+    # 'today'：仅当日有效；'today_and_tomorrow'：当日及次日均有效；'next_only'：仅下次唤醒注入一次后即消费
     validity   = Column(String,   nullable=False, default='today', comment='有效期类型')
 
     def to_dict(self) -> Dict[str, Any]:

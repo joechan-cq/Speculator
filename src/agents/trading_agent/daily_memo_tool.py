@@ -29,12 +29,24 @@ class DailyMemoTool(BaseTool):
                 },
                 "validity": {
                     "type": "string",
-                    "enum": ["today", "today_and_tomorrow"],
-                    "description": "有效期：today=仅当日，today_and_tomorrow=当日及次日",
+                    "enum": ["today", "today_and_tomorrow", "next_only"],
+                    "description": "有效期：today=仅当日所有唤醒；today_and_tomorrow=当日及次日所有唤醒；next_only=仅下次唤醒注入一次后即失效（适合传递短期提醒，如 '30分钟后检查 000063 挂单是否成交'）",
                     "default": "today",
                 },
             },
             {"success": "是否写入成功", "message": "结果说明"},
+        ),
+        (
+            "delete_memo",
+            "删除一条已失效或错误的备忘（如盘前预判被市场证伪，避免继续污染后续唤醒）；memo_id 从初始 prompt 的【当日备忘录】清单中获取",
+            "delete_memo",
+            {
+                "memo_id": {
+                    "type": "string",
+                    "description": "要删除的备忘 ID（形如 'memo_20260720093015123456'），从初始 prompt 的备忘清单中读取",
+                },
+            },
+            {"success": "是否删除成功", "message": "结果说明"},
         ),
     ]
 
@@ -48,10 +60,21 @@ class DailyMemoTool(BaseTool):
     def write_memo(self, content: str, validity: str = "today") -> Dict[str, Any]:
         if not self.db_manager:
             return {"success": False, "message": "数据库未初始化"}
-        if validity not in ("today", "today_and_tomorrow"):
+        if validity not in ("today", "today_and_tomorrow", "next_only"):
             validity = "today"
         ok = self.db_manager.insert_daily_memo(content=content, validity=validity)
         if ok:
             logger.info(f"[DailyMemoTool] 备忘已记录（有效期：{validity}）：{content[:60]}...")
             return {"success": True, "message": "备忘已记录"}
         return {"success": False, "message": "写入失败"}
+
+    def delete_memo(self, memo_id: str) -> Dict[str, Any]:
+        if not self.db_manager:
+            return {"success": False, "message": "数据库未初始化"}
+        if not memo_id:
+            return {"success": False, "message": "memo_id 不能为空"}
+        ok = self.db_manager.delete_daily_memo(memo_id)
+        if ok:
+            logger.info(f"[DailyMemoTool] 备忘已删除：{memo_id}")
+            return {"success": True, "message": "备忘已删除"}
+        return {"success": False, "message": "备忘不存在或删除失败"}
