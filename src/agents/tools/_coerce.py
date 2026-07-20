@@ -32,7 +32,7 @@ def to_float(v, default: Optional[float] = None) -> Optional[float]:
     if isinstance(v, (int, float)):
         return float(v)
     if isinstance(v, str):
-        v = v.strip()
+        v = v.replace(',', '').replace('+', '').strip()
         try:
             return float(v) if v else default
         except (ValueError, TypeError):
@@ -51,7 +51,7 @@ def strip_pct_float(v, default: Optional[float] = None) -> Optional[float]:
     if isinstance(v, str):
         if '%' not in v:
             _logger.warning(f"strip_pct_float: 收到不带 % 的字符串 {v!r}，期望如 '5.23%'")
-        v = v.replace('%', '').strip()
+        v = v.replace(',', '').replace('+', '').replace('%', '').strip()
         try:
             return float(v) if v else default
         except (ValueError, TypeError):

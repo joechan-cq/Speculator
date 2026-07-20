@@ -365,6 +365,9 @@ class TradeHistoryTool(BaseTool):
         position_count = to_int(position_count)
         buy_count = to_int(buy_count)
         sell_count = to_int(sell_count)
+        total_pnl_amount = to_float(total_pnl_amount)
+        total_pnl_pct = strip_pct_float(total_pnl_pct)
+        total_assets = to_float(total_assets)
         if self.db_manager is None:
             return {"success": False, "message": "数据库未初始化"}
         summary_id = f"summary_{date.replace('-', '')}"
