@@ -352,11 +352,20 @@ class TradingAgent(BaseAnalystAgent):
 
         # 当日备忘录（置于唤醒背景之后，历史决策之前）
         if daily_memos:
-            memo_lines = [f"【当日备忘录（{len(daily_memos)} 条）】"]
+            memo_lines = [
+                f"【当日备忘录（{len(daily_memos)} 条）】",
+                "（如发现备忘已被市场证伪或不再适用，调用 daily_memo_delete_memo(memo_id=...) 移除，避免持续误导）",
+            ]
+            validity_map = {
+                'today': '当日',
+                'today_and_tomorrow': '当日+次日',
+                'next_only': '仅本次',
+            }
             for m in daily_memos:
                 ts = (m.get('created_at') or '')[:16]
-                validity_label = "当日+次日" if m.get('validity') == 'today_and_tomorrow' else "当日"
-                memo_lines.append(f"- [{ts}]（{validity_label}）{m['content']}")
+                validity_label = validity_map.get(m.get('validity', ''), '当日')
+                memo_id = m.get('memo_id', '')
+                memo_lines.append(f"- [{ts}]（{validity_label}）[id={memo_id}] {m['content']}")
             prompt_parts.append("\n".join(memo_lines))
 
         # 待确认订单（紧跟唤醒背景，优先级最高）
