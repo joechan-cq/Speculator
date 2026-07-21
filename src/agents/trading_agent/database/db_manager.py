@@ -10,6 +10,7 @@ from src.monitor.logger import agent_logger as logger
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
 from .models import Decision, RiskValidation, OrderStatus, PnlSnapshot, PnlPosition, DailySummary, DailyMemo
+from src.agents.tools._coerce import to_float, strip_pct_float
 
 DEFAULT_DB_PATH = "data/trading_agent.sqlite"
 
@@ -151,11 +152,8 @@ class TradingDBManager:
                 session.add(snapshot)
 
                 for i, pos in enumerate(positions):
-                    # pnl_pct 可能带 % 后缀，需剥离后转 float
-                    raw_pnl_pct = pos.get('pnl_pct')
-                    if isinstance(raw_pnl_pct, str):
-                        raw_pnl_pct = raw_pnl_pct.replace('%', '').strip()
-                    pnl_pct = float(raw_pnl_pct) if raw_pnl_pct not in (None, '') else None
+                    # pnl_pct 可能带 % 后缀、千分位逗号、正号
+                    pnl_pct = strip_pct_float(pos.get('pnl_pct'))
 
                     # market_value 为空时用 volume * current_price 补全
                     market_value = pos.get('market_value')
@@ -165,17 +163,22 @@ class TradingDBManager:
                         if vol is not None and price is not None:
                             market_value = float(vol) * float(price)
 
+                    # pnl_amount / cost_price / current_price 也可能是字符串（含千分位逗号）
+                    pnl_amount = to_float(pos.get('pnl_amount'))
+                    cost_price = to_float(pos.get('cost_price'))
+                    current_price = to_float(pos.get('current_price'))
+
                     position = PnlPosition(
                         id=f"{snapshot_id}_{i}",
                         snapshot_id=snapshot_id,
                         stock_code=pos['stock_code'],
                         stock_name=pos.get('stock_name', ''),
                         volume=pos.get('volume'),
-                        cost_price=pos.get('cost_price'),
-                        current_price=pos.get('current_price'),
+                        cost_price=cost_price,
+                        current_price=current_price,
                         market_value=market_value,
                         pnl_pct=pnl_pct,
-                        pnl_amount=pos.get('pnl_amount'),
+                        pnl_amount=pnl_amount,
                     )
                     session.add(position)
             return True
