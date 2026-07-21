@@ -4,7 +4,7 @@ Trade History Tool
 """
 
 from typing import Any, Dict, List, Optional
-from src.agents.tools._coerce import to_int, to_float, strip_pct_float
+from src.agents.tools._coerce import to_int, to_float
 from datetime import datetime
 
 from ..base_tool import BaseTool
@@ -266,7 +266,7 @@ class TradeHistoryTool(BaseTool):
             now = datetime.now()
             snapshot_id = f"pnl_{now.strftime('%Y%m%d%H%M%S')}{now.microsecond // 1000:03d}"
 
-            total_pnl_pct       = strip_pct_float(total_pnl_pct)
+            total_pnl_pct       = to_float(total_pnl_pct)
             total_pnl_amount    = to_float(total_pnl_amount)
             total_market_value  = to_float(total_market_value)
             cash_available      = to_float(cash_available)
@@ -390,9 +390,9 @@ class TradeHistoryTool(BaseTool):
             import asyncio
             from src.notifier import get_notification_service
             
-            notify_pnl_amount = to_float(total_pnl_amount)
-            notify_pnl_pct = strip_pct_float(total_pnl_pct)
-            notify_assets = to_float(total_assets)
+            notify_pnl_amount = total_pnl_amount
+            notify_pnl_pct = total_pnl_pct
+            notify_assets = total_assets
             
             try:
                 loop = asyncio.get_running_loop()

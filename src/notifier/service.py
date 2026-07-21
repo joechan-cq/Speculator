@@ -73,7 +73,8 @@ class NotificationService:
         def fmt_pct(v):
             if v is None:
                 return "N/A"
-            return f"{v:+.2f}%" if abs(v) > 1 else f"{v:+.2%}"
+            r = v * 100
+            return f"{r:+.2f}%" if abs(r) > 1 else f"{r:+.2%}"
 
         # 第1条：资金与持仓概况
         pnl_str = f"{total_pnl_amount:+.0f}元（{fmt_pct(total_pnl_pct)}）" if total_pnl_amount is not None else "N/A"
