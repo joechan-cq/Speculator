@@ -26,15 +26,19 @@ def to_int(v, default: Optional[int] = None) -> Optional[int]:
 
 
 def to_float(v, default: Optional[float] = None) -> Optional[float]:
-    """将 LLM 传入的参数转为 float，不处理 % 符号（用于价格、金额等纯数字字段）"""
+    """将 LLM 传入的参数转为 float，支持 % 符号（"-10.36%" → -0.1036，"-8578" → -8578.0）"""
     if v is None:
         return default
     if isinstance(v, (int, float)):
         return float(v)
     if isinstance(v, str):
-        v = v.replace(',', '').replace('+', '').strip()
+        has_pct = '%' in v
+        v = v.replace(',', '').replace('+', '').replace('%', '').strip()
         try:
-            return float(v) if v else default
+            result = float(v) if v else default
+            if result is not None and has_pct:
+                return result / 100
+            return result
         except (ValueError, TypeError):
             return default
     return default
