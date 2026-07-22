@@ -302,7 +302,7 @@ class WakeupService:
             def fmt_pct(v) -> str:
                 if v is None:
                     return "N/A"
-                return f"{v:+.2f}%"
+                return f"{(v * 100):+.2f}%"
 
             pnl_str = f"{pnl_amt:+.0f}元（{fmt_pct(pnl_pct)}）" if pnl_amt is not None else "N/A"
             assets_str = f"¥{total_assets:,.0f}" if total_assets else "N/A"

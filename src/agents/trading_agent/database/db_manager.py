@@ -10,7 +10,7 @@ from src.monitor.logger import agent_logger as logger
 
 from src.storage.sqlalchemy_db import SQLAlchemyDatabase
 from .models import Decision, RiskValidation, OrderStatus, PnlSnapshot, PnlPosition, DailySummary, DailyMemo
-from src.agents.tools._coerce import to_float, strip_pct_float
+from src.agents.tools._coerce import to_float
 
 DEFAULT_DB_PATH = "data/trading_agent.sqlite"
 
@@ -153,7 +153,7 @@ class TradingDBManager:
 
                 for i, pos in enumerate(positions):
                     # pnl_pct 可能带 % 后缀、千分位逗号、正号
-                    pnl_pct = strip_pct_float(pos.get('pnl_pct'))
+                    pnl_pct = to_float(pos.get('pnl_pct'))
 
                     # market_value 为空时用 volume * current_price 补全
                     market_value = pos.get('market_value')
