@@ -42,22 +42,3 @@ def to_float(v, default: Optional[float] = None) -> Optional[float]:
         except (ValueError, TypeError):
             return default
     return default
-
-
-def strip_pct_float(v, default: Optional[float] = None) -> Optional[float]:
-    """将 LLM 传入的参数转为 float，剥掉 % 符号但不除以100（"-10.36%" → -10.36，"3%" → 3.0）
-    仅用于 pnl_pct 等百分比数字字段，不适用于价格/金额。要求带 % 符号，纯数字传入会告警。"""
-    if v is None:
-        return default
-    if isinstance(v, (int, float)):
-        _logger.warning(f"strip_pct_float: 收到纯数字 {v!r}，期望带 % 符号的字符串（如 '5.23%'），可能导致存储错误")
-        return float(v)
-    if isinstance(v, str):
-        if '%' not in v:
-            _logger.warning(f"strip_pct_float: 收到不带 % 的字符串 {v!r}，期望如 '5.23%'")
-        v = v.replace(',', '').replace('+', '').replace('%', '').strip()
-        try:
-            return float(v) if v else default
-        except (ValueError, TypeError):
-            return default
-    return default
