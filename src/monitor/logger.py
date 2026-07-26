@@ -23,32 +23,37 @@ class WindowsSafeTimedRotatingFileHandler(TimedRotatingFileHandler):
             self.stream.close()
             self.stream = None
 
-        # 计算目标文件名（使用 time.localtime 替代 self.converter）
-        current_time = int(self.rolloverAt - self.interval)
-        time_tuple = time.localtime(current_time)
-        dfn = self.rotation_filename(self.baseFilename + "." + time.strftime(self.suffix, time_tuple))
-
-        if os.path.exists(dfn):
-            try:
-                os.remove(dfn)
-            except PermissionError:
-                pass
-
         try:
-            self.rotate(self.baseFilename, dfn)
-        except PermissionError:
-            # Windows 下文件可能被其他进程占用，跳过轮转
-            pass
+            # 计算目标文件名（使用 time.localtime 替代 self.converter）
+            current_time = int(self.rolloverAt - self.interval)
+            time_tuple = time.localtime(current_time)
+            dfn = self.rotation_filename(self.baseFilename + "." + time.strftime(self.suffix, time_tuple))
 
-        self.mode = 'a'
-        self.stream = self._open()
-
-        if self.backupCount > 0:
-            for s in self.getFilesToDelete():
+            if os.path.exists(dfn):
                 try:
-                    os.remove(s)
+                    os.remove(dfn)
                 except PermissionError:
                     pass
+
+            try:
+                self.rotate(self.baseFilename, dfn)
+            except PermissionError:
+                # Windows 下文件可能被其他进程占用，跳过轮转
+                pass
+
+            if self.backupCount > 0:
+                for s in self.getFilesToDelete():
+                    try:
+                        os.remove(s)
+                    except PermissionError:
+                        pass
+        except Exception:
+            # 轮转过程中任何异常都不能阻止 stream 重新打开
+            pass
+        finally:
+            # 确保 stream 始终被重新打开，避免后续日志全部丢失
+            self.mode = 'a'
+            self.stream = self._open()
 
 # 日志根目录（项目根目录下）
 LOG_ROOT = Path("logs")

@@ -81,7 +81,7 @@
 **第 0 步（必须，任何情况下不得跳过）：**
 `android_agent_execute(task="确保叩富简投 APP 已启动并在前台，返回当前页面状态")`
 
-1. `android_agent_execute(task="截图持仓页和订单页，返回所有持仓（代码/数量/成本价/当前价/浮盈亏%）、可用资金、总资产、所有挂单列表")`
+1. `android_agent_execute(task="截图持仓页和订单页，返回所有持仓（代码/数量/成本价/当前价/浮盈亏%）、当日盈亏、可用资金、总资产、总盈亏、所有挂单列表")`
 
 2. **持仓分析**（基于返回的文字数据）：
    - 列出所有持仓：股票代码、数量、成本价、当前价、浮盈亏%
@@ -152,15 +152,15 @@
    - `total_assets`：总资产
    - `cash_available`：可用资金
    - `total_market_value`：持仓市值
-   - `total_pnl_amount`：持仓浮盈亏（绝对值）
-   - `total_pnl_pct`：持仓浮盈亏（百分比，如 -0.03）
+   - `total_pnl_amount`： 总浮盈亏（绝对值）
+   - `total_pnl_pct`：总浮盈亏（百分比，如 -0.03）
    - `positions`：各持仓明细列表（stock_code / volume / cost_price / current_price / pnl_pct / pnl_amount）
 5. **必须以 thinking 形式输出完整的今日交易总结（先于 WAKEUP，不可省略）**，内容包括：
    - 持仓情况：当前持仓列表 + 浮盈亏明细
    - 今日盈亏：今日总盈亏金额和百分比
    - 今日交易记录：成交订单列表
    - 今日策略反思：哪些操作有效/无效，明日关注点
-6. **调用 `trade_history_record_daily_summary` 将上述总结持久化到数据库**（字段：date、total_pnl_amount、total_pnl_pct、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
+6. **调用 `trade_history_record_daily_summary` 将下面数据持久化到数据库**（字段：date、total_pnl_amount(当日盈亏金额)、total_pnl_pct(当日盈亏%)、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
 7. **调用 `daily_memo_write_memo` 写入明日关注备忘**（validity="today_and_tomorrow"），内容包括：
    - 今日策略反思摘要（1-2 句，哪些判断准确/失误）
    - 明日需重点关注的持仓或标的（及关注原因）
