@@ -94,7 +94,11 @@ class MCPToolLoader:
                 
                 # 创建工具调用方法（使用默认参数捕获当前 tool_name）
                 async def call_tool(tool_name=tool_name, **kwargs):
-                    return await client.call_tool(server_name, tool_name, kwargs)
+                    result = await client.call_tool(server_name, tool_name, kwargs)
+                    # CallToolResult 是 Pydantic 对象，需要转换为可序列化格式
+                    if hasattr(result, 'model_dump'):
+                        return result.model_dump()
+                    return result
                 
                 tool_info = MCPToolInfo(
                     name=tool_name,
