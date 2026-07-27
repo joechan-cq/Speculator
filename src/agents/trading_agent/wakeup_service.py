@@ -149,10 +149,6 @@ class WakeupService:
                 WakeupTask.scheduled_time <= target + window,
             ).first()
             if conflict is not None:
-                logger.info(
-                    f"盘前分析任务跳过：{target.strftime('%H:%M')} ±2分钟内已有任务"
-                    f"（{conflict.scheduled_time.strftime('%H:%M')}，{conflict.wake_reason}）"
-                )
                 return
             session.add(WakeupTask(
                 task_id=task_id,
