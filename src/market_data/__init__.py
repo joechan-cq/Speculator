@@ -21,6 +21,7 @@ from .financial_data import FinancialDataService
 from .industry_data import IndustryDataService
 from .valuation_data import ValuationDataService
 from .capital_flow import CapitalFlowService
+from .longhu_data import LonghuDataService
 from .fundamental_data import FundamentalDataService
 from .kline_data import KlineSourceManager, KlineDataSource
 
@@ -463,11 +464,16 @@ def get_valuation(symbol: str) -> Dict[str, Any]:
     service = ValuationDataService()
     return service.get_stock_valuation(symbol)
 
-# 便捷函数：获取龙虎榜
-def get_dragon_tiger_list(symbol: str) -> List[Dict[str, Any]]:
-    """获取龙虎榜数据"""
-    service = CapitalFlowService()
-    return service.get_dragon_tiger_list(symbol)
+# 便捷函数：获取龙虎榜（按日期取全市场榜单）
+def get_dragon_tiger_list(date: Optional[str] = None) -> List[Dict[str, Any]]:
+    """获取指定日期的龙虎榜数据（全市场）。参数为日期 YYYYMMDD，默认今日。"""
+    service = LonghuDataService()
+    return service.get_daily_board(date=date)
+
+
+def get_longhu_service() -> LonghuDataService:
+    """获取龙虎榜数据服务实例"""
+    return LonghuDataService()
 
 
 # ============== 市场概览服务 ==============

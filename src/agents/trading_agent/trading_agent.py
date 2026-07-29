@@ -170,6 +170,15 @@ class TradingAgent(BaseAnalystAgent):
         except Exception as e:
             logger.warning(f"添加 TradeHistoryTool 失败：{e}")
 
+        # 添加 LonghuTool（龙虎榜：日榜 / 单股明细 / 机构席位）
+        try:
+            from ..tools.longhu_tool import LonghuTool
+            longhu_tool = LonghuTool()
+            merged_tools.append(longhu_tool)
+            logger.debug("✅ 已添加 LonghuTool 到 custom_tools")
+        except Exception as e:
+            logger.warning(f"添加 LonghuTool 失败：{e}")
+
         # 添加 DailyMemoTool
         self.daily_memo_tool: Optional[DailyMemoTool] = None
         try:

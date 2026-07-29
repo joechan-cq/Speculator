@@ -131,15 +131,6 @@ class MarketDataTool(BaseTool):
             {"target_type": "目标类型", "latest": "（stock）最新一日：main_force_net_inflow/super_large_net_inflow/large_net_inflow", "trend": "（stock）近5日：daily列表 + consecutive_outflow_3d + consecutive_inflow_3d", "sectors": "（industry）行业资金流列表：name/main_force_net_inflow"}
         ),
         (
-            "dragon_tiger_list",
-            "获取龙虎榜数据",
-            "get_dragon_tiger_list",
-            {
-                "symbol": {"type": "string", "description": "股票代码"},
-            },
-            {"symbol": "股票代码", "buy_seats": "前5大买入席位（seat_name/buy_amount）", "sell_seats": "前5大卖出席位（seat_name/sell_amount）"}
-        ),
-        (
             "global_indices",
             "获取全球股指和大宗商品",
             "get_global_indices",
@@ -692,47 +683,7 @@ class MarketDataTool(BaseTool):
         except Exception as e:
             logger.error(f"获取主力资金流向失败：{e}")
             return {"error": str(e)}
-    
-    def get_dragon_tiger_list(self, symbol: str) -> Dict[str, Any]:
-        """获取龙虎榜数据"""
-        try:
-            from ...market_data import get_dragon_tiger_list
-            
-            dtb_data = get_dragon_tiger_list(symbol)
-            
-            if not dtb_data:
-                return {"error": f"未找到股票 {symbol} 的龙虎榜数据"}
-            
-            # 提取买入席位和卖出席位（dtb_data 是 List[Dict]）
-            buy_seats = []
-            sell_seats = []
-            
-            # 根据实际数据结构调整
-            for row in dtb_data:
-                if "买入营业部" in row:
-                    buy_seats.append({
-                        "seat_name": row.get("买入营业部", ""),
-                        "buy_amount": float(row.get("买入金额", 0)),
-                    })
-                if "卖出营业部" in row:
-                    sell_seats.append({
-                        "seat_name": row.get("卖出营业部", ""),
-                        "sell_amount": float(row.get("卖出金额", 0)),
-                    })
-            
-            result = {
-                "symbol": symbol,
-                "buy_seats": buy_seats[:5],  # 前 5 大买入
-                "sell_seats": sell_seats[:5],  # 前 5 大卖出
-            }
-            
-            logger.debug(f"龙虎榜数据获取成功")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取龙虎榜数据失败：{e}")
-            return {"error": str(e)}
-    
+
     def get_valuation(self, symbol: str) -> Dict[str, Any]:
         """获取股票估值指标"""
         try:
