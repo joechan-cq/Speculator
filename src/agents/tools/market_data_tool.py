@@ -108,7 +108,7 @@ class MarketDataTool(BaseTool):
             "获取市场情绪指标",
             "get_market_sentiment",
             {},
-            {"rise_count": "上涨家数", "fall_count": "下跌家数", "limit_up": "涨停家数", "northbound_flow": "北向资金净流入"}
+            {"rise_count": "上涨家数", "fall_count": "下跌家数", "limit_up": "涨停家数", "limit_down": "跌停家数"}
         ),
         (
             "sector_rank",
