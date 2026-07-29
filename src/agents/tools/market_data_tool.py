@@ -138,6 +138,16 @@ class MarketDataTool(BaseTool):
             {"us_indices": "美股指数", "commodities": "大宗商品价格", "exchange_rate": "汇率"}
         ),
         (
+            "block_trade_active",
+            "获取近一月大宗交易活跃 A 股榜单（东方财富）。返回全市场，含上榜次数（溢价/折价）、折溢率、成交额占流通市值比、上榜日后 1/5/10/20 日历史平均涨跌幅。用于选股筛选：溢价上榜为强机构买入信号，折价上榜多为大股东减持套现，需分开对待。",
+            "get_block_trade_active",
+            {},
+            {
+                "count": "记录数",
+                "data": "股票列表：symbol/name/latest_price/pct_change/last_date/total_count/premium_count/discount_count/total_amount_wan/premium_ratio/amount_to_float_mcap_ratio/post_pct_1d/post_pct_5d/post_pct_10d/post_pct_20d",
+            }
+        ),
+        (
             "margin_data",
             "获取个股融资融券数据（近5个交易日），包含融资余额、融资占流通市值比、融券余量趋势",
             "get_margin_data",
@@ -766,6 +776,55 @@ class MarketDataTool(BaseTool):
         except Exception as e:
             logger.error(f"获取全球股指和大宗商品失败：{e}")
             return {"error": str(e)}
+
+    def get_block_trade_active(self) -> Dict[str, Any]:
+        """
+        获取近一月大宗交易活跃 A 股榜单
+        接口：ak.stock_dzjy_hygtj(symbol='近一月')
+        """
+        try:
+            import akshare as ak
+            import math
+
+            df = ak.stock_dzjy_hygtj(symbol="近一月")
+            if df is None or df.empty:
+                return {"error": "大宗交易活跃榜数据为空", "count": 0, "data": []}
+
+            def _num(v, default=0.0) -> float:
+                try:
+                    f = float(v)
+                    return default if math.isnan(f) else f
+                except (TypeError, ValueError):
+                    return default
+
+            def _int(v) -> int:
+                return int(_num(v, 0))
+
+            data = []
+            for _, row in df.iterrows():
+                data.append({
+                    "symbol": str(row.get("证券代码", "")),
+                    "name": str(row.get("证券简称", "")),
+                    "latest_price": _num(row.get("最新价")),
+                    "pct_change": _num(row.get("涨跌幅")),
+                    "last_date": str(row.get("最近上榜日", "")),
+                    "total_count": _int(row.get("上榜次数-总计")),
+                    "premium_count": _int(row.get("上榜次数-溢价")),
+                    "discount_count": _int(row.get("上榜次数-折价")),
+                    "total_amount_wan": _num(row.get("总成交额")),
+                    "premium_ratio": _num(row.get("折溢率")),
+                    "amount_to_float_mcap_ratio": _num(row.get("成交总额/流通市值")),
+                    "post_pct_1d": _num(row.get("上榜日后平均涨跌幅-1日")),
+                    "post_pct_5d": _num(row.get("上榜日后平均涨跌幅-5日")),
+                    "post_pct_10d": _num(row.get("上榜日后平均涨跌幅-10日")),
+                    "post_pct_20d": _num(row.get("上榜日后平均涨跌幅-20日")),
+                })
+
+            logger.debug(f"大宗交易活跃榜（近一月）：{len(data)} 条")
+            return {"count": len(data), "data": data}
+        except Exception as e:
+            logger.error(f"获取大宗交易活跃榜失败：{e}")
+            return {"error": str(e), "count": 0, "data": []}
 
     def get_margin_data(self, symbol: str) -> Dict[str, Any]:
         """
