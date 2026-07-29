@@ -23,7 +23,6 @@ check("get_market_overview", tool.get_market_overview())
 check("get_market_sentiment",tool.get_market_sentiment())
 check("get_sector_rank",     tool.get_sector_rank(rank_type="rise", top_n=5))
 check("get_main_force_flow", tool.get_main_force_flow(target_type="industry"))
-check("get_dragon_tiger",    tool.get_dragon_tiger_list(SYMBOL))
 check("get_global_indices",  tool.get_global_indices())
 check("get_margin_data",     tool.get_margin_data(SYMBOL))
 

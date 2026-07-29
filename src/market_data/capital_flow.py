@@ -174,49 +174,11 @@ class CapitalFlowService:
     
     def get_dragon_tiger_list(self, date: Optional[str] = None) -> List[Dict[str, Any]]:
         """
-        获取指定日期的龙虎榜数据
-        
-        Args:
-            date: 日期（YYYYMMDD 格式，默认为今日）
-        
-        Returns:
-            龙虎榜列表，每个元素是一个字典
-            
-        数据字段示例:
-            - 代码、名称
-            - 收盘价、涨跌幅
-            - 龙虎榜原因
-            - 龙虎榜净买额、买入额、卖出额
-            - 市场总成交额
-            - 上榜后 1 日/2 日/5 日/10 日涨跌幅
+        [DEPRECATED] 请使用 LonghuDataService.get_daily_board。
+        保留薄壳以兼容既有调用点。
         """
-        import datetime
-        
-        try:
-            # 如果没有指定日期，使用今日日期
-            if date is None:
-                date = datetime.datetime.now().strftime("%Y%m%d")
-            
-            # 使用东方财富数据源
-            df = ak.stock_lhb_detail_em(start_date=date, end_date=date)
-            
-            if df is None or df.empty:
-                logger.warning(f"{date}龙虎榜数据为空（可能当日无股票上榜）")
-                return []
-            
-            # 将日期列转换为字符串
-            if '日期' in df.columns:
-                df['日期'] = df['日期'].astype(str)
-            
-            # 转换为字典列表
-            result = df.to_dict(orient='records')
-            
-            logger.debug(f"获取{date}龙虎榜数据成功，共 {len(result)} 条记录")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取龙虎榜数据失败：{e}")
-            return []
+        from .longhu_data import LonghuDataService
+        return LonghuDataService().get_daily_board(date=date)
     
     def get_industry_fund_flow_rank(self, symbol: str = "即时") -> List[Dict[str, Any]]:
         """
