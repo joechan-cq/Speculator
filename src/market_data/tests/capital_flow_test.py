@@ -68,27 +68,6 @@ def test_get_main_force_flow():
     
     return result
 
-def test_get_northbound_flow_daily():
-    """测试获取北向资金每日流入数据"""
-    print("\n" + "="*60)
-    print("测试：get_northbound_flow_daily - 获取北向资金每日流入数据")
-    print("="*60)
-    
-    capital_flow = CapitalFlowService()
-    
-    print("\n获取北向资金每日流入数据...")
-    data_list = capital_flow.get_northbound_flow_daily()
-    
-    if data_list and len(data_list) > 0:
-        print(f"✓ 获取成功，共 {len(data_list)} 条记录")
-        print(f"\n数据字段：{list(data_list[0].keys())}")
-        print(f"\n最新数据:")
-        print(data_list[0])
-    else:
-        print("✗ 获取失败或数据为空")
-    
-    return data_list
-
 def test_get_dragon_tiger_list():
     """测试获取龙虎榜数据"""
     print("\n" + "="*60)
@@ -168,10 +147,9 @@ def run_all_tests():
     tests = [
         ("1. 个股资金流向", test_get_stock_fund_flow),
         ("2. 主力资金流摘要", test_get_main_force_flow),
-        ("3. 北向资金每日流入", test_get_northbound_flow_daily),
-        ("4. 龙虎榜数据", test_get_dragon_tiger_list),
-        ("5. 行业资金流排行", test_get_industry_fund_flow_rank),
-        ("6. 概念资金流排行", test_get_concept_fund_flow),
+        ("3. 龙虎榜数据", test_get_dragon_tiger_list),
+        ("4. 行业资金流排行", test_get_industry_fund_flow_rank),
+        ("5. 概念资金流排行", test_get_concept_fund_flow),
     ]
     
     results = []

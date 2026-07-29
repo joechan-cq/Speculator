@@ -1,6 +1,6 @@
 """
 Capital Flow Service
-资金流向服务 - 提供主力资金、北向资金、龙虎榜等数据
+资金流向服务 - 提供主力资金等数据
 基于 AKShare 封装
 """
 
@@ -129,49 +129,6 @@ class CapitalFlowService:
             logger.error(f"获取主力资金流失败：{e}")
             return {}
 
-    def get_northbound_flow_daily(self) -> List[Dict[str, Any]]:
-        """
-        获取北向资金每日流入数据
-        
-        Returns:
-            北向资金日度数据列表，每个元素是一个字典
-            
-        数据字段示例:
-            - 日期
-            - 当日资金流入（净流入额）
-            - 当日成交净买额（净买入额）
-            - 买入成交额
-            - 卖出成交额
-            - 历史累计净买额
-            - 当日余额
-            - 持股市值
-            - 领涨股及涨跌幅
-            - 沪深 300 及涨跌幅
-        """
-        try:
-            df = ak.stock_hsgt_hist_em(symbol='北向资金')
-            
-            if df is None or df.empty:
-                logger.warning("北向资金日度数据为空")
-                return []
-            
-            # 按日期降序排序，最新数据在第一行
-            df = df.sort_values('日期', ascending=False).reset_index(drop=True)
-            
-            # 将日期列转换为字符串
-            if '日期' in df.columns:
-                df['日期'] = df['日期'].astype(str)
-            
-            # 转换为字典列表
-            result = df.to_dict(orient='records')
-            
-            logger.debug(f"获取北向资金日度数据成功，共 {len(result)} 条记录")
-            return result
-            
-        except Exception as e:
-            logger.error(f"获取北向资金日度数据失败：{e}")
-            return []
-    
     def get_dragon_tiger_list(self, date: Optional[str] = None) -> List[Dict[str, Any]]:
         """
         [DEPRECATED] 请使用 LonghuDataService.get_daily_board。
