@@ -254,9 +254,6 @@ class WakeupService:
                 "message": "Agent 执行完成",
             })
 
-            # 发送持仓盈亏通知
-            asyncio.create_task(self._notify_position_summary())
-
         except Exception as e:
             logger.error(f"WakeupService: 任务 {task_id} 执行失败: {e}")
             self._set_status(task_id, "failed")
@@ -265,6 +262,9 @@ class WakeupService:
                 "type": "error",
                 "message": f"WakeupService 执行失败：{e}",
             })
+        finally:
+            # 无论成功/失败，都发送本次会话结束通知（含持仓快照 + 下次唤醒时间）
+            asyncio.create_task(self._notify_position_summary())
 
     async def _notify_position_summary(self) -> None:
         """查询最新持仓快照并发送微信通知"""
@@ -324,9 +324,32 @@ class WakeupService:
             else:
                 lines.append("当前空仓")
 
+            # 附上下次唤醒时间
+            lines.append("─" * 16)
+            next_wake = self._get_next_pending_wakeup()
+            if next_wake:
+                lines.append(f"⏭️ 下次唤醒：{next_wake.strftime('%m-%d %H:%M')}")
+            else:
+                lines.append("⏭️ 下次唤醒：（无排期）")
+
             await get_notification_service().send("\n".join(lines))
         except Exception as e:
             logger.warning(f"[WakeupService] 持仓通知发送失败：{e}")
+
+    def _get_next_pending_wakeup(self) -> Optional[datetime]:
+        """查询数据库中最近一个 pending 状态的 wakeup task 的 scheduled_time"""
+        try:
+            with self.SessionLocal() as session:
+                row = (
+                    session.query(WakeupTask)
+                    .filter(WakeupTask.status == "pending")
+                    .order_by(WakeupTask.scheduled_time.asc())
+                    .first()
+                )
+                return row.scheduled_time if row else None  # type: ignore[return-value]
+        except Exception as e:
+            logger.warning(f"[WakeupService] 查询下次唤醒时间失败：{e}")
+            return None
 
     def _set_status(self, task_id: str, status: str) -> None:
         try:

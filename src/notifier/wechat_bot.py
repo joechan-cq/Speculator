@@ -31,7 +31,7 @@ def clear_binding_future() -> None:
 _TOKEN_PATH = Path(__file__).parent.parent.parent / "data" / "wechat_context_tokens.json"
 
 # context token 提醒阈值：超过此时长未更新则发提醒（单位：小时）
-_REMIND_HOURS = 10
+_REMIND_HOURS = 2
 
 
 def _load_context_tokens() -> dict:
