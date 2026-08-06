@@ -216,9 +216,9 @@
 
 | 条件 | 说明 |
 |------|------|
-| 上证指数近 3 日连续下跌 | 收盘价逐日递减 |
-| 3 日累计跌幅 > 3% | — |
-| 上涨家数占比 < 30% | `market_data_market_overview` 返回 `is_bear_market=true` |
+| 上证指数**近 5 日连续下跌** | 5 个交易日收盘价逐日递减（`bear_signals.consecutive_down_5d=true`）|
+| **5 日累计跌幅 > 5%** | `bear_signals.total_drop_over_5pct=true` |
+| 上涨家数占比 < 30% | `bear_signals.rise_ratio_below_30pct=true`；三者同时满足时 `market_data_market_overview` 返回 `is_bear_market=true` |
 
 **辅助验证（防误判结构性行情）：** 沪深 300 与 中证 1000 近 5 日累计涨跌均为负（不要求跌幅达标）。若其中任一指数近 5 日累计上涨 → 熊市判定不成立，改判"单边市（结构性分化）"，只对下跌的板块/风格执行熊市规则。
 
