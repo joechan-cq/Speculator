@@ -472,21 +472,23 @@ class MarketDataTool(BaseTool):
                 total = rise_count + fall_count
                 rise_ratio = rise_count / total if total > 0 else 1.0
 
-                kline_data = self.market_data.get_kline(code='000001', period='daily', days=5)
+                kline_data = self.market_data.get_kline(code='000001', period='daily', days=10)
                 bear_consecutive = False
                 bear_total_drop = False
-                if kline_data and len(kline_data) >= 3:
-                    recent3 = kline_data[-3:]
-                    closes = [d['close'] for d in recent3]
-                    bear_consecutive = closes[0] > closes[1] > closes[2]
-                    total_drop = (closes[2] - closes[0]) / closes[0] * 100
-                    bear_total_drop = total_drop < -3.0
+                if kline_data and len(kline_data) >= 5:
+                    recent5 = kline_data[-5:]
+                    closes = [d['close'] for d in recent5]
+                    # 5 个收盘价严格逐日递减 = 5 日连续下跌
+                    bear_consecutive = all(closes[i] > closes[i + 1] for i in range(4))
+                    # 5 日累计跌幅 > 5%
+                    total_drop = (closes[-1] - closes[0]) / closes[0] * 100
+                    bear_total_drop = total_drop < -5.0
 
                 result['market_sentiment']['is_bear_market'] = bear_consecutive and bear_total_drop and rise_ratio < 0.3
                 result['market_sentiment']['rise_ratio'] = round(rise_ratio, 3)
                 result['market_sentiment']['bear_signals'] = {
-                    'consecutive_down_3d': bear_consecutive,
-                    'total_drop_over_3pct': bear_total_drop,
+                    'consecutive_down_5d': bear_consecutive,
+                    'total_drop_over_5pct': bear_total_drop,
                     'rise_ratio_below_30pct': rise_ratio < 0.3,
                 }
             except Exception as e:
