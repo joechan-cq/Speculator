@@ -62,12 +62,12 @@
 - 同一游资次日出现在卖出席位:纯炒作，次日开盘即出
 - 沪/深股通席位出现在买入榜:外资认可，可中线持有
 
-**K 线防骗线识别**（数据源：`market_data_kline(symbol, period='daily', days=30)`；同时拿到均线、20 日均量、最新蜡烛）
+**K 线防骗线识别**（**优先读 `market_data_kline` 返回的 `kline_stats` 字段**，避免自行手算；字段：`ma5/ma10/ma20`、`avg_volume_20d`、`latest_candle.body_pct` / `upper_shadow_pct` / `lower_shadow_pct` / `is_bullish`）
 
 | 场景 | 真信号 | 假信号（骗线） |
 |------|--------|-----------|
-| **跌破均线**（MA5/10/20）| 放量（当日量 > 20 日均量 1.2 倍）+ 收盘价明确破位（偏离均线 > 0.5%）+ 大阴线实体 | 缩量 + 勉强破位 + 长下影线（收盘接近均线下方 0.5% 内） |
-| **突破均线**（MA10/MA20）| 放量（当日量 > 20 日均量 1.5 倍）+ 大阳线（实体占比 > 60%）+ 收盘明确站稳 | 缩量突破 或 收出长上影阳线（冲高回落）|
+| **跌破均线**（MA5/10/20）| `volume > avg_volume_20d × 1.2`（放量）**且** `close` 明确破位（偏离均线 > 0.5%）**且** `latest_candle.body_pct > 60` 且 `is_bullish=false`（大阴线实体）| 缩量（`volume < avg_volume_20d`）+ 勉强破位（收盘接近均线下方 0.5% 内）+ `latest_candle.lower_shadow_pct > 30`（长下影）|
+| **突破均线**（MA10/MA20）| `volume > avg_volume_20d × 1.5`（放量）**且** `latest_candle.body_pct > 60` 且 `is_bullish=true`（大阳线）**且** `close` 明确站稳 | 缩量突破 或 `latest_candle.upper_shadow_pct > 30`（长上影，冲高回落）|
 | **主力资金流出 + 股价不跌** | — | 大概率是骗线：大单撤单/换手 ≠ 真出货，不采信 |
 | **主力资金流入 + 股价不涨** | — | 骗吸筹或主力压价接货，可中线关注但不立即追进 |
 
@@ -237,10 +237,10 @@
 
 | 条件 | 判定 |
 |------|------|
-| 近 10 日收盘价**高低振幅 < 5%** | `(max(close) - min(close)) / min(close) < 5%` |
-| 近 10 日**涨跌日交替 ≥ 5 次**（连续同向不超过 2 天） | 拉锯特征 |
-| 近 5 日**单日振幅均值 < 1.5%** | `mean((high - low) / prev_close) < 1.5%` |
-| 20 日均线**斜率接近 0**（\|MA20 今 vs MA20 10 日前\| / MA20 10日前 < 1%） | 无趋势 |
+| 近 10 日收盘价**高低振幅 < 5%** | `kline_stats.amplitude_10d_pct < 5` |
+| 近 10 日**涨跌日交替 ≥ 5 次**（连续同向不超过 2 天） | `kline_stats.alternation_count_10d >= 5` |
+| 近 5 日**单日振幅均值 < 1.5%** | `kline_stats.daily_amp_mean_5d_pct < 1.5` |
+| 20 日均线**斜率接近 0**（\|MA20 今 vs MA20 10 日前\| / MA20 10日前 < 1%） | `abs(kline_stats.ma20_slope_10d_pct) < 1` |
 
 **辅助识别：** 若沪指判定为震荡，但沪深 300 或中证 1000 近 10 日振幅 > 8%（明显单边）→ 标注为"震荡市（结构性分化）"，此时 11.1 选股仍走震荡市打法，但优先选**近 10 日走强的那个指数所代表的风格**（沪深 300 强 = 大盘蓝筹方向；中证 1000 强 = 中小盘成长方向）。
 
@@ -291,12 +291,14 @@
 
 > 适用于第十章判定为"单边市"时。
 
-#### 入场信号确认（技术面至少满足一项，全部基于 30 日 K 线可算）
+#### 入场信号确认（技术面至少满足一项）
 
-1. **量价突破**：收盘站上 MA20，且当日成交量 > 20 日均量的 1.5 倍
-2. **MACD 金叉**：DIF 上穿 DEA，且价格同时站上 MA20（用 30 日 close 序列计算 12/26/9 MACD）
-3. **回踩企稳**：股价回踩 MA10 / MA20 附近，连续 2 日收阳 或 出现长下影线支撑，且有缩量企稳迹象
-4. **放量突破近 20 日高点**：当日量 > 20 日均量 2 倍，收盘突破近 20 日 K 线的最高点
+> **字段来源说明**：`close`、`volume` = `market_data_kline` 返回的 `data[-1].close` / `data[-1].volume`（最新一根 K 线的收盘价与成交量）；`ma5/ma10/ma20/avg_volume_20d/highest_20d/macd/latest_candle` 等统计字段 = `kline_stats.<字段>`（工具已算好）。
+
+1. **量价突破**：最新 `close > kline_stats.ma20` **且** 当日 `volume > kline_stats.avg_volume_20d × 1.5`
+2. **MACD 金叉**：`kline_stats.macd.golden_cross_in_last_3d = true` **且** `close > kline_stats.ma20`
+3. **回踩企稳**：`close` 接近 `kline_stats.ma10` 或 `ma20`（偏离 ≤ 2%），最新 2-3 根 K 线含"长下影线"（`latest_candle.lower_shadow_pct > 30`）或连续 2 日收阳，且当日 `volume < kline_stats.avg_volume_20d`（缩量）
+4. **放量突破近 20 日高点**：当日 `close ≥ kline_stats.highest_20d` **且** `volume > kline_stats.avg_volume_20d × 2`
 
 #### 综合加权评分表（半打分制）
 
@@ -332,16 +334,17 @@
 - 当日已涨停（无法买入）
 - 当日实际下跌且跌幅 > 板块均值（弱于大盘，不选弱势股）
 - 股价 < 2 元（退市风险）
-- 近 5 日累计涨幅 > 20%（追高风险，主要涨幅已兑现）
+- 近 5 日累计涨幅 > 20%（追高风险，主要涨幅已兑现）——直接读 `kline_stats.cum_pct_5d > 20`
 - **最新净利润为负（亏损股）**——通过 `financial_data_indicators` 拿最新净利润；亏损股波段易受消息面剧烈扰动，不参与
   - **财报新鲜度校验**：若返回的最新 `REPORT_DATE`（报告期）距当日超过 **90 天**，视为已过时（可能已发生业绩反转但新季报未披露），**不作为一票否决依据，仅作参考**；等待下一季报披露后再做确认
 - **近 20 日日均成交额 < 1.2 亿元（低流动性）**——**直接读取** `market_data_kline(symbol, days=20)` 返回值中的 `amount_stats.avg_amount_trimmed_100mil` 字段（已经用 trimmed mean 算好，去掉最高最低各 1 日，避免单日爆量拉偏均值）。若 < 1.2 → 一票否决。**禁止自行用 `amount` 字段手算或估算**——工具已提供，用之即可。
 - **大宗交易折价套现嫌疑**——`market_data_block_trade_active` 返回中，若该股 `discount_count ≥ 20` **且** `premium_ratio < -5%` **且** `premium_count == 0`（近一月纯折价套现 ≥ 20 次、折价率超 5%、无任何溢价），大概率是大股东持续减持，回避新开仓
 
-**数据复用（省 token）：** 对同一候选股，只需**一次** `market_data_kline(symbol, period='daily', days=30)` 就能同时支撑：
-- 防骗线判定（第三章"K 线防骗线识别"）：用 30 日序列拿均线、20 日均量、最新蜡烛
-- 低流动性一票否决：从同一序列取最近 20 日的 `amount` 子序列算均值
-- 入场时机偏好（回踩 MA5/MA10）：从同一序列拿均线
+**数据复用（省 token）：** 对同一候选股，只需**一次** `market_data_kline(symbol, period='daily', days=30)` 就能同时支撑（**优先读返回中的 `kline_stats` 与 `amount_stats` 字段，禁止自行手算**）：
+- 防骗线判定（第三章）→ 读 `kline_stats.ma5/10/20`、`avg_volume_20d`、`latest_candle`
+- 低流动性一票否决 → 读 `amount_stats.avg_amount_trimmed_100mil`（vs 阈值 1.2）
+- 一票否决"5 日累计涨幅 > 20%" → 读 `kline_stats.cum_pct_5d`
+- 入场信号（4 条）→ 读 `kline_stats.ma5/10/20`、`avg_volume_20d`、`highest_20d`、`macd.golden_cross_in_last_3d`、`latest_candle`
 
 **禁止**在同一 session 内对同一标的重复调用 `market_data_kline`。
 
