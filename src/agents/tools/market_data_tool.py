@@ -50,7 +50,7 @@ class MarketDataTool(BaseTool):
                 "days": {"type": "integer", "description": "天数", "default": 60},
                 "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
             },
-            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表"}
+            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（含 open/close/high/low/volume/amount/turnover 等字段）", "amount_stats": "日均成交额统计（trimmed mean，去掉最高最低各 1 日）：avg_amount_trimmed(元)/avg_amount_trimmed_100mil(亿元)/sample_count/trimmed_count；用于流动性一票否决判断"}
         ),
         (
             "info",
@@ -251,7 +251,27 @@ class MarketDataTool(BaseTool):
                 "start_date": kline_data[0]["date"] if kline_data else None,
                 "end_date": kline_data[-1]["date"] if kline_data else None
             }
-            
+
+            # 附加日均成交额统计（trimmed mean：去掉最大与最小各 1 个，避免单日爆量/停牌拉偏均值）
+            try:
+                amounts = [d.get("amount", 0) for d in kline_data if d.get("amount") is not None]
+                amounts = [a for a in amounts if a > 0]
+                if len(amounts) >= 3:
+                    trimmed = sorted(amounts)[1:-1]
+                    trimmed_avg = sum(trimmed) / len(trimmed)
+                else:
+                    trimmed = amounts
+                    trimmed_avg = sum(amounts) / len(amounts) if amounts else 0.0
+                result["amount_stats"] = {
+                    "avg_amount_trimmed": round(trimmed_avg, 2),
+                    "avg_amount_trimmed_100mil": round(trimmed_avg / 100_000_000, 4),
+                    "sample_count": len(amounts),
+                    "trimmed_count": len(trimmed),
+                    "note": "amount 单位=元；avg_amount_trimmed_100mil 单位=亿元；去掉最高最低 1 日再求均值，用于流动性一票否决判断（阈值 1.2 亿）",
+                }
+            except Exception as e:
+                logger.warning(f"计算 {symbol} 日均成交额失败：{e}")
+
             logger.debug(f"股票 {symbol} K 线获取成功，共 {len(kline_data)} 条")
             return result
             

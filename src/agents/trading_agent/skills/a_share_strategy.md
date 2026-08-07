@@ -335,7 +335,7 @@
 - 近 5 日累计涨幅 > 20%（追高风险，主要涨幅已兑现）
 - **最新净利润为负（亏损股）**——通过 `financial_data_indicators` 拿最新净利润；亏损股波段易受消息面剧烈扰动，不参与
   - **财报新鲜度校验**：若返回的最新 `REPORT_DATE`（报告期）距当日超过 **90 天**，视为已过时（可能已发生业绩反转但新季报未披露），**不作为一票否决依据，仅作参考**；等待下一季报披露后再做确认
-- **近 20 日日均成交额 < 1.2 亿元（低流动性）**——通过 `market_data_kline(days=20)` 计算 `mean(amount)`（K 线返回的 `amount` 字段=成交额/元；注意 `turnover` 字段是换手率不是成交额）；低流动性个股一旦有事件，可能连续跌停无法出场，禁止新开仓
+- **近 20 日日均成交额 < 1.2 亿元（低流动性）**——**直接读取** `market_data_kline(symbol, days=20)` 返回值中的 `amount_stats.avg_amount_trimmed_100mil` 字段（已经用 trimmed mean 算好，去掉最高最低各 1 日，避免单日爆量拉偏均值）。若 < 1.2 → 一票否决。**禁止自行用 `amount` 字段手算或估算**——工具已提供，用之即可。
 - **大宗交易折价套现嫌疑**——`market_data_block_trade_active` 返回中，若该股 `discount_count ≥ 20` **且** `premium_ratio < -5%` **且** `premium_count == 0`（近一月纯折价套现 ≥ 20 次、折价率超 5%、无任何溢价），大概率是大股东持续减持，回避新开仓
 
 **数据复用（省 token）：** 对同一候选股，只需**一次** `market_data_kline(symbol, period='daily', days=30)` 就能同时支撑：
