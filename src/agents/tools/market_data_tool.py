@@ -14,6 +14,164 @@ from ...market_data import MarketData, Stock
 from src.monitor.logger import agent_logger as logger
 
 
+def _compute_amount_stats(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """日均成交额（trimmed mean，去掉最高最低各 1 日）"""
+    amounts = [d.get("amount", 0) for d in kline_data if d.get("amount") is not None]
+    amounts = [a for a in amounts if a > 0]
+    if len(amounts) >= 3:
+        trimmed = sorted(amounts)[1:-1]
+        trimmed_avg = sum(trimmed) / len(trimmed)
+    elif amounts:
+        trimmed = amounts
+        trimmed_avg = sum(amounts) / len(amounts)
+    else:
+        return {"avg_amount_trimmed": 0.0, "avg_amount_trimmed_100mil": 0.0, "sample_count": 0, "trimmed_count": 0}
+    return {
+        "avg_amount_trimmed": round(trimmed_avg, 2),
+        "avg_amount_trimmed_100mil": round(trimmed_avg / 100_000_000, 4),
+        "sample_count": len(amounts),
+        "trimmed_count": len(trimmed),
+        "note": "amount 单位=元；avg_amount_trimmed_100mil 单位=亿元；去掉最高最低 1 日再求均值，用于流动性一票否决判断（阈值 1.2 亿）",
+    }
+
+
+def _mean(xs: List[float]) -> float:
+    return sum(xs) / len(xs) if xs else 0.0
+
+
+def _ema(series: List[float], period: int) -> List[float]:
+    """标准 EMA，warmup = period 起前值取 SMA。"""
+    if len(series) < period:
+        return []
+    k = 2 / (period + 1)
+    seed = _mean(series[:period])
+    out = [seed]
+    for v in series[period:]:
+        out.append(out[-1] + k * (v - out[-1]))
+    return out  # 长度 = len(series) - period + 1
+
+
+def _compute_kline_stats(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    从 K 线序列计算常用统计。**能算就算，样本不足则该字段缺失**。
+    输入：kline_data 按时间升序排列，每条含 open/close/high/low/volume
+    """
+    if not kline_data:
+        return {}
+    closes = [float(d.get("close", 0) or 0) for d in kline_data]
+    highs = [float(d.get("high", 0) or 0) for d in kline_data]
+    lows = [float(d.get("low", 0) or 0) for d in kline_data]
+    volumes = [float(d.get("volume", 0) or 0) for d in kline_data]
+    opens = [float(d.get("open", 0) or 0) for d in kline_data]
+    n = len(closes)
+    stats: Dict[str, Any] = {"count": n}
+
+    # 均线
+    if n >= 5:
+        stats["ma5"] = round(_mean(closes[-5:]), 3)
+    if n >= 10:
+        stats["ma10"] = round(_mean(closes[-10:]), 3)
+    if n >= 20:
+        stats["ma20"] = round(_mean(closes[-20:]), 3)
+    if n >= 60:
+        stats["ma60"] = round(_mean(closes[-60:]), 3)
+
+    # 20 日均量
+    if n >= 20:
+        stats["avg_volume_20d"] = round(_mean(volumes[-20:]), 0)
+
+    # 累计涨幅
+    if n >= 6:  # 5 日累计需要 6 个 close（首末对比）
+        stats["cum_pct_5d"] = round((closes[-1] - closes[-6]) / closes[-6] * 100, 2) if closes[-6] else None
+    if n >= 21:
+        stats["cum_pct_20d"] = round((closes[-1] - closes[-21]) / closes[-21] * 100, 2) if closes[-21] else None
+
+    # 20 日高低点
+    if n >= 20:
+        stats["highest_20d"] = round(max(highs[-20:]), 3)
+        stats["lowest_20d"] = round(min(lows[-20:]), 3)
+
+    # 10 日高低振幅
+    if n >= 10:
+        h10, l10 = max(highs[-10:]), min(lows[-10:])
+        stats["amplitude_10d_pct"] = round((h10 - l10) / l10 * 100, 2) if l10 else None
+
+    # 5 日单日振幅均值
+    if n >= 6:
+        daily_amps = []
+        for i in range(-5, 0):
+            prev_close = closes[i - 1]
+            if prev_close:
+                daily_amps.append((highs[i] - lows[i]) / prev_close * 100)
+        if daily_amps:
+            stats["daily_amp_mean_5d_pct"] = round(_mean(daily_amps), 3)
+
+    # 10 日涨跌交替次数（10 个交易日各自 vs 前一日的方向变化次数）
+    if n >= 11:
+        directions = []
+        for i in range(-10, 0):
+            diff = closes[i] - closes[i - 1]
+            if diff > 0:
+                directions.append(1)
+            elif diff < 0:
+                directions.append(-1)
+            else:
+                directions.append(0)
+        alternation = sum(1 for i in range(1, len(directions)) if directions[i] * directions[i - 1] < 0)
+        stats["alternation_count_10d"] = alternation
+
+    # MA20 斜率（今 MA20 vs 10 日前 MA20，相对幅度%）
+    if n >= 30:
+        ma20_today = _mean(closes[-20:])
+        ma20_10d_ago = _mean(closes[-30:-10])
+        if ma20_10d_ago:
+            stats["ma20_slope_10d_pct"] = round((ma20_today - ma20_10d_ago) / ma20_10d_ago * 100, 3)
+
+    # MACD 12/26/9
+    if n >= 35:  # 26 EMA + 9 DEA 收敛需求
+        ema12 = _ema(closes, 12)
+        ema26 = _ema(closes, 26)
+        # 对齐长度到 ema26
+        offset = len(ema12) - len(ema26)
+        if offset >= 0:
+            dif = [ema12[i + offset] - ema26[i] for i in range(len(ema26))]
+            dea = _ema(dif, 9)
+            if dea:
+                # 对齐 dif 到 dea
+                dif_aligned = dif[-len(dea):]
+                stats["macd"] = {
+                    "dif": round(dif_aligned[-1], 4),
+                    "dea": round(dea[-1], 4),
+                    "hist": round((dif_aligned[-1] - dea[-1]) * 2, 4),
+                }
+                # 近 3 日金叉检测
+                if len(dea) >= 4:
+                    golden = False
+                    for i in range(-3, 0):
+                        if dif_aligned[i - 1] <= dea[i - 1] and dif_aligned[i] > dea[i]:
+                            golden = True
+                            break
+                    stats["macd"]["golden_cross_in_last_3d"] = golden
+
+    # 最新蜡烛（实体、影线占比）
+    if n >= 1:
+        o, c, h, l = opens[-1], closes[-1], highs[-1], lows[-1]
+        rng = h - l
+        if rng > 0:
+            body = abs(c - o)
+            upper_shadow = h - max(o, c)
+            lower_shadow = min(o, c) - l
+            stats["latest_candle"] = {
+                "date": kline_data[-1].get("date"),
+                "body_pct": round(body / rng * 100, 1),
+                "upper_shadow_pct": round(upper_shadow / rng * 100, 1),
+                "lower_shadow_pct": round(lower_shadow / rng * 100, 1),
+                "is_bullish": c > o,
+            }
+
+    return stats
+
+
 class MarketDataTool(BaseTool):
     """
     行情数据工具
@@ -50,7 +208,7 @@ class MarketDataTool(BaseTool):
                 "days": {"type": "integer", "description": "天数", "default": 60},
                 "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
             },
-            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（含 open/close/high/low/volume/amount/turnover 等字段）", "amount_stats": "日均成交额统计（trimmed mean，去掉最高最低各 1 日）：avg_amount_trimmed(元)/avg_amount_trimmed_100mil(亿元)/sample_count/trimmed_count；用于流动性一票否决判断"}
+            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（含 open/close/high/low/volume/amount/turnover 等字段）", "amount_stats": "日均成交额统计（trimmed mean）：avg_amount_trimmed_100mil(亿元)/sample_count/trimmed_count；用于流动性一票否决", "kline_stats": "K 线技术指标（能算就算，样本不足则字段缺失）：ma5/ma10/ma20/ma60、avg_volume_20d、cum_pct_5d/cum_pct_20d(累计涨幅%)、highest_20d/lowest_20d、amplitude_10d_pct(10日振幅%)、daily_amp_mean_5d_pct(5日单日振幅均值)、alternation_count_10d(10日涨跌交替次数)、ma20_slope_10d_pct(MA20斜率%)、macd(dif/dea/hist/golden_cross_in_last_3d)、latest_candle(实体/影线占比)"}
         ),
         (
             "info",
@@ -252,25 +410,18 @@ class MarketDataTool(BaseTool):
                 "end_date": kline_data[-1]["date"] if kline_data else None
             }
 
-            # 附加日均成交额统计（trimmed mean：去掉最大与最小各 1 个，避免单日爆量/停牌拉偏均值）
+            # 附加统计字段：日均成交额 + K 线技术指标（能算就算，样本不足则字段缺失）
             try:
-                amounts = [d.get("amount", 0) for d in kline_data if d.get("amount") is not None]
-                amounts = [a for a in amounts if a > 0]
-                if len(amounts) >= 3:
-                    trimmed = sorted(amounts)[1:-1]
-                    trimmed_avg = sum(trimmed) / len(trimmed)
-                else:
-                    trimmed = amounts
-                    trimmed_avg = sum(amounts) / len(amounts) if amounts else 0.0
-                result["amount_stats"] = {
-                    "avg_amount_trimmed": round(trimmed_avg, 2),
-                    "avg_amount_trimmed_100mil": round(trimmed_avg / 100_000_000, 4),
-                    "sample_count": len(amounts),
-                    "trimmed_count": len(trimmed),
-                    "note": "amount 单位=元；avg_amount_trimmed_100mil 单位=亿元；去掉最高最低 1 日再求均值，用于流动性一票否决判断（阈值 1.2 亿）",
-                }
+                result["amount_stats"] = _compute_amount_stats(kline_data)
             except Exception as e:
                 logger.warning(f"计算 {symbol} 日均成交额失败：{e}")
+
+            try:
+                stats = _compute_kline_stats(kline_data)
+                if stats:
+                    result["kline_stats"] = stats
+            except Exception as e:
+                logger.warning(f"计算 {symbol} K 线技术指标失败：{e}")
 
             logger.debug(f"股票 {symbol} K 线获取成功，共 {len(kline_data)} 条")
             return result
