@@ -164,19 +164,20 @@
 1. `android_agent_execute(task="截图持仓页和今日成交页，返回最终持仓和当日所有成交记录")`
 2. 通过 `trade_history_query_history` 查询今日交易记录（mode="today_summary"）
 3. 通过 `trade_history_query_pnl_trend` 查询近期盈亏走势（limit=30）
-4. 调用 `trade_history_record_pnl_snapshot` 保存今日快照：
+4. 调用 `trade_history_record_pnl_snapshot` 保存今日快照（此处 `total_pnl_*` = **持仓累计浮盈亏**）：
    - `total_assets`：总资产
    - `cash_available`：可用资金
    - `total_market_value`：持仓市值
-   - `total_pnl_amount`： 总浮盈亏（绝对值）
-   - `total_pnl_pct`：总浮盈亏（百分比，如 -0.03）
+   - `total_pnl_amount`：**累计**总浮盈亏金额（元）
+   - `total_pnl_pct`：**累计**总浮盈亏百分比（如 -0.03）
    - `positions`：各持仓明细列表（stock_code / volume / cost_price / current_price / pnl_pct / pnl_amount）
 5. **必须以 thinking 形式输出完整的今日交易总结（先于 WAKEUP，不可省略）**，内容包括：
    - 持仓情况：当前持仓列表 + 浮盈亏明细
    - 今日盈亏：今日总盈亏金额和百分比
    - 今日交易记录：成交订单列表
    - 今日策略反思：哪些操作有效/无效，明日关注点
-6. **调用 `trade_history_record_daily_summary` 将下面数据持久化到数据库**（字段：date、total_pnl_amount(当日盈亏金额)、total_pnl_pct(当日盈亏%)、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
+6. **调用 `trade_history_record_daily_summary` 将下面数据持久化到数据库**（字段：date、**`daily_pnl_amount`（仅当日盈亏金额，非累计浮盈）**、**`daily_pnl_pct`（仅当日盈亏%）**、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
+   > **⚠️ 字段命名区别**：`record_pnl_snapshot` 用 `total_pnl_*`（累计浮盈亏），`record_daily_summary` 用 `daily_pnl_*`（仅当日）。**禁止把累计浮盈填给当日盈亏**——比如账户总浮亏 -2% 但今天盈利 0.3%，`daily_pnl_pct` 应填 0.003 而不是 -0.02。
 7. **调用 `daily_memo_write_memo` 写入明日关注备忘**（validity="today_and_tomorrow"），内容包括：
    - 今日策略反思摘要（1-2 句，哪些判断准确/失误）
    - 明日需重点关注的持仓或标的（及关注原因）

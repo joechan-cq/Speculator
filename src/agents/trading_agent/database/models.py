@@ -205,8 +205,8 @@ class DailySummary(Base):
     timestamp = Column(DateTime, nullable=False, comment='生成时间')
 
     # 当日核心数据
-    total_pnl_amount = Column(Float, comment='当日盈亏金额（元）')
-    total_pnl_pct = Column(Float, comment='当日盈亏百分比，如 0.0035')
+    daily_pnl_amount = Column(Float, comment='当日盈亏金额（元，仅当日增量，不是累计浮盈亏）')
+    daily_pnl_pct = Column(Float, comment='当日盈亏百分比（仅当日增量），如 0.0035')
     total_assets = Column(Float, comment='收盘总资产')
     position_count = Column(Integer, comment='收盘持仓股票数（有效持仓，volume > 0）')
     buy_count = Column(Integer, comment='当日买入成交笔数')
@@ -224,8 +224,8 @@ class DailySummary(Base):
             'summary_id': self.summary_id,
             'date': self.date,
             'timestamp': self.timestamp.isoformat() if self.timestamp is not None else None,
-            'total_pnl_amount': self.total_pnl_amount,
-            'total_pnl_pct': self.total_pnl_pct,
+            'daily_pnl_amount': self.daily_pnl_amount,
+            'daily_pnl_pct': self.daily_pnl_pct,
             'total_assets': self.total_assets,
             'position_count': self.position_count,
             'buy_count': self.buy_count,
