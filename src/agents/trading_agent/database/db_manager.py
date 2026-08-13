@@ -298,7 +298,7 @@ class TradingDBManager:
                 if existing:
                     # 覆盖更新
                     for field in (
-                        'total_pnl_amount', 'total_pnl_pct', 'total_assets',
+                        'daily_pnl_amount', 'daily_pnl_pct', 'total_assets',
                         'position_count', 'buy_count', 'sell_count',
                         'position_summary', 'trade_summary', 'reflection',
                     ):
@@ -310,8 +310,8 @@ class TradingDBManager:
                         summary_id=summary_id,
                         date=date_str,
                         timestamp=ts,
-                        total_pnl_amount=data.get('total_pnl_amount'),
-                        total_pnl_pct=data.get('total_pnl_pct'),
+                        daily_pnl_amount=data.get('daily_pnl_amount'),
+                        daily_pnl_pct=data.get('daily_pnl_pct'),
                         total_assets=data.get('total_assets'),
                         position_count=data.get('position_count'),
                         buy_count=data.get('buy_count'),

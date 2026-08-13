@@ -59,8 +59,8 @@ class NotificationService:
     async def send_daily_summary(
         self,
         date: str,
-        total_pnl_amount: Optional[float],
-        total_pnl_pct: Optional[float],
+        daily_pnl_amount: Optional[float],
+        daily_pnl_pct: Optional[float],
         total_assets: Optional[float],
         position_summary: Optional[str],
         trade_summary: Optional[str],
@@ -69,7 +69,7 @@ class NotificationService:
         buy_count: Optional[int] = None,
         sell_count: Optional[int] = None,
     ) -> None:
-        """发送盘后总结通知（拆成3条消息避免超长）"""
+        """发送盘后总结通知（当日盈亏，非累计浮盈）"""
         def fmt_pct(v):
             if v is None:
                 return "N/A"
@@ -77,7 +77,7 @@ class NotificationService:
             return f"{r:+.2f}%"
 
         # 第1条：资金与持仓概况
-        pnl_str = f"{total_pnl_amount:+.0f}元（{fmt_pct(total_pnl_pct)}）" if total_pnl_amount is not None else "N/A"
+        pnl_str = f"{daily_pnl_amount:+.0f}元（{fmt_pct(daily_pnl_pct)}）" if daily_pnl_amount is not None else "N/A"
         assets_str = f"¥{total_assets:,.0f}" if total_assets else "N/A"
         pos_str = f"{position_count} 只" if position_count is not None else "—"
         msg1 = (

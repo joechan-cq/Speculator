@@ -97,8 +97,8 @@ class TradeHistoryTool(BaseTool):
             "record_daily_summary",
             {
                 "date": "总结日期，格式 YYYY-MM-DD",
-                "total_pnl_amount": "当日盈亏金额（元）",
-                "total_pnl_pct": "当日盈亏百分比，必须带 % 符号，如 '0.35%'、'-1.20%'",
+                "daily_pnl_amount": "**当日**盈亏金额（元，仅当日增量。⚠️ 不是累计浮盈亏，也不要与 record_pnl_snapshot 的 total_pnl_amount 混淆）",
+                "daily_pnl_pct": "**当日**盈亏百分比（仅当日增量），必须带 % 符号，如 '0.35%'、'-1.20%'",
                 "total_assets": "收盘总资产",
                 "position_count": "收盘持仓股票数（有效持仓，volume > 0）",
                 "buy_count": "当日买入成交笔数",
@@ -351,8 +351,8 @@ class TradeHistoryTool(BaseTool):
     def record_daily_summary(
         self,
         date: str,
-        total_pnl_amount: Optional[float] = None,
-        total_pnl_pct: Optional[float] = None,
+        daily_pnl_amount: Optional[float] = None,
+        daily_pnl_pct: Optional[float] = None,
         total_assets: Optional[float] = None,
         position_count: Optional[int] = None,
         buy_count: Optional[int] = None,
@@ -360,13 +360,26 @@ class TradeHistoryTool(BaseTool):
         position_summary: Optional[str] = None,
         trade_summary: Optional[str] = None,
         reflection: Optional[str] = None,
+        # 兼容旧参数名（若 LLM 仍传 total_pnl_*，映射过去避免报错）
+        total_pnl_amount: Optional[float] = None,
+        total_pnl_pct: Optional[float] = None,
     ) -> Dict[str, Any]:
-        """记录每日盘后总结（同一日期覆盖）"""
+        """记录每日盘后总结（同一日期覆盖）
+
+        注意：daily_pnl_amount / daily_pnl_pct 指**当日盈亏**（仅当日增量），
+        不是累计浮盈亏。累计浮盈亏请用 record_pnl_snapshot 的 total_pnl_*。
+        """
+        # 兼容：旧参数名 total_pnl_* → 映射到 daily_pnl_*
+        if daily_pnl_amount is None and total_pnl_amount is not None:
+            daily_pnl_amount = total_pnl_amount
+        if daily_pnl_pct is None and total_pnl_pct is not None:
+            daily_pnl_pct = total_pnl_pct
+
         position_count = to_int(position_count)
         buy_count = to_int(buy_count)
         sell_count = to_int(sell_count)
-        total_pnl_amount = to_float(total_pnl_amount)
-        total_pnl_pct = to_float(total_pnl_pct)
+        daily_pnl_amount = to_float(daily_pnl_amount)
+        daily_pnl_pct = to_float(daily_pnl_pct)
         total_assets = to_float(total_assets)
         if self.db_manager is None:
             return {"success": False, "message": "数据库未初始化"}
@@ -375,8 +388,8 @@ class TradeHistoryTool(BaseTool):
             'summary_id': summary_id,
             'date': date,
             'timestamp': datetime.now(),
-            'total_pnl_amount': total_pnl_amount,
-            'total_pnl_pct': total_pnl_pct,
+            'daily_pnl_amount': daily_pnl_amount,
+            'daily_pnl_pct': daily_pnl_pct,
             'total_assets': total_assets,
             'position_count': position_count,
             'buy_count': buy_count,
@@ -389,18 +402,18 @@ class TradeHistoryTool(BaseTool):
             logger.info(f"TradeHistoryTool: 每日总结已保存 - {summary_id}")
             import asyncio
             from src.notifier import get_notification_service
-            
-            notify_pnl_amount = total_pnl_amount
-            notify_pnl_pct = total_pnl_pct
+
+            notify_pnl_amount = daily_pnl_amount
+            notify_pnl_pct = daily_pnl_pct
             notify_assets = total_assets
-            
+
             try:
                 loop = asyncio.get_running_loop()
                 # 在已有 loop 的 async 上下文中（agent 主流程）
                 loop.create_task(get_notification_service().send_daily_summary(
                     date=date,
-                    total_pnl_amount=notify_pnl_amount,
-                    total_pnl_pct=notify_pnl_pct,
+                    daily_pnl_amount=notify_pnl_amount,
+                    daily_pnl_pct=notify_pnl_pct,
                     total_assets=notify_assets,
                     position_summary=position_summary,
                     trade_summary=trade_summary,
@@ -413,8 +426,8 @@ class TradeHistoryTool(BaseTool):
                 # 无运行中的 loop（如 Celery worker），同步执行
                 asyncio.run(get_notification_service().send_daily_summary(
                     date=date,
-                    total_pnl_amount=notify_pnl_amount,
-                    total_pnl_pct=notify_pnl_pct,
+                    daily_pnl_amount=notify_pnl_amount,
+                    daily_pnl_pct=notify_pnl_pct,
                     total_assets=notify_assets,
                     position_summary=position_summary,
                     trade_summary=trade_summary,
