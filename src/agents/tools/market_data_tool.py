@@ -5,7 +5,7 @@ Market Data Tool
 基于 src.market_data 模块封装
 """
 
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from ._coerce import to_int
 
 from ..base_tool import BaseTool
@@ -170,6 +170,132 @@ def _compute_kline_stats(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
             }
 
     return stats
+
+
+def _compute_chop_signals(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """
+    震荡市判定 4 条件（沪指近 25 日 K 线）：
+    1. 近 10 日收盘价高低振幅 < 5%
+    2. 近 10 日涨跌日交替 ≥ 5 次
+    3. 近 5 日单日振幅均值 < 1.5%
+    4. MA20 斜率接近 0（|今 vs 10 日前| / 10日前 MA20 < 1%）
+    满足 ≥ 3 条 → 震荡市
+    """
+    signals = {
+        'amplitude_below_5pct': None,
+        'amplitude_10d_pct': None,
+        'alternation_ge_5': None,
+        'alternation_count_10d': None,
+        'daily_amp_below_1_5pct': None,
+        'daily_amp_mean_5d_pct': None,
+        'ma20_slope_near_zero': None,
+        'ma20_slope_10d_pct': None,
+        'satisfied_count': 0,
+    }
+    if not kline_data:
+        return signals
+
+    closes = [float(d.get('close', 0) or 0) for d in kline_data]
+    highs = [float(d.get('high', 0) or 0) for d in kline_data]
+    lows = [float(d.get('low', 0) or 0) for d in kline_data]
+    n = len(closes)
+    satisfied = 0
+
+    # 条件 1: 近 10 日振幅 < 5%
+    if n >= 10:
+        h10, l10 = max(highs[-10:]), min(lows[-10:])
+        if l10 > 0:
+            amp = (h10 - l10) / l10 * 100
+            signals['amplitude_10d_pct'] = round(amp, 2)
+            signals['amplitude_below_5pct'] = amp < 5
+            if signals['amplitude_below_5pct']:
+                satisfied += 1
+
+    # 条件 2: 近 10 日涨跌交替 ≥ 5 次
+    if n >= 11:
+        directions = []
+        for i in range(-10, 0):
+            diff = closes[i] - closes[i - 1]
+            directions.append(1 if diff > 0 else (-1 if diff < 0 else 0))
+        alternation = sum(1 for i in range(1, len(directions)) if directions[i] * directions[i - 1] < 0)
+        signals['alternation_count_10d'] = alternation
+        signals['alternation_ge_5'] = alternation >= 5
+        if signals['alternation_ge_5']:
+            satisfied += 1
+
+    # 条件 3: 近 5 日单日振幅均值 < 1.5%
+    if n >= 6:
+        amps = []
+        for i in range(-5, 0):
+            prev = closes[i - 1]
+            if prev > 0:
+                amps.append((highs[i] - lows[i]) / prev * 100)
+        if amps:
+            m = sum(amps) / len(amps)
+            signals['daily_amp_mean_5d_pct'] = round(m, 3)
+            signals['daily_amp_below_1_5pct'] = m < 1.5
+            if signals['daily_amp_below_1_5pct']:
+                satisfied += 1
+
+    # 条件 4: MA20 斜率接近 0
+    if n >= 30:
+        ma20_today = sum(closes[-20:]) / 20
+        ma20_10d_ago = sum(closes[-30:-10]) / 20
+        if ma20_10d_ago > 0:
+            slope = (ma20_today - ma20_10d_ago) / ma20_10d_ago * 100
+            signals['ma20_slope_10d_pct'] = round(slope, 3)
+            signals['ma20_slope_near_zero'] = abs(slope) < 1
+            if signals['ma20_slope_near_zero']:
+                satisfied += 1
+
+    signals['satisfied_count'] = satisfied
+    return signals
+
+
+def _compute_structural_split(market_data) -> Dict[str, Any]:
+    """
+    结构性分化判定：沪深 300 vs 中证 1000 近 5 日累计涨跌
+    - 方向相反 且 差异 > 3% → 结构性分化
+
+    数据源：ak.stock_zh_index_daily（新浪），指数代码需 sh 前缀
+    """
+    result = {
+        'is_split': False,
+        'hs300_cum_pct_5d': None,
+        'zz1000_cum_pct_5d': None,
+        'direction_opposite': None,
+        'diff_pct': None,
+    }
+
+    def _fetch_index_cum_pct_5d(symbol_with_prefix: str) -> Optional[float]:
+        """拿指数近 5 日累计涨跌幅（% 单位）"""
+        try:
+            import akshare as ak
+            df = ak.stock_zh_index_daily(symbol=symbol_with_prefix)
+            if df is None or len(df) < 6:
+                return None
+            closes = df['close'].astype(float).tolist()
+            if closes[-6] <= 0:
+                return None
+            return round((closes[-1] - closes[-6]) / closes[-6] * 100, 2)
+        except Exception as e:
+            logger.debug(f"结构性分化数据源获取失败 {symbol_with_prefix}: {e}")
+            return None
+
+    try:
+        result['hs300_cum_pct_5d'] = _fetch_index_cum_pct_5d('sh000300')
+        result['zz1000_cum_pct_5d'] = _fetch_index_cum_pct_5d('sh000852')
+        hs = result.get('hs300_cum_pct_5d')
+        zz = result.get('zz1000_cum_pct_5d')
+        if hs is not None and zz is not None:
+            opposite = (hs > 0 and zz < 0) or (hs < 0 and zz > 0)
+            diff = abs(hs - zz)
+            result['direction_opposite'] = opposite
+            result['diff_pct'] = round(diff, 2)
+            result['is_split'] = opposite and diff > 3
+    except Exception as e:
+        logger.warning(f"结构性分化判定失败：{e}")
+    return result
 
 
 class MarketDataTool(BaseTool):
@@ -643,16 +769,17 @@ class MarketDataTool(BaseTool):
                 total = rise_count + fall_count
                 rise_ratio = rise_count / total if total > 0 else 1.0
 
-                kline_data = self.market_data.get_kline(code='000001', period='daily', days=10)
+                # 拉沪指 35 日 K 线（震荡市判定含 MA20 斜率需 ≥ 30 天）
+                kline_data = self.market_data.get_kline(code='000001', period='daily', days=35)
+
+                # === 熊市判定 ===
                 bear_consecutive = False
                 bear_total_drop = False
                 if kline_data and len(kline_data) >= 5:
                     recent5 = kline_data[-5:]
-                    closes = [d['close'] for d in recent5]
-                    # 5 个收盘价严格逐日递减 = 5 日连续下跌
-                    bear_consecutive = all(closes[i] > closes[i + 1] for i in range(4))
-                    # 5 日累计跌幅 > 5%
-                    total_drop = (closes[-1] - closes[0]) / closes[0] * 100
+                    closes5 = [d['close'] for d in recent5]
+                    bear_consecutive = all(closes5[i] > closes5[i + 1] for i in range(4))
+                    total_drop = (closes5[-1] - closes5[0]) / closes5[0] * 100
                     bear_total_drop = total_drop < -5.0
 
                 result['market_sentiment']['is_bear_market'] = bear_consecutive and bear_total_drop and rise_ratio < 0.3
@@ -662,8 +789,30 @@ class MarketDataTool(BaseTool):
                     'total_drop_over_5pct': bear_total_drop,
                     'rise_ratio_below_30pct': rise_ratio < 0.3,
                 }
+
+                # === 震荡市判定（4 条件满足 ≥ 3 即震荡市）===
+                chop_signals = _compute_chop_signals(kline_data)
+                result['market_sentiment']['chop_signals'] = chop_signals
+                satisfied = chop_signals.get('satisfied_count', 0)
+                # 熊市优先，震荡市判定不与熊市共存
+                is_chop = (satisfied >= 3) and (not result['market_sentiment']['is_bear_market'])
+                result['market_sentiment']['is_chop_market'] = is_chop
+
+                # === 结构性分化判定（沪深300 vs 中证1000 近 5 日累计涨跌）===
+                split_result = _compute_structural_split(self.market_data)
+                result['market_sentiment']['is_structural_split'] = split_result.get('is_split', False)
+                result['market_sentiment']['split_signals'] = split_result
+
+                # === 最终市场状态（三态之一）===
+                if result['market_sentiment']['is_bear_market']:
+                    market_state = 'bear'
+                elif is_chop:
+                    market_state = 'chop'
+                else:
+                    market_state = 'trend'
+                result['market_sentiment']['market_state'] = market_state
             except Exception as e:
-                logger.warning(f"熊市判断失败，is_bear_market 置为 None：{e}")
+                logger.warning(f"市场状态判断失败：{e}")
 
             logger.debug("市场概览数据获取成功")
             return result

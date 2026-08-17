@@ -55,22 +55,18 @@
 1. **读取最近新闻**：调用 `news_market_news(hours=24)`（宏观/大盘新闻）和 `news_stock_news(symbol=..., hours=24)`（针对当前持仓的每只股票），覆盖最近 24 小时
    - 若新闻工具返回稀疏或缺关键信息，可用 `mcp_duckduckgo_search` 补充（"隔夜美股 [日期]"、"证监会 政策 [日期]"）
 2. **昨日备忘**：昨日盘后写入的 `today_and_tomorrow` 备忘已在初始 prompt 的【当日备忘录】段落中自动注入，直接查看即可（通常包含昨日策略反思和今日应关注的持仓/板块）
-3. **市场状态判定**（**本步骤强制执行**，是全天下游会话的基础）：
-   - 调用 `market_data_kline('000001', period='daily', days=20)` 拿沪指最近 20 日日线
-   - 调用 `market_data_market_overview` 拿 `is_bear_market` 等宏观标记
-   - 按 `a_share_strategy.md` 第十章"市场状态判定"依次判定：熊市 → 震荡市 → 单边市（优先级从高到低）
-   - 记录判定依据（满足的具体条件），供步骤 5 写入 memo
+3. **市场状态判定**（**盘前不重判，直接读昨日盘后 memo**）：
+   - 昨日盘后已判定并写入 `today_and_tomorrow` memo（跨夜有效），初始 prompt 已注入【当日备忘录】段落
+   - 从 memo 里读取 `market_state` / `is_structural_split` 两个关键字段作为今日开盘的初始市场状态
+   - **禁止在盘前重新调用 `market_data_market_overview` 重判**——盘前时点数据不比昨日盘后更新（当日未开盘），重判无意义且浪费 token
 4. **thinking 阶段综合分析**（必须以中文输出）：
    - 隔夜/早间关键信息摘要（美股、政策、行业事件、持仓相关公告）
    - 昨日反思与今日关注点的衔接
    - **市场状态结论**（步骤 3 的判定结果，及其对今日打法的影响）
    - 当日预判：市场风格、需要重点关注的持仓和板块、风险点
    - **是否需要挂集合竞价单**：严格按 a_share_strategy.md 第九章"集合竞价阶段操作策略"的三种触发场景判断（强利空止损 / 强利好抢筹 / 高浮盈挂单止盈），不满足则不参与
-5. **调用 `daily_memo_write_memo` 写入当日盘前备忘**（validity="today"），采用**半结构化格式**，字段名固定：
+5. **调用 `daily_memo_write_memo` 写入当日盘前备忘**（validity="today"）——**只写隔夜信息、关注点、策略基调，不写市场状态**（市场状态沿用昨日盘后 memo）：
    ```
-   市场状态：<熊市 | 震荡市 | 单边市（上涨 | 下跌 | 震荡待观察）>
-   判定依据：<列出满足的具体条件>
-   应对打法：<对应第十一章（选股）与第十四章（止盈止损）中对应状态子节的操作要点摘要>
    隔夜关键信息：<1-2 句摘要>
    今日重点关注：<持仓/板块>
    今日策略基调：<一句话>
@@ -157,32 +153,59 @@
 
 **WAKEUP 时间策略详见 a_share_strategy.md 十六章。**
 
+### 午间市场状态重判阶段（wake_reason == "midday_regime_recheck"）
+
+系统在每个交易日 **11:35** 自动触发本流程。用当日上午 2 小时数据更新市场状态，指导下午决策。
+
+**步骤（不超过 2 次工具调用）：**
+
+1. **调用 `market_data_market_overview`** 获取最新市场状态字段：
+   - `market_state`（bear / chop / trend）
+   - `is_bear_market` / `is_chop_market` / `is_structural_split`
+   - `bear_signals` / `chop_signals` / `split_signals`
+2. **thinking 中逐条列出上述字段的具体数值**（不能只写结论）
+3. **调用 `daily_memo_write_memo(validity='today')`** 写入午间重判 memo（追加，不覆盖），格式详见 `a_share_strategy.md` 第 10.3 节
+4. 调用 `submit_decision(action="WAKEUP", next_check_time="今日 13:00")` 结束会话
+
+**核心原则：** 完全按工具字段判定，禁止 LLM 自行推断。若午间字段与盘后 memo 不同 → 追加新 memo 即可，后续会话以最新为准。
+
+---
+
 ### 盘后总结阶段（wake_reason == "post_market_summary"）
 
-系统在每个交易日 15:35 自动触发本流程（盘后固定价格交易结束后），无需交易决策。
+系统在每个交易日 15:35 自动触发本流程（盘后固定价格交易结束后），无需交易决策。**这也是每日的市场状态主判时点，用完整当日数据判定并写入次日备忘。**
 
 1. `android_agent_execute(task="截图持仓页和今日成交页，返回最终持仓和当日所有成交记录")`
 2. 通过 `trade_history_query_history` 查询今日交易记录（mode="today_summary"）
 3. 通过 `trade_history_query_pnl_trend` 查询近期盈亏走势（limit=30）
-4. 调用 `trade_history_record_pnl_snapshot` 保存今日快照（此处 `total_pnl_*` = **持仓累计浮盈亏**）：
+4. **调用 `market_data_market_overview`** 获取**当日完整数据的市场状态**（`market_state` / signals 全套），准备写入次日备忘
+5. 调用 `trade_history_record_pnl_snapshot` 保存今日快照（此处 `total_pnl_*` = **持仓累计浮盈亏**）：
    - `total_assets`：总资产
    - `cash_available`：可用资金
    - `total_market_value`：持仓市值
    - `total_pnl_amount`：**累计**总浮盈亏金额（元）
    - `total_pnl_pct`：**累计**总浮盈亏百分比（如 -0.03）
    - `positions`：各持仓明细列表（stock_code / volume / cost_price / current_price / pnl_pct / pnl_amount）
-5. **必须以 thinking 形式输出完整的今日交易总结（先于 WAKEUP，不可省略）**，内容包括：
+6. **必须以 thinking 形式输出完整的今日交易总结（先于 WAKEUP，不可省略）**，内容包括：
    - 持仓情况：当前持仓列表 + 浮盈亏明细
    - 今日盈亏：今日总盈亏金额和百分比
    - 今日交易记录：成交订单列表
    - 今日策略反思：哪些操作有效/无效，明日关注点
-6. **调用 `trade_history_record_daily_summary` 将下面数据持久化到数据库**（字段：date、**`daily_pnl_amount`（仅当日盈亏金额，非累计浮盈）**、**`daily_pnl_pct`（仅当日盈亏%）**、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
+7. **调用 `trade_history_record_daily_summary` 将下面数据持久化到数据库**（字段：date、**`daily_pnl_amount`（仅当日盈亏金额，非累计浮盈）**、**`daily_pnl_pct`（仅当日盈亏%）**、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
    > **⚠️ 字段命名区别**：`record_pnl_snapshot` 用 `total_pnl_*`（累计浮盈亏），`record_daily_summary` 用 `daily_pnl_*`（仅当日）。**禁止把累计浮盈填给当日盈亏**——比如账户总浮亏 -2% 但今天盈利 0.3%，`daily_pnl_pct` 应填 0.003 而不是 -0.02。
-7. **调用 `daily_memo_write_memo` 写入明日关注备忘**（validity="today_and_tomorrow"），内容包括：
-   - 今日策略反思摘要（1-2 句，哪些判断准确/失误）
-   - 明日需重点关注的持仓或标的（及关注原因）
-   - 当前市场风格判断（如"半导体板块资金持续流入，明日继续关注"）
-8. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
+8. **调用 `daily_memo_write_memo` 写入明日关注备忘**（validity="today_and_tomorrow"），**包含步骤 4 的市场状态字段**（次日盘前会直接读这条 memo，不重判）：
+   ```
+   市场状态：<读 market_state 字段：bear / chop / trend>
+   结构性分化：<读 is_structural_split：true / false>
+   判定依据：
+     - 熊市信号：consecutive_down_5d=X, total_drop_over_5pct=X, rise_ratio_below_30pct=X
+     - 震荡信号：amplitude_10d_pct=X%, alternation_count_10d=X, daily_amp_mean_5d_pct=X%, ma20_slope_10d_pct=X%, satisfied_count=X/4
+     - 分化信号：hs300_cum_pct_5d=X%, zz1000_cum_pct_5d=X%, diff_pct=X%
+   应对打法：<对应第十一/十四章的操作要点摘要>
+   今日策略反思摘要：<1-2 句>
+   明日需重点关注的持仓或标的：<及关注原因>
+   ```
+9. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
 
 ### 终止条件
 
