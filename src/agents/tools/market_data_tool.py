@@ -388,6 +388,13 @@ class MarketDataTool(BaseTool):
             {"top_industry": "强势股最多的行业名称", "industry_count": "该行业在强势股池中的数量", "total_count": "强势股池总数量", "stocks": "该行业的强势股列表（code/name/change_pct/reason）"}
         ),
         (
+            "oversold_stocks",
+            "抄底候选股池：调用同花顺连续下跌接口(stock_rank_lxxd_ths)，筛出连续下跌累计跌幅 > 15% 的股票，按跌幅倒序取前 5 只。用于 11.4 抄底策略候选池。",
+            "get_oversold_stocks",
+            {},
+            {"count": "返回股票数（最多 5）", "stocks": "候选股列表（code/name/close/consecutive_down_days/cum_drop_pct/industry）"}
+        ),
+        (
             "market_sentiment",
             "获取市场情绪指标",
             "get_market_sentiment",
@@ -412,7 +419,7 @@ class MarketDataTool(BaseTool):
                 "target_type": {"type": "string", "enum": ["industry", "stock"], "description": "目标类型（industry=行业排行，stock=个股近5日趋势）", "default": "industry"},
                 "symbol": {"type": "string", "description": "target_type=stock 时填股票代码，industry 时可为空", "default": ""},
             },
-            {"target_type": "目标类型", "latest": "（stock）最新一日：main_force_net_inflow/super_large_net_inflow/large_net_inflow", "trend": "（stock）近5日：daily列表 + consecutive_outflow_3d + consecutive_inflow_3d", "sectors": "（industry）行业资金流列表：name/main_force_net_inflow"}
+            {"target_type": "目标类型", "latest": "（stock）最新一日：main_force_net_inflow/super_large_net_inflow/large_net_inflow", "trend": "（stock）近5日：daily列表 + consecutive_outflow_3d + consecutive_inflow_3d + cum_5d_main_force_net(近5日累计主力净流入，元) + cum_5d_positive(bool，用于抄底逆势资金判定)", "sectors": "（industry）行业资金流列表：name/main_force_net_inflow"}
         ),
         (
             "global_indices",
@@ -821,6 +828,48 @@ class MarketDataTool(BaseTool):
             logger.error(f"获取市场概览失败：{e}")
             return {"error": str(e)}
 
+    def get_oversold_stocks(self) -> Dict[str, Any]:
+        """
+        抄底候选股池
+        - 数据源：同花顺 stock_rank_lxxd_ths（连续下跌）
+        - 过滤：累计跌幅 > 15%（"连续涨跌幅" 字段 <= -15）
+        - 排序：按累计跌幅倒序
+        - 数量：最多前 5 只
+        """
+        try:
+            import akshare as ak
+            df = ak.stock_rank_lxxd_ths()
+            if df is None or df.empty:
+                return {"count": 0, "stocks": [], "message": "连续下跌数据为空"}
+
+            # 字段：股票代码 / 股票简称 / 收盘价 / 连涨天数（实为连跌天数）/ 连续涨跌幅 / 所属行业
+            df = df.copy()
+            # 累计涨跌幅（负值代表跌）
+            df['_pct'] = df['连续涨跌幅'].astype(float)
+            # 只保留累计跌幅 > 15%（即 _pct <= -15）
+            df = df[df['_pct'] <= -15.0]
+            if df.empty:
+                return {"count": 0, "stocks": [], "message": "无累计跌幅 > 15% 的连跌股"}
+
+            # 按累计跌幅倒序（跌得最狠在前）
+            df = df.sort_values('_pct', ascending=True).head(5)
+
+            stocks = []
+            for _, r in df.iterrows():
+                stocks.append({
+                    "code": str(r.get('股票代码', '')),
+                    "name": str(r.get('股票简称', '')),
+                    "close": float(r.get('收盘价', 0) or 0),
+                    "consecutive_down_days": int(r.get('连涨天数', 0) or 0),
+                    "cum_drop_pct": round(float(r.get('_pct', 0)), 2),
+                    "industry": str(r.get('所属行业', '')),
+                })
+            logger.debug(f"抄底候选池：命中 {len(stocks)} 只")
+            return {"count": len(stocks), "stocks": stocks}
+        except Exception as e:
+            logger.error(f"获取抄底候选池失败：{e}")
+            return {"error": str(e), "count": 0, "stocks": []}
+
     def get_strong_stocks(self) -> Dict[str, Any]:
         """获取当日强势股池，统计行业占比，返回占比最大行业的股票"""
         try:
@@ -970,6 +1019,11 @@ class MarketDataTool(BaseTool):
                     and all(v > 0 for v in super_large_vals[:3])
                 )
 
+                # 近 5 日主力净流入累计（用于抄底"逆势资金"判定）
+                recent5 = daily[:5]
+                cum_5d_main_force_net = sum(d.get("main_force_net", 0) or 0 for d in recent5)
+                cum_5d_positive = cum_5d_main_force_net > 0
+
                 result = {
                     "target_type": "stock",
                     "symbol": symbol,
@@ -983,6 +1037,8 @@ class MarketDataTool(BaseTool):
                         "daily": daily,
                         "consecutive_outflow_3d": consecutive_outflow,
                         "consecutive_inflow_3d": consecutive_inflow,
+                        "cum_5d_main_force_net": round(cum_5d_main_force_net, 2),
+                        "cum_5d_positive": cum_5d_positive,
                     },
                 }
             
