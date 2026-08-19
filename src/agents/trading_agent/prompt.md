@@ -219,7 +219,7 @@
    结构性分化：<读 is_structural_split：true / false>
    判定依据：
      - 熊市信号：consecutive_down_5d=X, total_drop_over_5pct=X, rise_ratio_below_30pct=X
-     - 震荡信号：amplitude_10d_pct=X%, alternation_count_10d=X, daily_amp_mean_5d_pct=X%, ma20_slope_10d_pct=X%, satisfied_count=X/4
+     - 震荡信号：amplitude_10d_pct=X%, alternation_count_10d=X, daily_return_std_5d_pct=X%, ma20_slope_10d_pct=X%, satisfied_count=X/4
      - 分化信号：hs300_cum_pct_5d=X%, zz1000_cum_pct_5d=X%, diff_pct=X%
    应对打法：<对应第十一/十二章的操作要点摘要>
    今日策略反思摘要：<1-2 句>
