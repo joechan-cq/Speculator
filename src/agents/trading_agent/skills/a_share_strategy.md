@@ -331,14 +331,14 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 | 条件 | 判定 | 数据源 |
 |------|------|--------|
-| 近 20 日板块指数振幅 < 8% | 低波动特征 | `market_data_kline(板块指数, days=20)` 或 sector K 线 |
+| 近 5 日板块指数波动率 < 3% | 低波动特征 | `market_data_kline(板块指数, days=30)` 读 `kline_stats.daily_return_std_10d_pct` |
 | 当日板块涨幅在 -3% ~ +5% 区间 | 既非阴跌也非爆发 | `market_data_sector_rank` 或 industry rank 里的涨跌幅 |
 | 当日主力资金**非严重流出**（≥ -5000 万）| 排除资金明显撤离的板块 | `market_data_industry_fund_flow_rank` 里的主力净流入 |
 
 **说明：**
 - 不再列固定白名单——A 股行业轮动快，"稳定"是动态属性
-- 一个板块今天可能稳定（振幅小 + 温和上涨 + 无大流出），明天可能因题材爆发跳出候选池，这是正常的
-- **例外**：若某板块**近 5 日单边跌幅 > 5%**（已进入下跌趋势），即使今天振幅未达标也应排除
+- 一个板块今天可能稳定（波动率低 + 温和上涨 + 无大流出），明天可能因题材爆发跳出候选池，这是正常的
+- **例外**：若某板块**近 5 日单边跌幅 > 5%**（已进入下跌趋势），即使今天波动率未达标也应排除
 
 #### 震荡市打分表（4 项精简版）
 
@@ -464,7 +464,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 ```
 1. 前置检查（rise_ratio < 20% 或 沪指5日跌 > 3%？） (从已读 memo 或 overview 即得，0 次调用)
 2. 对候选股（山东黄金、紫金矿业）：
-   a. market_data_kline(symbol, days=30)：验证 amplitude_10d_pct + latest_candle + 一票否决  (每股 1 次)
+   a. market_data_kline(symbol, days=30)：验证 daily_return_std_5d_pct + latest_candle + 一票否决  (每股 1 次)
    b. market_data_quote(symbol) 拿当日涨幅（可与 kline 合并读 latest_candle.pct_change 免除此步）
 3. 满足条件 → 建仓 3-5%
 ```
