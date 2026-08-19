@@ -141,7 +141,18 @@
 
 **结果判断：**
 - 有满足条件的标的 → 调用 submit_decision（BUY）
-- 全市场普跌无任何板块资金流入 → 调用 submit_decision（WAKEUP，30–60 分钟后）
+- 主策略无标的**且**当前持仓也无 13 章加仓机会 → **触发抄底扫描（11.4，兜底流程，见下）**
+- 抄底也无标的 → 调用 submit_decision（WAKEUP，30–60 分钟后）
+
+**抄底扫描流程（兜底，仅主策略无标的+无加仓时触发）：**
+
+1. 调用 `market_data_oversold_stocks` 拉候选池（≤ 5 只累计跌 > 15% 的连跌股）
+2. 候选为空 → 直接 WAKEUP
+3. 对每只候选逐个验证（详见 11.4）：
+   - `market_data_kline(days=30)`：验证 `cum_pct_5d < -15` + `latest_candle` 反弹迹象 + 3 条一票否决
+   - `market_data_main_force_flow`：验证 `cum_5d_positive = true`
+4. 三条件全过 + 一票否决全过 → **建仓 3%**（`submit_decision BUY`）
+5. 无符合条件的股 → `submit_decision(WAKEUP, 30–60 分钟)`
 
 ---
 
