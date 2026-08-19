@@ -106,6 +106,28 @@ def _compute_kline_stats(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
         if daily_amps:
             stats["daily_amp_mean_5d_pct"] = round(_mean(daily_amps), 3)
 
+    # 日收益率标准差（波动率，行业标准）
+    def _return_std(window: int) -> float:
+        if n < window + 1:
+            return None  # type: ignore[return-value]
+        rets = []
+        for i in range(-window, 0):
+            prev = closes[i - 1]
+            if prev > 0:
+                rets.append((closes[i] - prev) / prev * 100)
+        if len(rets) < 2:
+            return None  # type: ignore[return-value]
+        m = _mean(rets)
+        var = sum((r - m) ** 2 for r in rets) / (len(rets) - 1)
+        return round(var ** 0.5, 3)
+
+    std_5 = _return_std(5)
+    if std_5 is not None:
+        stats["daily_return_std_5d_pct"] = std_5
+    std_10 = _return_std(10)
+    if std_10 is not None:
+        stats["daily_return_std_10d_pct"] = std_10
+
     # 10 日涨跌交替次数（10 个交易日各自 vs 前一日的方向变化次数）
     if n >= 11:
         directions = []
@@ -177,7 +199,7 @@ def _compute_chop_signals(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
     震荡市判定 4 条件（沪指近 25 日 K 线）：
     1. 近 10 日收盘价高低振幅 < 5%
     2. 近 10 日涨跌日交替 ≥ 5 次
-    3. 近 5 日单日振幅均值 < 1.5%
+    3. 近 5 日日收益率标准差 < 1.5%（波动率）
     4. MA20 斜率接近 0（|今 vs 10 日前| / 10日前 MA20 < 1%）
     满足 ≥ 3 条 → 震荡市
     """
@@ -186,8 +208,8 @@ def _compute_chop_signals(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
         'amplitude_10d_pct': None,
         'alternation_ge_5': None,
         'alternation_count_10d': None,
-        'daily_amp_below_1_5pct': None,
-        'daily_amp_mean_5d_pct': None,
+        'return_std_below_1_5pct': None,
+        'daily_return_std_5d_pct': None,
         'ma20_slope_near_zero': None,
         'ma20_slope_10d_pct': None,
         'satisfied_count': 0,
@@ -223,18 +245,20 @@ def _compute_chop_signals(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
         if signals['alternation_ge_5']:
             satisfied += 1
 
-    # 条件 3: 近 5 日单日振幅均值 < 1.5%
+    # 条件 3: 近 5 日日收益率标准差 < 1.5%（波动率）
     if n >= 6:
-        amps = []
+        rets = []
         for i in range(-5, 0):
             prev = closes[i - 1]
             if prev > 0:
-                amps.append((highs[i] - lows[i]) / prev * 100)
-        if amps:
-            m = sum(amps) / len(amps)
-            signals['daily_amp_mean_5d_pct'] = round(m, 3)
-            signals['daily_amp_below_1_5pct'] = m < 1.5
-            if signals['daily_amp_below_1_5pct']:
+                rets.append((closes[i] - prev) / prev * 100)
+        if len(rets) >= 2:
+            m = sum(rets) / len(rets)
+            var = sum((r - m) ** 2 for r in rets) / (len(rets) - 1)
+            std = var ** 0.5
+            signals['daily_return_std_5d_pct'] = round(std, 3)
+            signals['return_std_below_1_5pct'] = std < 1.5
+            if signals['return_std_below_1_5pct']:
                 satisfied += 1
 
     # 条件 4: MA20 斜率接近 0
@@ -334,7 +358,7 @@ class MarketDataTool(BaseTool):
                 "days": {"type": "integer", "description": "天数", "default": 60},
                 "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
             },
-            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（含 open/close/high/low/volume/amount/turnover 等字段）", "amount_stats": "日均成交额统计（trimmed mean）：avg_amount_trimmed_100mil(亿元)/sample_count/trimmed_count；用于流动性一票否决", "kline_stats": "K 线技术指标（能算就算，样本不足则字段缺失）：ma5/ma10/ma20/ma60、avg_volume_20d、cum_pct_5d/cum_pct_20d(累计涨幅%)、highest_20d/lowest_20d、amplitude_10d_pct(10日振幅%)、daily_amp_mean_5d_pct(5日单日振幅均值)、alternation_count_10d(10日涨跌交替次数)、ma20_slope_10d_pct(MA20斜率%)、macd(dif/dea/hist/golden_cross_in_last_3d)、latest_candle(实体/影线占比)"}
+            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（含 open/close/high/low/volume/amount/turnover 等字段）", "amount_stats": "日均成交额统计（trimmed mean）：avg_amount_trimmed_100mil(亿元)/sample_count/trimmed_count；用于流动性一票否决", "kline_stats": "K 线技术指标（能算就算，样本不足则字段缺失）：ma5/ma10/ma20/ma60、avg_volume_20d、cum_pct_5d/cum_pct_20d(累计涨幅%)、highest_20d/lowest_20d、amplitude_10d_pct(10日振幅%)、daily_amp_mean_5d_pct(5日单日振幅均值)、daily_return_std_5d_pct/daily_return_std_10d_pct(日收益率标准差=波动率%)、alternation_count_10d(10日涨跌交替次数)、ma20_slope_10d_pct(MA20斜率%)、macd(dif/dea/hist/golden_cross_in_last_3d)、latest_candle(实体/影线占比)"}
         ),
         (
             "info",

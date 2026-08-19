@@ -187,7 +187,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 结构性分化：<true / false>（直接读 is_structural_split）
 判定依据：
   - 熊市信号：consecutive_down_5d=X, total_drop_over_5pct=X, rise_ratio_below_30pct=X
-  - 震荡信号：amplitude_10d_pct=X%, alternation_count_10d=X, daily_amp_mean_5d_pct=X%, ma20_slope_10d_pct=X%, satisfied_count=X/4
+  - 震荡信号：amplitude_10d_pct=X%, alternation_count_10d=X, daily_return_std_5d_pct=X%, ma20_slope_10d_pct=X%, satisfied_count=X/4
   - 分化信号：hs300_cum_pct_5d=X%, zz1000_cum_pct_5d=X%, diff_pct=X%
 应对打法：<对应第十一/十二章的操作要点摘要>
 今日重点关注：<持仓/板块>
@@ -453,7 +453,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 | # | 条件 | 判定 | 语义 |
 |---|---|---|---|
-| 1 | **近 10 日震幅可控** | `kline_stats.amplitude_10d_pct < 15` | 过去 10 天最高最低差 < 15%，波动稳定 |
+| 1 | **近 5 日波动率可控** | `kline_stats.daily_return_std_5d_pct < 3.5`（日收益率标准差 < 3.5%）| 波动率是"日常波动大小"的严格度量（金融行业标准）；黄金常态波动 2-3%，> 3.5% 属于异动期不宜追进 |
 | 2 | **当日不追高** | 当日涨幅 < 3%（读 quote 或 `latest_candle.pct_change`）| 今天没暴涨，可以配置 |
 | 3 | **一票否决叠加** | 未涨停 + 股价 ≥ 2 元 + `amount_stats.avg_amount_trimmed_100mil ≥ 1.2` | 基础合规 |
 
