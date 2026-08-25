@@ -71,12 +71,7 @@
    今日重点关注：<持仓/板块>
    今日策略基调：<一句话>
    ```
-6. **可选：挂集合竞价卖单**（仅针对持仓，见 a_share_strategy.md 第六章）
-   - 隔夜重大利空 + 预期开盘大跌 → 挂限价卖单（昨收价 × 0.98），止损
-   - 隔夜重大利好 + 持仓已有浮盈 + 预期开盘冲高 → 挂限价卖单（昨收价 × 1.05），止盈试探
-   - 只能限价单；先调用 `market_data_quote(symbol=...)` 拿 `prev_close`
-   - 09:15-09:19 完成挂单，09:20 前完成任何撤单
-   - 通过标准 SELL 决策流程执行，风控照常校验
+6. **可选：挂集合竞价卖单**（仅针对持仓）——具体触发场景、挂单价系数、时间窗与撤单规则**严格按 a_share_strategy.md 第六章执行**；先调用 `market_data_quote(symbol=...)` 拿 `prev_close`，然后通过标准 SELL 决策流程提交，风控照常校验
 7. 调用 `submit_decision(action="WAKEUP", next_check_time="今日 09:30")` 结束本次会话，等待开盘后进入常规启动流程
 
 > **注意**：
@@ -146,22 +141,11 @@
 
 **兜底扫描流程（仅主策略无标的+无加仓时触发；同一会话最多建一种兜底仓）：**
 
-**第 1 兜底：避险配置扫描（若大盘悲观且当前山东黄金+紫金矿业合计持仓 < 30%）**
-1. 触发条件：`rise_ratio < 20%` **或** 沪指近 5 日累计跌幅 > 3%（从 memo 读市场状态字段）
-2. 未触发 → 跳到第 2 兜底
-3. 对候选（600547 山东黄金 / 601899 紫金矿业）：
-   - `market_data_kline(symbol, days=30)`：验证 `daily_return_std_5d_pct < 3.5` + `latest_candle.pct_change < 3` + 3 条一票否决
-4. 满足 → **建仓 5%**（`submit_decision BUY`，结束会话）
-5. 都不满足 → 跳到第 2 兜底
+**触发顺序：先避险后抄底**（避险风险低，抄底风险高）。
 
-**第 2 兜底：抄底扫描**
-1. 调用 `market_data_oversold_stocks` 拉候选池（≤ 5 只累计跌 > 15% 的连跌股）
-2. 候选为空 → 直接 WAKEUP
-3. 对每只候选逐个验证（详见 8.4）：
-   - `market_data_kline(days=30)`：验证 `cum_pct_5d < -15` + `latest_candle` 反弹迹象 + 3 条一票否决
-   - `market_data_main_force_flow`：验证 `cum_5d_positive = true`
-4. 三条件全过 + 一票否决全过 → **建仓 3%**（`submit_decision BUY`）
-5. 无符合条件的股 → `submit_decision(WAKEUP, 30–60 分钟)`
+1. **第 1 兜底：避险配置扫描** —— 触发条件、候选池（山东黄金/紫金矿业）、入场条件、仓位规则**详见 a_share_strategy.md 8.5**
+2. **第 2 兜底：抄底扫描** —— 触发前置、候选池（`market_data_oversold_stocks`）、3 条件判定、一票否决、仓位规则**详见 a_share_strategy.md 8.4**
+3. 两个兜底都无标的 → `submit_decision(WAKEUP, 30–60 分钟后)`
 
 ---
 
@@ -214,17 +198,10 @@
 7. **调用 `trade_history_record_daily_summary` 将下面数据持久化到数据库**（字段：date、**`daily_pnl_amount`（仅当日盈亏金额，非累计浮盈）**、**`daily_pnl_pct`（仅当日盈亏%）**、total_assets、position_count、buy_count、sell_count、position_summary、trade_summary、reflection）
    > **⚠️ 字段命名区别**：`record_pnl_snapshot` 用 `total_pnl_*`（累计浮盈亏），`record_daily_summary` 用 `daily_pnl_*`（仅当日）。**禁止把累计浮盈填给当日盈亏**——比如账户总浮亏 -2% 但今天盈利 0.3%，`daily_pnl_pct` 应填 0.003 而不是 -0.02。
 8. **调用 `daily_memo_write_memo` 写入明日关注备忘**（validity="today_and_tomorrow"），**包含步骤 4 的市场状态字段**（次日盘前会直接读这条 memo，不重判）：
-   ```
-   市场状态：<读 market_state 字段：bear / chop / trend>
-   结构性分化：<读 is_structural_split：true / false>
-   判定依据：
-     - 熊市信号：consecutive_down_5d=X, total_drop_over_5pct=X, rise_ratio_below_30pct=X
-     - 震荡信号：amplitude_10d_pct=X%, alternation_count_10d=X, daily_return_std_5d_pct=X%, ma20_slope_10d_pct=X%, satisfied_count=X/4
-     - 分化信号：hs300_cum_pct_5d=X%, zz1000_cum_pct_5d=X%, diff_pct=X%
-   应对打法：<对应第十/十一章的操作要点摘要>
-   今日策略反思摘要：<1-2 句>
-   明日需重点关注的持仓或标的：<及关注原因>
-   ```
+   - **memo 格式严格按 a_share_strategy.md 7.3 节模板**，逐条列出 bear_signals / chop_signals / split_signals 的具体数值
+   - 在模板末尾追加两行 prompt 特有字段：
+     - `今日策略反思摘要：<1-2 句>`
+     - `明日需重点关注的持仓或标的：<及关注原因>`
 9. 最后调用 submit_decision(action="WAKEUP", next_check_time="次日 09:15") 结束会话
 
 ### 终止条件
