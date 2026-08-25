@@ -62,12 +62,12 @@ class FinancialDataTool(BaseTool):
         ),
         (
             "indicators",
-            "获取主要财务指标",
+            "获取主要财务指标（仅最新 1 期报告，字段包含 REPORT_DATE 报告期 / 净利润 / ROE / ROA / EPS / 毛利率 / 每股净资产 等；报告期距今可能达 30-120 天，取决于季报披露节奏，一票否决前需读 REPORT_DATE 做新鲜度校验）",
             "get_indicators",
             {
                 "symbol": {"type": "string", "description": "股票代码"},
             },
-            {"symbol": "股票代码", "count": "数据条数", "data": "财务指标数据列表"}
+            {"symbol": "股票代码", "count": "数据条数（固定为 1）", "data": "最新 1 期财务指标列表（含 REPORT_DATE / 净利润 / ROE / ROA / EPS / 毛利率 / 每股净资产 等全部字段）"}
         ),
         (
             "abstract",
@@ -206,13 +206,13 @@ class FinancialDataTool(BaseTool):
 
     def get_indicators(self, symbol: str) -> Dict[str, Any]:
         """
-        获取主要财务指标
-        
+        获取主要财务指标（仅最新 1 期报告）
+
         Args:
             symbol: 股票代码
-        
+
         Returns:
-            财务指标数据
+            {"symbol", "count"(=1), "data"[最新一期完整指标]}
         """
         try:
             logger.debug(f"获取股票 {symbol} 财务指标")
