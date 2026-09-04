@@ -209,7 +209,8 @@ class KlineBar:
     low: float
     close: float
     volume: float
-    turnover: float
+    turnover: float  # 成交额
+    turnover_rate: float = 0.0  # 换手率（%）
 
 
 @dataclass
@@ -236,8 +237,9 @@ class KlineData:
             low_val = row.get('low', 0)
             close_val = row.get('close', 0)
             volume_val = row.get('volume', 0)
-            turnover_val = row.get('turnover', row.get('amount', 0))
-            
+            turnover_val = row.get('amount', row.get('turnover', 0))
+            turnover_rate_val = row.get('turnover_rate', 0)
+
             bar = KlineBar(
                 timestamp=timestamp,
                 open=float(open_val) if open_val is not None else 0.0,
@@ -245,7 +247,8 @@ class KlineData:
                 low=float(low_val) if low_val is not None else 0.0,
                 close=float(close_val) if close_val is not None else 0.0,
                 volume=float(volume_val) if volume_val is not None else 0.0,
-                turnover=float(turnover_val) if turnover_val is not None else 0.0
+                turnover=float(turnover_val) if turnover_val is not None else 0.0,
+                turnover_rate=float(turnover_rate_val) if turnover_rate_val is not None else 0.0,
             )
             bars.append(bar)
         
@@ -266,6 +269,7 @@ class KlineData:
                 'close': bar.close,
                 'volume': bar.volume,
                 'turnover': bar.turnover,
+                'turnover_rate': bar.turnover_rate,
             })
         
         return pd.DataFrame(data)

@@ -335,7 +335,7 @@ class IndustryDataService:
             - change: 涨跌幅
             - change_amount: 涨跌额
             - amplitude: 振幅
-            - turnover: 换手率
+            - turnover_rate: 换手率
         """
         try:
             # 计算日期范围
@@ -366,7 +366,7 @@ class IndustryDataService:
                 "涨跌幅": "change",
                 "涨跌额": "change_amount",
                 "振幅": "amplitude",
-                "换手率": "turnover"
+                "换手率": "turnover_rate"
             })
             
             if "date" in df.columns:
