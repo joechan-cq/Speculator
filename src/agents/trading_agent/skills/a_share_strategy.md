@@ -234,6 +234,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 | **大宗交易活跃** | `market_data_block_trade_active`：`premium_count ≥ 3` **且** `premium_ratio > 0`（同时 `post_pct_20d > 0` 更佳） | `premium_count ≥ 1` | 折价套现（一票否决已覆盖，本表不重复减分） | 无近一月大宗记录 |
 | **回踩企稳**（强势股经典买点） | 收盘价接近 MA5（`abs(close - ma5) / ma5 ≤ 0.02`，即偏离 ≤ 2%）**且** 出现反弹迹象（`latest_candle.lower_shadow_pct > 30` 或 `is_bullish=true`）| 收盘价接近 MA10（偏离 ≤ 2%）**且** 反弹迹象同上 | — | 未回踩到 MA5/MA10 附近 或 已跌破 MA10 |
 | **估值分位**（PE 3 年历史分位）| — | `valuation_pe_percentile(symbol).data.percentile < 20`（极度低估）| `valuation_pe_percentile(symbol).data.percentile > 80`（极度高估）| `pe_invalid=true`（亏损股改用 PB 或直接触发一票否决）或分位 20-80 之间 |
+| **换手率**（`kline_stats.turnover_rate_latest`，单位 %；仅作异常过滤，正向不加分）| — | — | `turnover_rate_latest` > 15（过热预警，出货嫌疑）| `turnover_rate_latest` ≤ 15 或 数据缺失 |
 
 > **打分表是入场唯一依据。** 若某条件的强/弱/反向三档均不命中 → 该项 **0 分**（不加不减，见上表"其他情况"列）。累计得分 ≥ 3 即入场，**LLM 不得在打分之外自行添加否决理由**（"一票否决"表除外）。
 
@@ -261,12 +262,14 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
   - **财报新鲜度校验**：若返回的最新 `REPORT_DATE`（报告期）距当日超过 **90 天**，视为已过时（可能已发生业绩反转但新季报未披露），**不作为一票否决依据，仅作参考**；等待下一季报披露后再做确认
 - **近 20 日日均成交额 < 1.2 亿元（低流动性）**——**直接读取** `market_data_kline(symbol, days=20)` 返回值中的 `amount_stats.avg_amount_trimmed_100mil` 字段（已经用 trimmed mean 算好，去掉最高最低各 1 日，避免单日爆量拉偏均值）。若 < 1.2 → 一票否决。**禁止自行用 `amount` 字段手算或估算**——工具已提供，用之即可。
 - **大宗交易折价套现嫌疑**——`market_data_block_trade_active` 返回中，若该股 `discount_count ≥ 20` **且** `premium_ratio < -5%` **且** `premium_count == 0`（近一月纯折价套现 ≥ 20 次、折价率超 5%、无任何溢价），大概率是大股东持续减持，回避新开仓
+- **换手率过热（出货信号）**——`kline_stats.turnover_rate_latest > 20`（P98 水平，历史数据显示题材股 >20% 换手已进入顶部派发区），无论其他条件多强都不入场
 
 **数据复用（省 token）：** 对同一候选股，只需**一次** `market_data_kline(symbol, period='daily', days=30)` 就能同时支撑（**优先读返回中的 `kline_stats` 与 `amount_stats` 字段，禁止自行手算**）：
 - 防骗线判定（第三章）→ 读 `kline_stats.ma5/10/20`、`avg_volume_20d`、`latest_candle`
 - 低流动性一票否决 → 读 `amount_stats.avg_amount_trimmed_100mil`（vs 阈值 1.2）
 - 一票否决"5 日累计涨幅 > 20%" → 读 `kline_stats.cum_pct_5d`
 - 入场信号（4 条）→ 读 `kline_stats.ma5/10/20`、`avg_volume_20d`、`highest_20d`、`macd.golden_cross_in_last_3d`、`latest_candle`
+- 换手率打分 → 读 `kline_stats.turnover_rate_latest`
 
 **禁止**在同一 session 内对同一标的重复调用 `market_data_kline`。
 

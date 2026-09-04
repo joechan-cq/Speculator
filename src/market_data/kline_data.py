@@ -145,7 +145,7 @@ class KlineSourceManager:
             "振幅": "amplitude",
             "涨跌幅": "pct_change",
             "涨跌额": "change",
-            "换手率": "turnover"
+            "换手率": "turnover_rate"
         })
         
         df["date"] = pd.to_datetime(df["date"])

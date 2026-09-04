@@ -59,8 +59,15 @@ def _compute_kline_stats(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
     lows = [float(d.get("low", 0) or 0) for d in kline_data]
     volumes = [float(d.get("volume", 0) or 0) for d in kline_data]
     opens = [float(d.get("open", 0) or 0) for d in kline_data]
+    turnover_rates = [float(d.get("turnover_rate", 0) or 0) for d in kline_data]
     n = len(closes)
     stats: Dict[str, Any] = {"count": n}
+
+    # 换手率（%）：最新值 + 近 5 日均值
+    if turnover_rates and turnover_rates[-1] > 0:
+        stats["turnover_rate_latest"] = round(turnover_rates[-1], 2)
+    if n >= 5 and any(t > 0 for t in turnover_rates[-5:]):
+        stats["turnover_rate_avg_5d"] = round(_mean(turnover_rates[-5:]), 2)
 
     # 均线
     if n >= 5:
@@ -306,7 +313,7 @@ class MarketDataTool(BaseTool):
                 "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
                 "include_raw_data": {"type": "boolean", "description": "是否携带完整 K 线明细数组（默认 False，节省 token；正常场景读 kline_stats 即可）", "default": False},
             },
-            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（仅 include_raw_data=True 时返回，含 open/close/high/low/volume/amount 等）", "amount_stats": "日均成交额（trimmed mean）：avg_amount_trimmed_100mil(亿元)；用于流动性一票否决（阈值 1.2 亿）", "kline_stats": "K 线技术指标：ma5/ma10/ma20、avg_volume_20d、cum_pct_5d(5日累计涨幅%)、highest_20d/lowest_20d、daily_return_std_5d_pct/daily_return_std_10d_pct(日收益率标准差=波动率%)、macd.golden_cross_in_last_3d(近3日金叉)、latest_candle(实体/影线占比/is_bullish)"}
+            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（仅 include_raw_data=True 时返回，含 open/close/high/low/volume/amount 等）", "amount_stats": "日均成交额（trimmed mean）：avg_amount_trimmed_100mil(亿元)；用于流动性一票否决（阈值 1.2 亿）", "kline_stats": "K 线技术指标：ma5/ma10/ma20、avg_volume_20d、cum_pct_5d(5日累计涨幅%)、highest_20d/lowest_20d、daily_return_std_5d_pct/daily_return_std_10d_pct(日收益率标准差=波动率%)、macd.golden_cross_in_last_3d(近3日金叉)、latest_candle(实体/影线占比/is_bullish)、turnover_rate_latest/turnover_rate_avg_5d(换手率%，最新值/近5日均值)"}
         ),
         (
             "info",
