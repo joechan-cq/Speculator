@@ -192,6 +192,36 @@ class AndroidSubAgent:
             return json.dumps({"error": str(e)}, ensure_ascii=False)
 
     # ------------------------------------------------------------------
+    # OCR 滑窗：只保留最近 N 次截图的 ocr_results，历史全部替换成占位符
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _trim_ocr_history(messages: List[Dict], keep_latest: int = 3) -> None:
+        """就地修改 messages：只保留最近 keep_latest 条 tool 消息里的 ocr_results。
+
+        更早的 tool 消息若含 ocr_results，会被替换为 "[历史OCR已省略]"，
+        其他字段（success/error/等元数据）保留，避免 LLM 判断历史操作是否成功时误判。
+        """
+        seen = 0
+        for msg in reversed(messages):
+            if msg.get("role") != "tool":
+                continue
+            content = msg.get("content")
+            if not isinstance(content, str):
+                continue
+            try:
+                obj = json.loads(content)
+            except Exception:
+                continue
+            if not isinstance(obj, dict) or "ocr_results" not in obj:
+                continue
+            seen += 1
+            if seen <= keep_latest:
+                continue
+            obj["ocr_results"] = "[历史OCR已省略]"
+            msg["content"] = json.dumps(obj, ensure_ascii=False)
+
+    # ------------------------------------------------------------------
     # 主入口
     # ------------------------------------------------------------------
 
@@ -266,6 +296,7 @@ class AndroidSubAgent:
                         "name": tool_name,
                         "content": result,
                     })
+                self._trim_ocr_history(messages, keep_latest=3)
             else:
                 # LLM 输出纯文字 → 任务完成
                 final = response.get("content", "") or "任务完成"
