@@ -129,13 +129,23 @@ class AndroidControlTool(BaseTool):
         ),
         (
             "launch_app",
-            "启动指定 APP 并将其切换到前台；若已在前台则直接返回，不重复启动。叩富简投包名：com.tech.koufu，首次启动有约 5 秒广告，wait 参数控制等待时长",
+            "启动指定 APP 并将其切换到前台；若已在前台则直接返回，不重复启动。叩富简投包名：com.tech.koufu，首次启动有约 5 秒广告，wait 参数控制等待时长。restart=true 时先 force-stop 再启动，用于 APP 卡死或需要冷启动的场景",
             "launch_app",
             {
                 "package": {"type": "string", "description": "APP 包名", "default": "com.tech.koufu"},
                 "wait": {"type": "number", "description": "启动后等待时间（秒），用于跳过启动广告", "default": 5.0},
+                "restart": {"type": "boolean", "description": "是否先强制停止 APP 再启动（冷启动）", "default": False},
             },
-            {"success": "是否成功", "was_already_open": "启动前是否已在前台", "waited": "实际等待秒数"}
+            {"success": "是否成功", "was_already_open": "启动前是否已在前台（restart=true 时始终为 false）", "waited": "实际等待秒数"}
+        ),
+        (
+            "kill_app",
+            "强制停止指定 APP（等价于设置里的『强制停止』）。用于 APP 卡在异常页面、需要冷启动恢复的场景。叩富简投包名：com.tech.koufu",
+            "kill_app",
+            {
+                "package": {"type": "string", "description": "APP 包名", "default": "com.tech.koufu"},
+            },
+            {"success": "是否成功"}
         ),
         (
             "connect",
@@ -228,13 +238,14 @@ class AndroidControlTool(BaseTool):
                 "message": f"连接异常：{str(e)}"
             }
     
-    def launch_app(self, package: str = "com.tech.koufu", wait: float = 5.0) -> Dict[str, Any]:
+    def launch_app(self, package: str = "com.tech.koufu", wait: float = 5.0, restart: bool = False) -> Dict[str, Any]:
         """
         启动或切换到指定 APP
 
         Args:
             package: APP 包名
             wait: 启动后等待秒数（用于跳过启动广告）
+            restart: 是否先强制停止 APP 再启动（冷启动）
 
         Returns:
             操作结果
@@ -249,9 +260,14 @@ class AndroidControlTool(BaseTool):
             if device is None:
                 return {"error": "ADB 设备未初始化"}
 
-            # 检查 APP 是否已在前台
-            focus_output = device.shell("dumpsys window | grep mCurrentFocus")
-            already_open = package in focus_output
+            if restart:
+                logger.debug(f"restart=true，先强制停止 APP：{package}")
+                device.shell(f"am force-stop {package}")
+                already_open = False
+            else:
+                # 检查 APP 是否已在前台
+                focus_output = device.shell("dumpsys window | grep mCurrentFocus")
+                already_open = package in focus_output
 
             if already_open:
                 logger.debug(f"APP {package} 已在前台，无需重新启动")
@@ -270,6 +286,34 @@ class AndroidControlTool(BaseTool):
         except Exception as e:
             logger.error(f"启动 APP 失败：{e}")
             return {"error": f"启动失败：{str(e)}"}
+
+    def kill_app(self, package: str = "com.tech.koufu") -> Dict[str, Any]:
+        """
+        强制停止指定 APP（force-stop）
+
+        Args:
+            package: APP 包名
+
+        Returns:
+            操作结果
+        """
+        try:
+            if not self._ensure_connected():
+                return {"error": "设备未连接"}
+
+            assert self.controller is not None
+
+            device = self.controller.client.device
+            if device is None:
+                return {"error": "ADB 设备未初始化"}
+
+            logger.debug(f"强制停止 APP：{package}")
+            device.shell(f"am force-stop {package}")
+            return {"success": True}
+
+        except Exception as e:
+            logger.error(f"强制停止 APP 失败：{e}")
+            return {"error": f"强制停止失败：{str(e)}"}
 
     def disconnect(self) -> Dict[str, Any]:
         """
