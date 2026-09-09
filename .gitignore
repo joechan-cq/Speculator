@@ -94,3 +94,5 @@ yarn-error.log*
 package-lock.json
 
 .cache/
+
+backtest_data/
