@@ -39,8 +39,11 @@ def _get_kronos():
 # ============================================================
 STRONG_SECTOR_INFLOW_YUAN = 1e8       # 1亿元
 STRONG_SECTOR_RANK = 5                # 排名前 5
-STRONG_MAIN_INFLOW_YUAN = 5e7         # 5000万元
-STRONG_MAIN_INFLOW_5D_YUAN = 5e7      # 近5日累计
+
+# 主力资金档（Phase 6 调整：熊市回测显示 5000 万门槛触发太密噪音大，收紧到 3 亿）
+STRONG_MAIN_INFLOW_5D_YUAN = 3e8      # 强触发：近 5 日累计 > 3 亿元 + 连续 3 日流入
+WEAK_MAIN_INFLOW_5D_YUAN = 5e6        # 弱触发：> 500 万（避免小流入噪音）
+
 CUM_5D_STRONG_RALLY_PCT = 20          # 5日涨幅 > 20% 一票否决
 TURNOVER_HOT_PCT = 15                 # 打分制反向阈值
 TURNOVER_VETO_PCT = 20                # 一票否决阈值
@@ -49,9 +52,15 @@ LOW_LIQUIDITY_AMOUNT_YIYUAN = 1.2     # 20日均额 < 1.2亿一票否决
 LOW_PRICE_VETO = 2.0                  # 股价 < 2 元
 PE_LOW_PERCENTILE = 20                # PE 3 年分位低估阈
 PE_HIGH_PERCENTILE = 80               # PE 3 年分位高估阈
+
+# 股息率打分（Phase 6 v8：v7 消融显示 3-5% 段稀释了估值分位，门槛整体上调）
+STRONG_DIVIDEND_PCT = 7.0             # 强触发：股息率 > 7% +2（真正的高股息龙头）
+WEAK_DIVIDEND_PCT = 5.0               # 弱触发：5% < 股息率 ≤ 7% +1
 PULLBACK_MA_DEVIATION = 0.02          # 回踩 MA 偏离 ≤ 2%
 CANDLE_LOWER_SHADOW_PCT = 30          # 下影线占比 > 30% 视为反弹迹象
-STRONG_RELATIVE_STRENGTH_PCT = 2      # 相对板块强势 +2%
+
+# 相对强势（Phase 6 弱化：只保留强触发档 +1，去除弱触发/反向档，避免单日涨跌噪音）
+STRONG_RELATIVE_STRENGTH_PCT = 3      # 涨幅 > 板块均值 +3% 才 +1
 
 ENTRY_THRESHOLD = 3                   # 入场分数阈值
 
@@ -62,7 +71,10 @@ ENTRY_THRESHOLD = 3                   # 入场分数阈值
 
 
 def _kline_stats(kw: pd.DataFrame) -> dict:
-    """给定截至 signal_date 的 kline 窗口（≥20 日），算 kline_stats 关键字段。"""
+    """给定截至 signal_date 的 kline 窗口（≥20 日），算 kline_stats 关键字段。
+
+    需要 ≥ 30 日历史才能算 MACD（EMA26 稳定），推荐传入 60 日窗口。
+    """
     if len(kw) < 20:
         return {}
     latest = kw.iloc[-1]
@@ -73,6 +85,26 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
     ma10 = kw["close"].tail(10).mean()
     ma20 = kw["close"].tail(20).mean()
     avg_vol_20d = kw["volume"].tail(20).mean()
+
+    # 均线多头排列
+    ma_bullish = bool(ma5 > ma10 > ma20)
+
+    # 20 日新高（不含今日）
+    if len(kw) >= 21:
+        highest_20d_ex_today = float(kw["close"].iloc[-21:-1].max())
+    else:
+        highest_20d_ex_today = float(kw["close"].iloc[:-1].max()) if len(kw) > 1 else close
+
+    # MACD 金叉近 3 日：EMA12 - EMA26 = DIF，DIF 的 9 日 EMA = DEA
+    macd_golden_cross_last_3d = False
+    if len(kw) >= 30:
+        close_series = kw["close"]
+        ema12 = close_series.ewm(span=12, adjust=False).mean()
+        ema26 = close_series.ewm(span=26, adjust=False).mean()
+        dif = ema12 - ema26
+        dea = dif.ewm(span=9, adjust=False).mean()
+        gc_flags = (dif.shift(1) < dea.shift(1)) & (dif > dea)
+        macd_golden_cross_last_3d = bool(gc_flags.tail(3).any())
 
     # 最新 K 线形态
     body = abs(latest["close"] - latest["open"])
@@ -101,6 +133,9 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
         "close": close, "volume": volume,
         "ma5": ma5, "ma10": ma10, "ma20": ma20,
         "avg_vol_20d": avg_vol_20d,
+        "ma_bullish": ma_bullish,
+        "highest_20d_ex_today": highest_20d_ex_today,
+        "macd_golden_cross_last_3d": macd_golden_cross_last_3d,
         "body_pct": body_pct,
         "lower_shadow_pct": lower_shadow_pct,
         "upper_shadow_pct": upper_shadow_pct,
@@ -157,11 +192,21 @@ def _score_sector(symbol: str, signal_date: str, sector_df_today: pd.DataFrame) 
         return 2
     if inflow > 0:
         return 1
-    return -1  # 净流出
+    if inflow < 0:
+        return -1
+    return 0  # inflow == 0（罕见）
 
 
 def _score_main_fund_flow(symbol: str, signal_date: str) -> int:
-    """近 5 日主力资金档。tushare fund_flow 单位是万元，需换算。"""
+    """近 5 日主力资金档（Phase 6 调整：阈值大幅收紧减噪音）。
+
+    - 强触发 (+2): 5 日累计 > 3 亿 且 连续 3 日流入
+    - 弱触发 (+1): 5 日累计 > 500 万（避免小流入噪音）
+    - 反向 (-1): 连续 3 日流出（保持）
+    - 其他: 0
+
+    tushare fund_flow 单位是万元，sum × 1e4 换算成元。
+    """
     ff = loaders.get_fund_flow_window(symbol, signal_date, 5)
     if ff.empty:
         return 0
@@ -171,34 +216,31 @@ def _score_main_fund_flow(symbol: str, signal_date: str) -> int:
     consecutive_out = len(daily_pos) >= 3 and not any(daily_pos[-3:])
     if main_5d_yuan > STRONG_MAIN_INFLOW_5D_YUAN and consecutive_in:
         return 2
-    if main_5d_yuan > 0:
+    if main_5d_yuan > WEAK_MAIN_INFLOW_5D_YUAN:
         return 1
     if consecutive_out:
         return -1
     return 0
 
 
-def _score_relative_strength(symbol: str, signal_date: str,
-                              stats: dict, sector_df_today: pd.DataFrame) -> int:
-    """相对板块强势。用当日全天涨幅代替 10:00 后判定（回测简化）。"""
+def _score_relative_strength(symbol: str, signal_date: str, stats: dict) -> int:
+    """相对板块强势（Phase 6 弱化：只保留"显著跑赢"档 +1）。
+
+    去除弱触发档（涨幅 > 0）和反向档（当日下跌）——熊市里这两档都是噪音，
+    大部分股票任意日期都会命中其中之一，稀释信号。
+    """
     industry = loaders.get_industry_of(symbol)
     if industry is None:
         return 0
-    # 板块均值涨幅：这里没有分行业成分股均涨，只能用板块自身合成
-    # 简化：如果板块净流入排名前 20 则近似"板块偏强"
-    # TODO: 未来可以从 kline 汇总算板块日均涨幅（先跑通）
     stock_pct = stats.get("pct_change", 0)
-    row = sector_df_today[sector_df_today["industry"] == industry]
-    sector_rank = row.iloc[0]["rank_desc"] if not row.empty else 999
+    sector_avg_pct = loaders.get_sector_avg_pct_change(industry, signal_date)
+    if sector_avg_pct is None:
+        return 0
 
-    # 粗略：板块排名前 20 视为板块"平均"偏强（假设均值 +1%）；否则假设均值 0%
-    sector_avg_pct = 1.0 if sector_rank <= 20 else 0.0
-
+    # 只有显著跑赢板块 +3% 时才 +1；其他情况 0
     if stock_pct > sector_avg_pct + STRONG_RELATIVE_STRENGTH_PCT:
-        return 2
-    if stock_pct > 0:
         return 1
-    return -1
+    return 0
 
 
 def _score_lhb(symbol: str, signal_date: str) -> int:
@@ -227,9 +269,10 @@ def _score_lhb(symbol: str, signal_date: str) -> int:
                         return 2
 
     # 弱：机构 或 沪深股通 近 7 日出现在买入榜
+    # tushare `side` 字段实际值是 "0"（买方）/ "1"（卖方），不是中文
     if not inst.empty:
         weak = inst[
-            (inst["side"] == "买入")
+            (inst["side"].astype(str) == "0")
             & (inst["exalter"].isin(["机构专用", "深股通专用", "沪股通专用"]))
         ]
         if not weak.empty:
@@ -255,18 +298,23 @@ def _score_block_trade(symbol: str, signal_date: str) -> int:
 
 
 def _score_pullback(stats: dict) -> int:
-    """回踩企稳。收盘接近 MA5/MA10 + 反弹迹象。"""
+    """回踩企稳（强势股经典买点）。
+
+    策略语义："回踩"指从上方跌到 MA 附近后企稳——所以必须 close ≥ MA（在均线上或轻微在下）。
+    修 bug 前用 abs(dev) 会把"从下方涨到 MA"也算作回踩，语义反了。
+    """
     if not stats:
         return 0
     close, ma5, ma10 = stats["close"], stats["ma5"], stats["ma10"]
     bounce = stats["lower_shadow_pct"] > CANDLE_LOWER_SHADOW_PCT or stats["is_bullish"]
     if not bounce:
         return 0
-    dev_ma5 = abs(close - ma5) / ma5
-    dev_ma10 = abs(close - ma10) / ma10
-    if dev_ma5 <= PULLBACK_MA_DEVIATION:
+    # 有符号偏离：正 = 收在均线上方；允许在均线下方 0.5% 内视为"贴着均线企稳"
+    dev_ma5 = (close - ma5) / ma5
+    dev_ma10 = (close - ma10) / ma10
+    if -0.005 <= dev_ma5 <= PULLBACK_MA_DEVIATION:
         return 2
-    if dev_ma10 <= PULLBACK_MA_DEVIATION:
+    if -0.005 <= dev_ma10 <= PULLBACK_MA_DEVIATION:
         return 1
     return 0
 
@@ -290,6 +338,56 @@ def _score_turnover_hot(stats: dict) -> int:
     if not stats:
         return 0
     return -1 if stats["turnover_pct"] > TURNOVER_HOT_PCT else 0
+
+
+def _score_macd_gc(stats: dict) -> int:
+    """MACD 金叉近 3 日 → +1（Phase 6 新增技术信号）。"""
+    if not stats:
+        return 0
+    return 1 if stats.get("macd_golden_cross_last_3d") else 0
+
+
+def _score_ma_bullish(stats: dict) -> int:
+    """均线多头排列 MA5>MA10>MA20 → +1（Phase 6 新增）。"""
+    if not stats:
+        return 0
+    return 1 if stats.get("ma_bullish") else 0
+
+
+def _score_breakout(stats: dict) -> int:
+    """突破 20 日新高（放量） → +1（Phase 6 新增）。
+
+    - close > 过去 20 日（不含今日）最高收盘
+    - volume > 20 日均量 × 1.5（放量确认）
+    """
+    if not stats:
+        return 0
+    close = stats.get("close", 0)
+    hi20 = stats.get("highest_20d_ex_today", 0)
+    vol = stats.get("volume", 0)
+    avg_vol = stats.get("avg_vol_20d", 0)
+    if hi20 and close > hi20 and avg_vol and vol > avg_vol * 1.5:
+        return 1
+    return 0
+
+
+def _score_dividend(valuation_row) -> int:
+    """股息率档（熊市防御信号，仅加分不减分）。
+
+    - 强触发 (+2): 股息率 > 5%
+    - 弱触发 (+1): 3% < 股息率 ≤ 5%
+    - 其他: 0（含亏损股/不分红股，dv_ratio 为 NaN）
+    """
+    if valuation_row is None:
+        return 0
+    dv = valuation_row.get("dv_ratio")
+    if dv is None or pd.isna(dv):
+        return 0
+    if dv > STRONG_DIVIDEND_PCT:
+        return 2
+    if dv > WEAK_DIVIDEND_PCT:
+        return 1
+    return 0
 
 
 def _score_kronos(symbol: str, signal_date: str) -> int:
@@ -365,7 +463,8 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
                        desc=f"scoring {signal_date}"):
         symbol, name = row["symbol"], row["name"]
 
-        kw = loaders.get_kline_window(symbol, signal_date, 30)
+        # 60 日窗口：MACD EMA26 需要至少 30 日历史才稳定
+        kw = loaders.get_kline_window(symbol, signal_date, 60)
         stats = _kline_stats(kw)
 
         val_row = loaders.get_valuation_at(symbol, signal_date)
@@ -379,20 +478,24 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
             })
             continue
 
-        # 8 条打分（前 7 条 + 条件性 Kronos）
-        s_sec = _score_sector(symbol, signal_date, sector_today)
-        s_main = _score_main_fund_flow(symbol, signal_date)
-        s_rel = _score_relative_strength(symbol, signal_date, stats, sector_today)
+        # Phase 6 打分表（v7）：纯价值 + 事件类，全部趋势/位置类信号删除
+        # - 已删（趋势/位置类，与价值风格冲突）：相对强势、均线多头、20日新高突破、回踩企稳
+        # - 已删（熊市反向）：板块资金、个股主力资金、Kronos
+        # - 保留：龙虎榜、大宗、估值分位、换手率反向、股息率、MACD 金叉
+        s_sec = 0
+        s_main = 0
+        s_kronos = 0
+        s_rel = 0
+        s_ma = 0
+        s_brk = 0
+        s_pb = 0
         s_lhb = _score_lhb(symbol, signal_date)
         s_blk = _score_block_trade(symbol, signal_date)
-        s_pb = _score_pullback(stats)
         s_val = _score_valuation(symbol, signal_date)
         s_tov = _score_turnover_hot(stats)
-        base_score = s_sec + s_main + s_rel + s_lhb + s_blk + s_pb + s_val + s_tov
-
-        # 方案 B：仅在 7-signal 累计 ≥ 2 时才调用 Kronos（省算力）
-        s_kronos = _score_kronos(symbol, signal_date) if base_score >= 2 else 0
-        total = base_score + s_kronos
+        s_div = _score_dividend(val_dict)
+        s_macd = _score_macd_gc(stats)
+        total = s_lhb + s_blk + s_val + s_tov + s_div + s_macd
 
         # T+N 收益
         fr = _forward_returns(symbol, signal_date, [3, 5, 10])
@@ -402,7 +505,9 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
             "veto": None, "score": total,
             "s_sector": s_sec, "s_main": s_main, "s_rel": s_rel,
             "s_lhb": s_lhb, "s_block": s_blk, "s_pullback": s_pb,
-            "s_val": s_val, "s_tov": s_tov, "s_kronos": s_kronos,
+            "s_val": s_val, "s_tov": s_tov, "s_div": s_div,
+            "s_macd": s_macd, "s_ma": s_ma, "s_brk": s_brk,
+            "s_kronos": s_kronos,
             **fr,
         })
 

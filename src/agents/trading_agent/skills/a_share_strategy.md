@@ -218,40 +218,40 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 > 适用于第七章判定为"单边市"时。
 
-> **字段来源说明**：`close`、`volume` = `market_data_kline` 返回的 `data[-1].close` / `data[-1].volume`（最新一根 K 线的收盘价与成交量）；`ma5/ma10/ma20/avg_volume_20d/highest_20d/macd/latest_candle` 等统计字段 = `kline_stats.<字段>`（工具已算好）。
+> **字段来源说明**：`close`、`volume` = `market_data_kline` 返回的 `data[-1].close` / `data[-1].volume`；`ma5/ma10/ma20/avg_volume_20d/macd/latest_candle` 等统计字段 = `kline_stats.<字段>`（工具已算好）。
 
-#### 综合加权评分表（半打分制）
+#### 综合加权评分表
 
-**选股原则：每条独立评估强/弱/反向三档，累计得分 ≥ 3 分即可入场。** 强触发 +2，弱触发 +1，反向 -1，各档互斥（同一条只取其中一档）。
+**选股原则：每条独立评估强/弱/反向三档，累计得分 ≥ 4 分即入场。** 强触发 +2，弱触发 +1，反向 -1，各档互斥（同一条只取其中一档）。
 
 | 条件 | 强触发（+2）| 弱触发（+1）| 反向减分（-1）| 其他情况（0，默认）|
 |------|-----------|-----------|-----------|-----------|
-| **板块资金** | 板块净流入 > 1 亿 **且** 排名前 5 | 板块净流入为正 | 板块净流出 | — |
-| **个股主力资金** | `market_data_main_force_flow(target_type='stock')`：近 5 日累计主力净流入 > 5000 万 **且** `consecutive_inflow_3d=True` | 近 5 日主力净流入方向为正 | `consecutive_outflow_3d=True`（单条件，不再要求 K 线破位）| 数据缺失/工具失败 |
-| **相对强势**（10:00 后判定）| 涨幅比板块均值高 2% 以上 | 涨幅为正（跑输板块也算） | 当日下跌 | 09:30-10:00 时段 |
-| **Kronos 预测**（仅作正向参考，不减分）| — | `trend` 为 `strong_bullish` 或 `bullish`（预测看涨） | — | `neutral` / `bearish` / `strong_bearish` / `unreliable` / 数据缺失 |
+| **估值分位**（PE_TTM 3 年历史分位；核心 alpha 源）| — | `valuation_pe_percentile(symbol).data.percentile < 20`（极度低估）| `valuation_pe_percentile(symbol).data.percentile > 80`（极度高估）| `pe_invalid=true`（亏损股由一票否决处理）或分位 20-80 之间 |
 | **龙虎榜机构** | `longhu_institutional_seats`：近 5 日机构专用席位**连续 ≥ 2 日**净买入 | 机构或沪深股通近 7 日出现在买入榜（`longhu_stock_detail`）| 同一机构/游资次日出现在卖出席位（一日游炒作）| 无相关上榜记录 |
-| **大宗交易活跃** | `market_data_block_trade_active`：`premium_count ≥ 3` **且** `premium_ratio > 0`（同时 `post_pct_20d > 0` 更佳） | `premium_count ≥ 1` | 折价套现（一票否决已覆盖，本表不重复减分） | 无近一月大宗记录 |
-| **回踩企稳**（强势股经典买点） | 收盘价接近 MA5（`abs(close - ma5) / ma5 ≤ 0.02`，即偏离 ≤ 2%）**且** 出现反弹迹象（`latest_candle.lower_shadow_pct > 30` 或 `is_bullish=true`）| 收盘价接近 MA10（偏离 ≤ 2%）**且** 反弹迹象同上 | — | 未回踩到 MA5/MA10 附近 或 已跌破 MA10 |
-| **估值分位**（PE 3 年历史分位）| — | `valuation_pe_percentile(symbol).data.percentile < 20`（极度低估）| `valuation_pe_percentile(symbol).data.percentile > 80`（极度高估）| `pe_invalid=true`（亏损股改用 PB 或直接触发一票否决）或分位 20-80 之间 |
+| **MACD 金叉**（`kline_stats.macd.golden_cross_in_last_3d`）| — | 近 3 日出现 DIF 上穿 DEA 金叉 | — | 未出现金叉 或 数据不足 |
+| **股息率**（`valuation_dividend_yield(symbol)`；单位%）| 股息率 > 7% | 5% < 股息率 ≤ 7% | — | ≤ 5% 或 不分红 |
+| **大宗交易活跃** | `market_data_block_trade_active`：`premium_count ≥ 3` **且** `premium_ratio > 0` | `premium_count ≥ 1` | 折价套现（一票否决已覆盖，本表不重复减分） | 无近一月大宗记录 |
 | **换手率**（`kline_stats.turnover_rate_latest`，单位 %；仅作异常过滤，正向不加分）| — | — | `turnover_rate_latest` > 15（过热预警，出货嫌疑）| `turnover_rate_latest` ≤ 15 或 数据缺失 |
 
-> **打分表是入场唯一依据。** 若某条件的强/弱/反向三档均不命中 → 该项 **0 分**（不加不减，见上表"其他情况"列）。累计得分 ≥ 3 即入场，**LLM 不得在打分之外自行添加否决理由**（"一票否决"表除外）。
+> **打分表是入场唯一依据。** 若某条件的强/弱/反向三档均不命中 → 该项 **0 分**。累计得分 ≥ 4 即入场，**LLM 不得在打分之外自行添加否决理由**（"一票否决"表除外）。
 
-**入场阈值：累计得分 ≥ 3 分**（各档互斥，同一条只计一次）
+**入场阈值：累计得分 ≥ 4 分**（回测里 ≥4 组超额 T+5 +2.04%，T+10 +2.95%）
 
 **打分示例：**
-- 板块强（+2）+ 相对强势弱（+1）= 3 分 ✅ 入场（强板块跟随股场景）
-- 主力强（+2）+ Kronos 看涨（+1）= 3 分 ✅ 入场
-- 主力弱（+1）+ 板块弱（+1）+ 相对强势弱（+1）+ Kronos（+1）= 4 分 ✅ 入场（弱信号堆积但方向一致）
-- 板块强（+2）+ 主力资金反向（-1，`consecutive_outflow_3d`）= 1 分 ❌ 不入场（有反向信号需谨慎）
-- 主力弱（+1）+ Kronos（+1）= 2 分 ❌ 不入场（信号不足）
+- 估值极度低估（+1）+ 机构专用连续 2 日买入（+2）+ 高股息 6.5%（+1）= 4 分 ✅ 入场
+- 估值低估（+1）+ MACD 金叉（+1）+ 大宗活跃（+2）= 4 分 ✅ 入场
+- 估值极度低估（+1）+ 换手率 18%（-1）+ 大宗弱（+1）= 1 分 ❌ 不入场（有反向信号）
+- 龙虎榜弱（+1）+ MACD 金叉（+1）= 2 分 ❌ 不入场（信号不足）
 
 **前置资格筛选（不参与打分）：** 非 ST；若 `market_data_margin_data(symbol)` 的 `margin_ratio > 8%`，视为高杠杆，该股本次得分档位统一降一档（强 → 弱、弱 → 0）。
 
-**候选池（选股来源）：**
-- 板块热点：拿板块涨幅前 5 板块，每板块选 2-3 只个股
-- 大宗活跃榜筛选：`market_data_block_trade_active` 中 `premium_count ≥ 3` 的股票                             
+#### 候选池
+
+**直接调用 `candidate_pool_get` 获取**：
+
+```
+candidate_pool_get(n=20)  # 返回 {count, data, symbols}
+```
 
 **一票否决（有以下任一条直接放弃）：**
 - 当日已涨停（无法买入）
@@ -265,11 +265,10 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 - **换手率过热（出货信号）**——`kline_stats.turnover_rate_latest > 20`（P98 水平，历史数据显示题材股 >20% 换手已进入顶部派发区），无论其他条件多强都不入场
 
 **数据复用（省 token）：** 对同一候选股，只需**一次** `market_data_kline(symbol, period='daily', days=30)` 就能同时支撑（**优先读返回中的 `kline_stats` 与 `amount_stats` 字段，禁止自行手算**）：
-- 防骗线判定（第三章）→ 读 `kline_stats.ma5/10/20`、`avg_volume_20d`、`latest_candle`
 - 低流动性一票否决 → 读 `amount_stats.avg_amount_trimmed_100mil`（vs 阈值 1.2）
 - 一票否决"5 日累计涨幅 > 20%" → 读 `kline_stats.cum_pct_5d`
-- 入场信号（4 条）→ 读 `kline_stats.ma5/10/20`、`avg_volume_20d`、`highest_20d`、`macd.golden_cross_in_last_3d`、`latest_candle`
-- 换手率打分 → 读 `kline_stats.turnover_rate_latest`
+- **MACD 金叉打分** → 读 `kline_stats.macd.golden_cross_in_last_3d`
+- **换手率打分** → 读 `kline_stats.turnover_rate_latest`
 
 **禁止**在同一 session 内对同一标的重复调用 `market_data_kline`。
 

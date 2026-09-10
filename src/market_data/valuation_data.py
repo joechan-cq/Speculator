@@ -300,7 +300,125 @@ class ValuationDataService:
             
             logger.debug(f"股票 {symbol} pe估值水平：{level}（{percentile:.1f}%分位）")
             return result
-            
+
         except Exception as e:
             logger.error(f"获取估值区间失败：{e}")
             return {}
+
+    def get_dividend_yield(
+        self,
+        symbol: str,
+        current_price: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        计算股票股息率（近 12 个月现金分红 / 当前股价）。
+
+        数据源：巨潮资讯 `stock_dividend_cninfo`（个股历史分红明细）+ 新浪 `stock_zh_a_daily`（获取当前股价）。
+
+        Args:
+            symbol: 股票代码（6 位，如 "600000"）
+            current_price: 当前股价（可选）。传入可省一次接口调用；不传则自动拉最新收盘价。
+
+        Returns:
+            {
+                "symbol": 股票代码,
+                "dividend_yield_pct": 股息率（%），无分红或数据缺失时为 0.0,
+                "cash_per_share": 近 12 个月每股现金分红（元）,
+                "current_price": 用于计算的股价（元）,
+                "dividend_count_12m": 近 12 个月的现金分红笔数,
+                "latest_ex_date": 最近一次除权日（YYYY-MM-DD 字符串），无则 None,
+            }
+
+        计算口径：
+            - 拉 `stock_dividend_cninfo(symbol)` 拿全部分红明细
+            - 筛除权日在最近 12 个月内的记录
+            - `每股现金分红 = 派息比例 / 10`（"派息比例"是"每 10 股派 X 元"）
+            - `股息率 = sum(每股现金分红) / current_price × 100`
+        """
+        try:
+            df = ak.stock_dividend_cninfo(symbol=symbol)
+            if df is None or df.empty:
+                logger.debug(f"股票 {symbol} 无分红历史")
+                return {
+                    "symbol": symbol,
+                    "dividend_yield_pct": 0.0,
+                    "cash_per_share": 0.0,
+                    "current_price": current_price or 0.0,
+                    "dividend_count_12m": 0,
+                    "latest_ex_date": None,
+                }
+
+            # 除权日必须存在（现金分红才有意义）；转成 datetime
+            df = df.copy()
+            df["除权日"] = pd.to_datetime(df["除权日"], errors="coerce")
+            df = df.dropna(subset=["除权日"])
+
+            # 筛近 12 个月
+            from datetime import datetime, timedelta
+            cutoff = datetime.now() - timedelta(days=365)
+            recent = df[df["除权日"] >= cutoff]
+
+            # 派息比例可能为 NaN（纯送股/转增）→ 0
+            recent = recent.copy()
+            recent["派息比例"] = pd.to_numeric(recent["派息比例"], errors="coerce").fillna(0.0)
+
+            cash_per_10_shares_total = float(recent["派息比例"].sum())  # 每 10 股累计派息
+            cash_per_share = cash_per_10_shares_total / 10.0             # 每股累计派息
+
+            # 当前股价：不传则自动拉
+            if current_price is None or current_price <= 0:
+                current_price = self._fetch_latest_close(symbol)
+
+            if not current_price or current_price <= 0:
+                return {
+                    "symbol": symbol,
+                    "dividend_yield_pct": 0.0,
+                    "cash_per_share": cash_per_share,
+                    "current_price": 0.0,
+                    "dividend_count_12m": len(recent),
+                    "latest_ex_date": None,
+                    "error": "无法获取当前股价",
+                }
+
+            dividend_yield_pct = cash_per_share / current_price * 100 if cash_per_share > 0 else 0.0
+
+            latest_ex_date = None
+            if not recent.empty:
+                latest_ex_date = recent["除权日"].max().strftime("%Y-%m-%d")
+
+            logger.debug(
+                f"股票 {symbol} 股息率：{dividend_yield_pct:.2f}%"
+                f"（近12月每股现金分红 {cash_per_share:.4f} 元 / 股价 {current_price:.2f}）"
+            )
+            return {
+                "symbol": symbol,
+                "dividend_yield_pct": round(dividend_yield_pct, 3),
+                "cash_per_share": round(cash_per_share, 4),
+                "current_price": round(float(current_price), 3),
+                "dividend_count_12m": int(len(recent)),
+                "latest_ex_date": latest_ex_date,
+            }
+
+        except Exception as e:
+            logger.error(f"计算股票 {symbol} 股息率失败：{e}")
+            return {
+                "symbol": symbol,
+                "dividend_yield_pct": 0.0,
+                "cash_per_share": 0.0,
+                "current_price": current_price or 0.0,
+                "dividend_count_12m": 0,
+                "latest_ex_date": None,
+                "error": str(e),
+            }
+
+    def _fetch_latest_close(self, symbol: str) -> float:
+        """拉当前最新收盘价（新浪源，稳定）。"""
+        try:
+            sina_symbol = ("sh" if symbol.startswith(("60", "68", "9")) else "sz") + symbol
+            df = ak.stock_zh_a_daily(symbol=sina_symbol, adjust="qfq")
+            if df is None or df.empty:
+                return 0.0
+            return float(df.iloc[-1]["close"])
+        except Exception as e:
+            logger.warning(f"拉股票 {symbol} 最新收盘价失败：{e}")
+            return 0.0
