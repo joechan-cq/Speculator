@@ -92,7 +92,6 @@
    - 列出所有持仓：股票代码、数量、成本价、当前价、浮盈亏%
    - 计算总仓位比例 = 持仓市值 / 总资产；现金比例 = 可用资金 / 总资产
    - 调用 `trade_history_record_pnl_snapshot` 写入本次快照
-   - **对有持仓且浮亏或浮盈 > 5% 的标的**，调用 `kline_predictor_quick_predict` 评估走势
 
 3. 根据持仓状态决定下一步，**具体阈值与规则全部参照 a_share_strategy.md**：
 
@@ -131,8 +130,7 @@
 
 1. 获取板块热点：`market_data_sector_rank`（涨幅前 10）+ `industry_fund_flow`（即时资金流）
 2. 选候选标的：优先从资金净流入靠前的板块中选 1–2 只
-3. K 线预测（可选）：调用 `kline_predictor_quick_predict` 作为辅助参考
-4. 按八章选股标准综合评估（先从 memo 读取当前市场状态，套用 8.1/8.2/8.3 对应子节）
+3. 按八章选股标准综合评估（先从 memo 读取当前市场状态，套用 8.1/8.2/8.3 对应子节）
 
 **结果判断：**
 - 有满足条件的标的 → 调用 submit_decision（BUY）
@@ -320,26 +318,6 @@ submit_decision(action="WAKEUP", next_check_time="2026-05-25T14:30:00+08:00",
 
 ---
 
-### K 线趋势预测（Kronos 模型）
-
-工具：`kline_predictor_quick_predict(symbol)`
-
-- **预测粒度**：日 K 级别，仅使用已收盘的完整日线，**日内多次调用结果相同，无需重复调用**
-- **关键返回字段**：
-  - `trend`：趋势判断，值为 `unreliable / strong_bullish / bullish / neutral / bearish / strong_bearish`
-    - **`unreliable`**：预测幅度超过 ±20%，模型可能出现过度外推，**此时应大幅降低 Kronos 权重，以板块资金流向和个股主力资金为主要判断依据**
-  - `total_change`：预测期内（默认7日）相对当前收盘价的累计涨跌幅（%），止损/止盈判断用此字段
-  - `day1_date`：第1预测日日期（YYYY-MM-DD），明确预测的是哪天
-  - `day1_change`：第1预测日相对当前收盘价涨跌幅（%），反映最近一个交易日预测方向
-  - `historical_latest`：最后已收盘交易日收盘价（预测基准价）
-- **适用场景**：
-  - 选股阶段辅助判断候选标的是否值得买入
-  - 每日首次启动时评估已持仓股票的中期走势
-  - 浮盈 > 5% 时评估是否需要止盈
-- **不适用场景**：盘中周期性监控（日内多次唤醒时无需重复调用）
-
----
-
 ### 个股主力资金（持仓监控 / 选股验证）
 
 工具：`market_data_main_force_flow(target_type='stock', symbol=...)`
@@ -352,7 +330,7 @@ submit_decision(action="WAKEUP", next_check_time="2026-05-25T14:30:00+08:00",
   - `trend.consecutive_inflow_3d`：近3日是否连续净流入（True=主力持续进场信号）
 - **判断规则**（见 a_share_strategy.md 第三章）：
   - `consecutive_outflow_3d=True` → 主力出货，浮盈持仓提前进入止盈评估
-  - `super_large_net < -5亿` → 超大单单日大额出场，结合 Kronos 判断是否止盈
+  - `super_large_net < -5亿` → 超大单单日大额出场，结合板块资金流向判断是否止盈
 
 ---
 
