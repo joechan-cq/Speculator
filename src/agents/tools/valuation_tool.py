@@ -72,6 +72,23 @@ class ValuationTool(BaseTool):
             },
             {"symbol": "股票代码", "months": "实际月数", "data": "估值结论（current_pe/percentile/valuation_level/suggestion/pe_range）"}
         ),
+        (
+            "dividend_yield",
+            "计算股票股息率（近 12 个月每股现金分红 / 当前股价 × 100%）。数据源：巨潮 stock_dividend_cninfo + 新浪最新收盘价。传入 current_price 可省一次接口调用",
+            "get_dividend_yield",
+            {
+                "symbol": {"type": "string", "description": "股票代码"},
+                "current_price": {"type": "number", "description": "当前股价（元），不传则自动拉最新收盘价", "default": None},
+            },
+            {
+                "symbol": "股票代码",
+                "dividend_yield_pct": "股息率（%）",
+                "cash_per_share": "近 12 个月每股现金分红（元）",
+                "current_price": "用于计算的股价",
+                "dividend_count_12m": "近 12 个月现金分红笔数",
+                "latest_ex_date": "最近一次除权日（YYYY-MM-DD）",
+            }
+        ),
     ]
     
     def __init__(self):
@@ -219,6 +236,30 @@ class ValuationTool(BaseTool):
             logger.error(f"获取股票 {symbol} 估值区间失败：{e}")
             return {"error": str(e), "symbol": symbol}
     
+    def get_dividend_yield(self, symbol: str, current_price: Optional[float] = None) -> Dict[str, Any]:
+        """
+        计算股票股息率（近 12 个月每股现金分红 / 当前股价 × 100%）。
+
+        用于 8.1 打分表"股息率"档：
+        - 股息率 > 7% → +2（强触发）
+        - 5% < 股息率 ≤ 7% → +1（弱触发）
+        - 其他 → 0
+
+        Args:
+            symbol: 股票代码
+            current_price: 当前股价（元，可选）。传入可省一次接口调用
+
+        Returns:
+            股息率结果字典，含 dividend_yield_pct/cash_per_share/current_price/latest_ex_date 等
+        """
+        try:
+            logger.debug(f"计算股票 {symbol} 股息率")
+            result = self.valuation_service.get_dividend_yield(symbol, current_price=current_price)
+            return result
+        except Exception as e:
+            logger.error(f"计算股票 {symbol} 股息率失败：{e}")
+            return {"error": str(e), "symbol": symbol}
+
     def _df_to_dict_list(self, df: pd.DataFrame) -> List[Dict[str, Any]]:
         """
         将 DataFrame 转换为字典列表

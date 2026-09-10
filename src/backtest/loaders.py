@@ -161,6 +161,48 @@ def get_industry_of(symbol: str) -> str | None:
     return None if pd.isna(val) else str(val)
 
 
+# ---- 板块每日等权均涨幅（相对强势打分用；从 valuation.close × industry 派生）----
+
+
+@lru_cache(maxsize=1)
+def load_sector_daily_return() -> pd.DataFrame:
+    """按 (trade_date, industry) 计算板块内所有股票的等权日均涨跌幅（%）。
+
+    实现：从 valuation 表拿 close → 按 symbol 算 pct_change → 按 industry group mean。
+    产出 DataFrame: [trade_date, industry, avg_pct_change]（~825 天 × 110 行业）
+    """
+    val = _concat_daily(DIR_VALUATION, cols=["trade_date", "symbol", "close"])
+    val["symbol"] = val["symbol"].astype(str)
+    val["trade_date"] = val["trade_date"].astype(str)
+    val = val.sort_values(["symbol", "trade_date"])
+    val["pct_change"] = val.groupby("symbol")["close"].pct_change() * 100
+    ind_map = load_stock_industry()[["symbol", "industry"]]
+    ind_map = ind_map[ind_map["industry"].notna()]
+    merged = val.merge(ind_map, on="symbol", how="inner")
+    result = (
+        merged.groupby(["trade_date", "industry"])["pct_change"]
+        .mean()
+        .reset_index()
+        .rename(columns={"pct_change": "avg_pct_change"})
+    )
+    return result
+
+
+@lru_cache(maxsize=1)
+def _load_sector_return_by_key() -> dict[tuple[str, str], float]:
+    """把板块日均涨幅索引成 dict {(date, industry): avg_pct}，秒级查询。"""
+    df = load_sector_daily_return()
+    return {
+        (str(row["trade_date"]), str(row["industry"])): float(row["avg_pct_change"])
+        for _, row in df.iterrows()
+    }
+
+
+def get_sector_avg_pct_change(industry: str, date: str) -> float | None:
+    """某日某行业的等权均涨幅（%）。找不到返回 None。"""
+    return _load_sector_return_by_key().get((date, industry))
+
+
 # ---- 龙虎榜 ----
 
 
@@ -240,7 +282,7 @@ def get_block_trade_window(symbol: str, end_date: str, lookback_days: int) -> pd
 @lru_cache(maxsize=1)
 def load_valuation_all(cols: tuple[str, ...] = (
     "trade_date", "symbol", "pe", "pe_ttm", "pb", "turnover_rate",
-    "total_mv", "circ_mv",
+    "total_mv", "circ_mv", "dv_ratio",
 )) -> pd.DataFrame:
     """全部 825 天全市场估值。只保留常用列压缩内存。"""
     df = _concat_daily(DIR_VALUATION, cols=list(cols))

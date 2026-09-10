@@ -17,15 +17,19 @@ from .common import SIGNAL_COLS, load_all_scores, scored_only
 
 # 信号中文名（便于报表可读）
 _SIGNAL_NAMES = {
-    "s_sector": "板块资金",
-    "s_main": "个股主力资金",
+    "s_sector": "板块资金 (已删)",
+    "s_main": "个股主力资金 (已删)",
     "s_rel": "相对强势",
     "s_lhb": "龙虎榜机构",
     "s_block": "大宗交易活跃",
     "s_pullback": "回踩企稳",
     "s_val": "估值分位",
     "s_tov": "换手率反向",
-    "s_kronos": "Kronos 预测",
+    "s_div": "股息率",
+    "s_macd": "MACD 金叉",
+    "s_ma": "均线多头排列",
+    "s_brk": "20日新高突破",
+    "s_kronos": "Kronos 预测 (已删)",
 }
 
 

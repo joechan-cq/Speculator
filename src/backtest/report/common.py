@@ -10,7 +10,9 @@ from ..data_warehouse.config import DIR_RESULTS_SCORES
 RETURN_COLS = ["r_3d", "r_5d", "r_10d"]
 SIGNAL_COLS = [
     "s_sector", "s_main", "s_rel", "s_lhb", "s_block",
-    "s_pullback", "s_val", "s_tov", "s_kronos",
+    "s_pullback", "s_val", "s_tov", "s_div",
+    "s_macd", "s_ma", "s_brk",
+    "s_kronos",
 ]
 
 
