@@ -247,11 +247,21 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 #### 候选池
 
-**直接调用 `candidate_pool_get` 获取**：
+**直接调用 `candidate_pool_get` 获取（≤ 20 只/日）**：
 
 ```
-candidate_pool_get(n=20)  # 返回 {count, data, symbols}
+candidate_pool_get(institutional_n=15, repurchase_n=5)
+# 返回 {count, institutional_stocks, repurchase_stocks, symbols}
 ```
+
+**候选源（多源合并去重）**：
+
+| 来源 | 数量 | 逻辑 | 数据接口 |
+|---|---|---|---|
+| **龙虎榜机构净买 top** | 15 只 | 事件驱动 + 机构关注（v8 第二 alpha 源 delta -0.539）| akshare 新浪龙虎榜（近 7 日聚合）|
+| **股票回购实施中/已完成 top** | 5 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
+
+**LLM 使用节奏**：拿 20 只候选 → 逐一走 v8 打分表 → 只有 ≥ 4 分才交易；没达标就空仓等下一日。
 
 **一票否决（有以下任一条直接放弃）：**
 - 当日已涨停（无法买入）
