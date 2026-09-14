@@ -2,9 +2,9 @@
 候选池工具 - 生成 8.1 打分表的每日候选股列表（≤20 只）
 
 **v9 版**：多源合并
-- 龙虎榜机构净买 top 15 —— 事件驱动 + 机构关注（第二 alpha 源）
-- 股票回购实施中金额 top 5 —— 管理层信心信号
-- 合并去重后 ≤ 20 只
+- 龙虎榜机构净买 top 20 —— 事件驱动 + 机构关注（第二 alpha 源）
+- 股票回购实施中金额 top 10 —— 管理层信心信号
+- 合并去重后 ≤ 30 只
 
 未来可扩展：股东户数变化 / 沪深港通持股变化 等
 """
@@ -28,13 +28,13 @@ class CandidatePoolTool(BaseTool):
     候选池工具
 
     子工具：
-    - get: 获取当日候选池（≤20 只，龙虎榜 top 15 + 回购 top 5 合并去重）
+    - get: 获取当日候选池（≤30 只，龙虎榜 top 20 + 回购 top 10 合并去重）
     """
 
     name = "candidate_pool"
     description = (
         "生成 8.1 打分表的每日候选股列表（≤20 只）："
-        "龙虎榜机构净买 top 15 + 股票回购实施中 top 5，合并去重"
+        "龙虎榜机构净买 top 20 + 股票回购实施中 top 10，合并去重"
     )
 
     tools = [
@@ -46,12 +46,12 @@ class CandidatePoolTool(BaseTool):
                 "institutional_n": {
                     "type": "integer",
                     "description": "龙虎榜机构净买入取几只",
-                    "default": 15,
+                    "default": 20,
                 },
                 "repurchase_n": {
                     "type": "integer",
                     "description": "股票回购实施中取几只（按已回购金额降序）",
-                    "default": 5,
+                    "default": 10,
                 },
                 "date": {
                     "type": "string",
@@ -212,8 +212,8 @@ class CandidatePoolTool(BaseTool):
 
     def get_pool(
         self,
-        institutional_n: int = 15,
-        repurchase_n: int = 5,
+        institutional_n: int = 20,
+        repurchase_n: int = 10,
         date: str = "",
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
