@@ -46,7 +46,7 @@ class CandidatePoolTool(BaseTool):
                 "institutional_n": {
                     "type": "integer",
                     "description": "龙虎榜机构净买入取几只",
-                    "default": 20,
+                    "default": 30,
                 },
                 "repurchase_n": {
                     "type": "integer",
@@ -212,7 +212,7 @@ class CandidatePoolTool(BaseTool):
 
     def get_pool(
         self,
-        institutional_n: int = 20,
+        institutional_n: int = 30,
         repurchase_n: int = 10,
         date: str = "",
         lookback_days: int = 10,
