@@ -122,6 +122,20 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
     else:
         cum_pct_5d = 0.0
 
+    # Wilder's RSI14
+    rsi14 = None
+    if len(kw) >= 15:
+        delta = kw["close"].diff()
+        gain = delta.clip(lower=0)
+        loss = -delta.clip(upper=0)
+        avg_g = gain.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        avg_l = loss.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
+        rs = avg_g / avg_l
+        rsi_series = 100 - 100 / (1 + rs)
+        v = rsi_series.iloc[-1]
+        if pd.notna(v):
+            rsi14 = float(v)
+
     # 20 日均额（trimmed mean：去掉最高最低各 1 日）单位：亿元
     amt20 = kw["amount"].tail(20).sort_values()
     if len(amt20) >= 3:
@@ -144,6 +158,7 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
         "avg_amount_trimmed_100mil": trimmed,
         "turnover_pct": float(latest.get("turnover_pct", 0) or 0),
         "pct_change": float(latest.get("pct_change", 0) or 0),
+        "rsi14": rsi14,
     }
 
 
@@ -347,6 +362,16 @@ def _score_macd_gc(stats: dict) -> int:
     return 1 if stats.get("macd_golden_cross_last_3d") else 0
 
 
+def _score_rsi(stats: dict) -> int:
+    """RSI14 超卖 (<40) → +1。与 a_share_strategy.md 8.1 对齐。"""
+    if not stats:
+        return 0
+    rsi = stats.get("rsi14")
+    if rsi is None:
+        return 0
+    return 1 if rsi < 40 else 0
+
+
 def _score_ma_bullish(stats: dict) -> int:
     """均线多头排列 MA5>MA10>MA20 → +1（Phase 6 新增）。"""
     if not stats:
@@ -495,7 +520,8 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         s_tov = _score_turnover_hot(stats)
         s_div = _score_dividend(val_dict)
         s_macd = _score_macd_gc(stats)
-        total = s_lhb + s_blk + s_val + s_tov + s_div + s_macd
+        s_rsi = _score_rsi(stats)
+        total = s_lhb + s_blk + s_val + s_tov + s_div + s_macd + s_rsi
 
         # T+N 收益
         fr = _forward_returns(symbol, signal_date, [3, 5, 10])
@@ -506,7 +532,7 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
             "s_sector": s_sec, "s_main": s_main, "s_rel": s_rel,
             "s_lhb": s_lhb, "s_block": s_blk, "s_pullback": s_pb,
             "s_val": s_val, "s_tov": s_tov, "s_div": s_div,
-            "s_macd": s_macd, "s_ma": s_ma, "s_brk": s_brk,
+            "s_macd": s_macd, "s_rsi": s_rsi, "s_ma": s_ma, "s_brk": s_brk,
             "s_kronos": s_kronos,
             **fr,
         })

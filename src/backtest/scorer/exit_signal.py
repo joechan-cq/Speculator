@@ -1,8 +1,8 @@
-"""止盈打分（11.1 章的 7 条 exit 信号）纯 Python 实现。
+"""止盈打分（11.1 章的 4 条 exit 信号）纯 Python 实现。
 
-对每个 (symbol, signal_date) 算 7 条止盈信号（每条命中 +1），返回：
-    {total, e_main_out, e_break_ma5, e_upper_shadow, e_big_red,
-     e_sector_weak, e_turnover_hot, e_rel_weak}
+与 a_share_strategy.md 11.1 节的策略对齐：total 只累加策略实际使用的 4 条信号
+（相对强势跑输 / 板块转弱 / 放量大阴线 / 换手率过热）。另外 3 条候选信号
+（主力资金持续流出 / 放量破 MA5 / 明显长上影）保留列用于消融研究，但不计入 total。
 
 回测里忽略"浮盈 2-15% 才触发" 的持仓上下文——直接对所有 (股票, 日期) 打分，
 统计分档 T+N 收益，检验反向单调性（分数越高，未来越跌 = 信号有效）。
@@ -21,10 +21,10 @@ BIG_BODY_PCT = 60                 # 大阴线实体 > 60%
 TURNOVER_HOT_PCT = 15             # 换手率过热
 REL_WEAK_UNDERPERFORM = 2         # 相对板块弱 2%
 
-# 分档阈值（跟 11.1 保持一致，但回测里我们只看每档分布）
-EXIT_MARKET_SELL = 4              # ≥ 4 分市价卖
-EXIT_LIMIT_STRICT = 3             # ≥ 3 分挂 ×1.005
-EXIT_LIMIT_LOOSE = 2              # ≥ 2 分挂 ×1.015
+# 分档阈值（跟 a_share_strategy.md 11.1 保持一致，total 只 4 条）
+EXIT_MARKET_SELL = 3              # ≥ 3 分市价卖
+EXIT_LIMIT_STRICT = 2             # ≥ 2 分挂 ×1.005
+EXIT_LIMIT_LOOSE = 1              # ≥ 1 分挂 ×1.015
 
 
 def _exit_main_out(symbol: str, signal_date: str) -> int:
@@ -118,7 +118,7 @@ def compute_exit_score(
     stats: dict,
     sector_today_df: pd.DataFrame,
 ) -> dict:
-    """算 7 条止盈信号 + 总分。"""
+    """算 7 条候选止盈信号，total 只累加策略实际使用的 4 条。"""
     e_main = _exit_main_out(symbol, signal_date)
     e_ma5 = _exit_break_ma5(stats)
     e_shadow = _exit_upper_shadow(stats)
@@ -126,7 +126,8 @@ def compute_exit_score(
     e_sec = _exit_sector_weak(symbol, signal_date, sector_today_df)
     e_tov = _exit_turnover_hot(stats)
     e_rel = _exit_rel_weak(symbol, signal_date, stats)
-    total = e_main + e_ma5 + e_shadow + e_red + e_sec + e_tov + e_rel
+    # 策略 11.1 实际使用的 4 条：相对强势跑输 / 板块转弱 / 放量大阴线 / 换手率过热
+    total = e_sec + e_red + e_tov + e_rel
     return {
         "exit_score": total,
         "e_main": e_main,
