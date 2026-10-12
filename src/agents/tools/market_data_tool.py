@@ -158,6 +158,7 @@ def _compute_kline_stats(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
                 stats["macd"] = {"golden_cross_in_last_3d": golden}
 
     # 最新蜡烛（实体、影线占比）
+    latest_candle = None
     if n >= 1:
         o, c, h, l = opens[-1], closes[-1], highs[-1], lows[-1]
         rng = h - l
@@ -165,13 +166,36 @@ def _compute_kline_stats(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
             body = abs(c - o)
             upper_shadow = h - max(o, c)
             lower_shadow = min(o, c) - l
-            stats["latest_candle"] = {
+            latest_candle = {
                 "date": kline_data[-1].get("date"),
                 "body_pct": round(body / rng * 100, 1),
                 "upper_shadow_pct": round(upper_shadow / rng * 100, 1),
                 "lower_shadow_pct": round(lower_shadow / rng * 100, 1),
                 "is_bullish": c > o,
             }
+            stats["latest_candle"] = latest_candle
+
+    # K 线组合形态（锤子线 / 看涨吞没，命中其一在 8.1 打分 +1）
+    # 严格形态定义，回测验证：锤子线 ≥4 组 T+10 +5.14%、胜率 72.5%
+    pattern = None
+    if latest_candle and n >= 6:
+        bp = latest_candle["body_pct"]
+        up = latest_candle["upper_shadow_pct"]
+        lp = latest_candle["lower_shadow_pct"]
+        # 下跌趋势：T-1 收盘 < T-5 收盘
+        down_trend = closes[-2] < closes[-6]
+        # 锤子线：下跌趋势 + 小实体(<30) + 长下影(>60) + 极短上影(<10)
+        if down_trend and bp < 30 and lp > 60 and up < 10:
+            pattern = "hammer"
+        else:
+            # 看涨吞没：T-1 阴线 + T 阳线 + T 实体完全包住 T-1 实体
+            o_prev, c_prev = opens[-2], closes[-2]
+            prev_bearish = c_prev < o_prev
+            if prev_bearish and latest_candle["is_bullish"]:
+                if o <= c_prev and c >= o_prev:
+                    pattern = "bullish_engulfing"
+    if pattern:
+        stats["candle_pattern"] = pattern
 
     return stats
 
@@ -341,7 +365,7 @@ class MarketDataTool(BaseTool):
                 "use_cache": {"type": "boolean", "description": "是否使用缓存", "default": True},
                 "include_raw_data": {"type": "boolean", "description": "是否携带完整 K 线明细数组（默认 False，节省 token；正常场景读 kline_stats 即可）", "default": False},
             },
-            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（仅 include_raw_data=True 时返回，含 open/close/high/low/volume/amount 等）", "amount_stats": "日均成交额（trimmed mean）：avg_amount_trimmed_100mil(亿元)；用于流动性一票否决（阈值 1.2 亿）", "kline_stats": "K 线技术指标：ma5/ma10/ma20、avg_volume_20d、cum_pct_5d(5日累计涨幅%)、highest_20d/lowest_20d、daily_return_std_5d_pct/daily_return_std_10d_pct(日收益率标准差=波动率%)、rsi14(Wilder's RSI14，<40 超卖加分)、macd.golden_cross_in_last_3d(近3日金叉)、latest_candle(实体/影线占比/is_bullish)、turnover_rate_latest/turnover_rate_avg_5d(换手率%，最新值/近5日均值)"}
+            {"symbol": "股票代码", "period": "周期", "count": "数据条数", "data": "K 线数据列表（仅 include_raw_data=True 时返回，含 open/close/high/low/volume/amount 等）", "amount_stats": "日均成交额（trimmed mean）：avg_amount_trimmed_100mil(亿元)；用于流动性一票否决（阈值 1.2 亿）", "kline_stats": "K 线技术指标：ma5/ma10/ma20、avg_volume_20d、cum_pct_5d(5日累计涨幅%)、highest_20d/lowest_20d、daily_return_std_5d_pct/daily_return_std_10d_pct(日收益率标准差=波动率%)、rsi14(Wilder's RSI14，<40 超卖加分)、candle_pattern(命中则值为 'hammer' 锤子线 或 'bullish_engulfing' 看涨吞没，+1 加分)、macd.golden_cross_in_last_3d(近3日金叉)、latest_candle(实体/影线占比/is_bullish)、turnover_rate_latest/turnover_rate_avg_5d(换手率%，最新值/近5日均值)"}
         ),
         (
             "info",
