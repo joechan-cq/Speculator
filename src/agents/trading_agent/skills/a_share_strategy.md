@@ -230,8 +230,8 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 | **龙虎榜机构** | `longhu_institutional_seats`：近 5 日机构专用席位**连续 ≥ 2 日**净买入 | 机构或沪深股通近 7 日出现在买入榜（`longhu_stock_detail`）| 同一机构/游资次日出现在卖出席位（一日游炒作）| 无相关上榜记录 |
 | **MACD 金叉**（`kline_stats.macd.golden_cross_in_last_3d`）| — | 近 3 日出现 DIF 上穿 DEA 金叉 | — | 未出现金叉 或 数据不足 |
 | **RSI 超卖**（`kline_stats.rsi14`，Wilder's RSI14）| — | `rsi14 < 40`（超卖区，回测胜率 63%）| — | `rsi14 ≥ 40` 或 数据不足 |
+| **K 线反转形态**（`kline_stats.candle_pattern`）| — | 命中 `hammer`（锤子线）或 `bullish_engulfing`（看涨吞没）之一 | — | 字段缺失或未命中 |
 | **股息率**（`valuation_dividend_yield(symbol)`；单位%）| 股息率 > 7% | 5% < 股息率 ≤ 7% | — | ≤ 5% 或 不分红 |
-| **大宗交易活跃** | `market_data_block_trade_active`：`premium_count ≥ 3` **且** `premium_ratio > 0` | `premium_count ≥ 1` | 折价套现（一票否决已覆盖，本表不重复减分） | 无近一月大宗记录 |
 | **换手率**（`kline_stats.turnover_rate_latest`，单位 %；仅作异常过滤，正向不加分）| — | — | `turnover_rate_latest` > 15（过热预警，出货嫌疑）| `turnover_rate_latest` ≤ 15 或 数据缺失 |
 
 > **打分表是入场唯一依据。** 若某条件的强/弱/反向三档均不命中 → 该项 **0 分**。累计得分 ≥ 4 即入场，**LLM 不得在打分之外自行添加否决理由**（"一票否决"表除外）。
@@ -239,10 +239,10 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 **入场阈值：累计得分 ≥ 4 分**
 
 **打分示例：**
-- 估值低估（+1）+ MACD 金叉（+1）+ RSI 超卖（+1）+ 大宗弱（+1）= 4 分 ✅ 入场
+- 估值低估（+1）+ MACD 金叉（+1）+ RSI 超卖（+1）+ 股息 5%<x≤7%（+1）= 4 分 ✅ 入场
 - 估值极度低估（+1）+ 机构专用连续 2 日买入（+2）+ RSI 超卖（+1）= 4 分 ✅ 入场
-- 估值低估（+1）+ MACD 金叉（+1）+ 大宗弱（+1）= 3 分 ❌ 不入场（信号不足）
-- 估值极度低估（+1）+ 换手率 18%（-1）+ 大宗弱（+1）+ RSI 超卖（+1）= 2 分 ❌ 不入场（有反向信号）
+- 估值低估（+1）+ MACD 金叉（+1）+ RSI 超卖（+1）= 3 分 ❌ 不入场（信号不足）
+- 估值极度低估（+1）+ 换手率 18%（-1）+ RSI 超卖（+1）= 1 分 ❌ 不入场（有反向信号）
 
 **前置资格筛选（不参与打分）：** 非 ST；若 `market_data_margin_data(symbol)` 的 `margin_ratio > 8%`，视为高杠杆，该股本次得分档位统一降一档（强 → 弱、弱 → 0）。
 
@@ -251,22 +251,22 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 **直接调用 `candidate_pool_get` 获取（≤ 40 只/日）**：
 
 ```
-candidate_pool_get(institutional_n=30, repurchase_n=10)
-# 返回 {count, institutional_stocks, repurchase_stocks, symbols}
+candidate_pool_get(institutional_n=20, repurchase_n=10, lxxd_n=10)
+# 返回 {count, institutional_stocks, repurchase_stocks, lxxd_stocks, symbols}
 ```
 
 **候选源（多源合并去重）**：
 
 | 来源 | 数量 | 逻辑 | 数据接口 |
 |---|---|---|---|
-| **龙虎榜机构净买 top** | 30 只 | 事件驱动 + 机构关注 | akshare 新浪龙虎榜（近 7 日聚合）|
+| **龙虎榜机构净买 top** | 20 只 | 事件驱动 + 机构关注 | akshare 新浪龙虎榜（近 7 日聚合）|
 | **股票回购实施中/已完成 top** | 10 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
+| **连续下跌股 top** | 10 只 | 近似 RSI 超卖，命中 8.1 RSI 加分 | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
 
 **LLM 使用节奏**：拿 40 只候选 → 逐一走打分表 → 只有 ≥ 4 分才交易；没达标就空仓等下一日。
 
 **一票否决（有以下任一条直接放弃）：**
 - 当日已涨停（无法买入）
-- 当日实际下跌且跌幅 > 板块均值（弱于大盘，不选弱势股）
 - 股价 < 2 元（退市风险）
 - 近 5 日累计涨幅 > 20%（追高风险，主要涨幅已兑现）——直接读 `kline_stats.cum_pct_5d > 20`
 - **最新净利润为负（亏损股）**——通过 `financial_data_indicators` 拿最新净利润；亏损股波段易受消息面剧烈扰动，不参与

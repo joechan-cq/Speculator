@@ -1,10 +1,11 @@
 """Candidate Pool Tool
-候选池工具 - 生成 8.1 打分表的每日候选股列表（≤20 只）
+候选池工具 - 生成 8.1 打分表的每日候选股列表（≤ 40 只）
 
-**v9 版**：多源合并
-- 龙虎榜机构净买 top 20 —— 事件驱动 + 机构关注（第二 alpha 源）
+**v10 版**：多源合并
+- 龙虎榜机构净买 top 20 —— 事件驱动 + 机构关注
 - 股票回购实施中金额 top 10 —— 管理层信心信号
-- 合并去重后 ≤ 30 只
+- 连续下跌股 top 10（stock_rank_lxxd_ths）—— 近似 RSI 超卖，命中 8.1 RSI 加分
+- 合并去重后 ≤ 40 只
 
 未来可扩展：股东户数变化 / 沪深港通持股变化 等
 """
@@ -33,24 +34,29 @@ class CandidatePoolTool(BaseTool):
 
     name = "candidate_pool"
     description = (
-        "生成 8.1 打分表的每日候选股列表（≤20 只）："
-        "龙虎榜机构净买 top 20 + 股票回购实施中 top 10，合并去重"
+        "生成 8.1 打分表的每日候选股列表（≤ 40 只）："
+        "龙虎榜机构净买 top 20 + 股票回购实施中 top 10 + 连续下跌股 top 10，合并去重"
     )
 
     tools = [
         (
             "get",
-            "获取候选池：龙虎榜机构净买 top N + 股票回购实施中 top M，合并去重",
+            "获取候选池：龙虎榜机构净买 top N + 股票回购实施中 top M + 连续下跌股 top K，合并去重",
             "get_pool",
             {
                 "institutional_n": {
                     "type": "integer",
                     "description": "龙虎榜机构净买入取几只",
-                    "default": 30,
+                    "default": 20,
                 },
                 "repurchase_n": {
                     "type": "integer",
                     "description": "股票回购实施中取几只（按已回购金额降序）",
+                    "default": 10,
+                },
+                "lxxd_n": {
+                    "type": "integer",
+                    "description": "连续下跌股取几只（近似 RSI 超卖，命中 8.1 RSI 加分）",
                     "default": 10,
                 },
                 "date": {
@@ -69,6 +75,7 @@ class CandidatePoolTool(BaseTool):
                 "count": "去重后候选股数量",
                 "institutional_stocks": "龙虎榜候选（symbol/name/net_buy_yuan）",
                 "repurchase_stocks": "回购候选（symbol/name/repurchased_yuan/progress）",
+                "lxxd_stocks": "连续下跌候选（symbol/name/decline_days/decline_pct/industry）",
                 "symbols": "去重合并后的股票代码列表（供下游遍历打分）",
             },
         ),
@@ -207,17 +214,56 @@ class CandidatePoolTool(BaseTool):
             return []
 
     # ------------------------------------------------------------
+    # 连续下跌股 top K（stock_rank_lxxd_ths）
+    # ------------------------------------------------------------
+
+    def _get_lxxd_top(self, n: int) -> List[Dict[str, Any]]:
+        """近似 RSI 超卖候选：取"连续下跌天数"最多的 top n（同天数内按累计跌幅深度排序）。"""
+        if n <= 0:
+            return []
+        try:
+            df = ak.stock_rank_lxxd_ths()
+            if df is None or df.empty:
+                return []
+
+            df = df.copy()
+            df["_sym"] = df["股票代码"].astype(str).str.zfill(6)
+            df = df[df["_sym"].str.startswith(("00", "60"))]
+            if df.empty:
+                return []
+
+            df["连涨天数"] = pd.to_numeric(df["连涨天数"], errors="coerce").fillna(0)
+            df["连续涨跌幅"] = pd.to_numeric(df["连续涨跌幅"], errors="coerce").fillna(0)
+            # 连跌天数降序 → 累计跌幅升序（跌越深越靠前）
+            top = df.sort_values(["连涨天数", "连续涨跌幅"], ascending=[False, True]).head(n)
+
+            out = []
+            for _, row in top.iterrows():
+                out.append({
+                    "symbol": str(row["_sym"]),
+                    "name": str(row["股票简称"]),
+                    "decline_days": int(row["连涨天数"]),
+                    "decline_pct": float(row["连续涨跌幅"]),
+                    "industry": str(row.get("所属行业", "")),
+                })
+            return out
+        except Exception as e:
+            logger.error(f"[candidate_pool] 连续下跌候选获取失败：{e}")
+            return []
+
+    # ------------------------------------------------------------
     # 主入口
     # ------------------------------------------------------------
 
     def get_pool(
         self,
-        institutional_n: int = 30,
+        institutional_n: int = 20,
         repurchase_n: int = 10,
+        lxxd_n: int = 10,
         date: str = "",
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
-        """获取候选池：龙虎榜 top + 回购 top，合并去重返回。"""
+        """获取候选池：龙虎榜 top + 回购 top + 连续下跌 top，合并去重返回。"""
         try:
             end_date = date if date else datetime.now().strftime("%Y%m%d")
 
@@ -225,11 +271,12 @@ class CandidatePoolTool(BaseTool):
                 n=institutional_n, date=end_date, lookback_days=lookback_days,
             )
             rep_stocks = self._get_repurchase_top(n=repurchase_n)
+            lxxd_stocks = self._get_lxxd_top(n=lxxd_n)
 
-            # 合并去重（顺序：龙虎榜 → 回购）
+            # 合并去重（顺序：龙虎榜 → 回购 → 连续下跌）
             seen = set()
             symbols: List[str] = []
-            for r in inst_stocks + rep_stocks:
+            for r in inst_stocks + rep_stocks + lxxd_stocks:
                 sym = r.get("symbol")
                 if sym and sym not in seen:
                     seen.add(sym)
@@ -237,13 +284,14 @@ class CandidatePoolTool(BaseTool):
 
             logger.debug(
                 f"[candidate_pool] 龙虎榜 {len(inst_stocks)} + 回购 {len(rep_stocks)}"
-                f" → 去重 {len(symbols)}（截止 {end_date}）"
+                f" + 连续下跌 {len(lxxd_stocks)} → 去重 {len(symbols)}（截止 {end_date}）"
             )
             return {
                 "date": end_date,
                 "count": len(symbols),
                 "institutional_stocks": inst_stocks,
                 "repurchase_stocks": rep_stocks,
+                "lxxd_stocks": lxxd_stocks,
                 "symbols": symbols,
             }
 
@@ -255,5 +303,6 @@ class CandidatePoolTool(BaseTool):
                 "count": 0,
                 "institutional_stocks": [],
                 "repurchase_stocks": [],
+                "lxxd_stocks": [],
                 "symbols": [],
             }

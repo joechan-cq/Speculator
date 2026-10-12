@@ -136,6 +136,26 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
         if pd.notna(v):
             rsi14 = float(v)
 
+    # K 线组合形态（锤子线 / 看涨吞没）
+    candle_pattern = None
+    if len(kw) >= 6:
+        latest = kw.iloc[-1]
+        prev = kw.iloc[-2]
+        o_t, c_t, h_t, l_t = latest["open"], latest["close"], latest["high"], latest["low"]
+        rng = h_t - l_t
+        if rng > 0:
+            body_pct_t = abs(c_t - o_t) / rng * 100
+            upper_t = (h_t - max(o_t, c_t)) / rng * 100
+            lower_t = (min(o_t, c_t) - l_t) / rng * 100
+            down_trend = kw.iloc[-2]["close"] < kw.iloc[-6]["close"]
+            if down_trend and body_pct_t < 30 and lower_t > 60 and upper_t < 10:
+                candle_pattern = "hammer"
+            else:
+                prev_bearish = prev["close"] < prev["open"]
+                today_bullish = c_t > o_t
+                if prev_bearish and today_bullish and o_t <= prev["close"] and c_t >= prev["open"]:
+                    candle_pattern = "bullish_engulfing"
+
     # 20 日均额（trimmed mean：去掉最高最低各 1 日）单位：亿元
     amt20 = kw["amount"].tail(20).sort_values()
     if len(amt20) >= 3:
@@ -159,6 +179,7 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
         "turnover_pct": float(latest.get("turnover_pct", 0) or 0),
         "pct_change": float(latest.get("pct_change", 0) or 0),
         "rsi14": rsi14,
+        "candle_pattern": candle_pattern,
     }
 
 
@@ -372,6 +393,13 @@ def _score_rsi(stats: dict) -> int:
     return 1 if rsi < 40 else 0
 
 
+def _score_candle_pattern(stats: dict) -> int:
+    """命中锤子线 / 看涨吞没 → +1（反转形态确认）。与 a_share_strategy.md 8.1 对齐。"""
+    if not stats:
+        return 0
+    return 1 if stats.get("candle_pattern") in ("hammer", "bullish_engulfing") else 0
+
+
 def _score_ma_bullish(stats: dict) -> int:
     """均线多头排列 MA5>MA10>MA20 → +1（Phase 6 新增）。"""
     if not stats:
@@ -515,13 +543,15 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         s_brk = 0
         s_pb = 0
         s_lhb = _score_lhb(symbol, signal_date)
-        s_blk = _score_block_trade(symbol, signal_date)
+        s_blk = _score_block_trade(symbol, signal_date)  # 保留列用于消融研究，不计入 total
         s_val = _score_valuation(symbol, signal_date)
         s_tov = _score_turnover_hot(stats)
         s_div = _score_dividend(val_dict)
         s_macd = _score_macd_gc(stats)
         s_rsi = _score_rsi(stats)
-        total = s_lhb + s_blk + s_val + s_tov + s_div + s_macd + s_rsi
+        s_pat = _score_candle_pattern(stats)
+        # 对齐 a_share_strategy.md 8.1：大宗交易活跃信号已从打分表移除（回测验证轻微有害）
+        total = s_lhb + s_val + s_tov + s_div + s_macd + s_rsi + s_pat
 
         # T+N 收益
         fr = _forward_returns(symbol, signal_date, [3, 5, 10])
@@ -532,8 +562,8 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
             "s_sector": s_sec, "s_main": s_main, "s_rel": s_rel,
             "s_lhb": s_lhb, "s_block": s_blk, "s_pullback": s_pb,
             "s_val": s_val, "s_tov": s_tov, "s_div": s_div,
-            "s_macd": s_macd, "s_rsi": s_rsi, "s_ma": s_ma, "s_brk": s_brk,
-            "s_kronos": s_kronos,
+            "s_macd": s_macd, "s_rsi": s_rsi, "s_pat": s_pat,
+            "s_ma": s_ma, "s_brk": s_brk, "s_kronos": s_kronos,
             **fr,
         })
 
