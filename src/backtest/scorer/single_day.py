@@ -477,7 +477,7 @@ def _score_kronos(symbol: str, signal_date: str) -> int:
 
 
 def _forward_returns(symbol: str, signal_date: str, ns: list[int]) -> dict:
-    """T+1 开盘价买入，T+1+N 开盘价卖出。返回 {'r_3d': ..., 'r_5d': ..., 'r_10d': ...}"""
+    """T 日收盘价为基准，T+N 日收盘价对比。close→close 口径。"""
     df = loaders.load_kline(symbol)
     if df.empty:
         return {f"r_{n}d": None for n in ns}
@@ -485,17 +485,14 @@ def _forward_returns(symbol: str, signal_date: str, ns: list[int]) -> dict:
     if signal_date not in all_dates:
         return {f"r_{n}d": None for n in ns}
     idx = all_dates.index(signal_date)
-    # T+1 买入
-    if idx + 1 >= len(df):
-        return {f"r_{n}d": None for n in ns}
-    buy = df.iloc[idx + 1]["open"]
+    buy = df.iloc[idx]["close"]
     out = {}
     for n in ns:
-        sell_idx = idx + 1 + n
-        if sell_idx >= len(df):
+        sell_idx = idx + n
+        if sell_idx >= len(df) or sell_idx == idx:
             out[f"r_{n}d"] = None
         else:
-            sell = df.iloc[sell_idx]["open"]
+            sell = df.iloc[sell_idx]["close"]
             out[f"r_{n}d"] = (sell - buy) / buy * 100
     return out
 
@@ -554,7 +551,7 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         total = s_lhb + s_val + s_tov + s_div + s_macd + s_rsi + s_pat
 
         # T+N 收益
-        fr = _forward_returns(symbol, signal_date, [3, 5, 10])
+        fr = _forward_returns(symbol, signal_date, [1, 2, 3, 5, 10])
 
         rows.append({
             "date": signal_date, "symbol": symbol, "name": name,
