@@ -246,6 +246,19 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 **前置资格筛选（不参与打分）：** 非 ST；若 `market_data_margin_data(symbol)` 的 `margin_ratio > 8%`，视为高杠杆，该股本次得分档位统一降一档（强 → 弱、弱 → 0）。
 
+#### 入场阈值例外：**短持三信号共振**（即使总分 <4 也可入场）
+
+**触发条件（三条必须同时命中）：**
+- 估值分位 <20（`valuation_pe_percentile(symbol).data.percentile < 20`）
+- 股息率 ≥5%（`valuation_dividend_yield(symbol)` ≥ 5）
+- RSI<40（`kline_stats.rsi14 < 40`）
+
+**操作规则：**
+1. 命中三条即建议入场（不受 ≥4 阈值限制），标注"短持三信号共振"
+2. 入场后立即调用 `daily_memo_write_memo(validity='today_and_tomorrow', content='<symbol 名称> 短持窗口 T+5 最晚卖出，入场日期 <YYYYMMDD>')`
+3. **最长持仓至 T+5**：从入场日起算 5 个交易日后（即 T+6 开盘）**无条件市价卖出**，无论盈亏
+4. 止盈/止损仍按 11.1 / 11.2 规则（短持不豁免风控）
+
 #### 候选池
 
 **直接调用 `candidate_pool_get` 获取（≤ 40 只/日）**：
