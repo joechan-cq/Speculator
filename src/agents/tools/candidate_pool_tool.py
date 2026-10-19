@@ -47,17 +47,17 @@ class CandidatePoolTool(BaseTool):
                 "institutional_n": {
                     "type": "integer",
                     "description": "龙虎榜机构净买入取几只",
-                    "default": 20,
+                    "default": 30,
                 },
                 "repurchase_n": {
                     "type": "integer",
                     "description": "股票回购实施中取几只（按已回购金额降序）",
-                    "default": 10,
+                    "default": 15,
                 },
                 "lxxd_n": {
                     "type": "integer",
-                    "description": "连续下跌股取几只（近似 RSI 超卖，命中 8.1 RSI 加分）",
-                    "default": 10,
+                    "description": "连续下跌股取几只（近似 RSI 超卖，命中 8.1 s_rsi 信号）",
+                    "default": 20,
                 },
                 "date": {
                     "type": "string",
@@ -257,9 +257,9 @@ class CandidatePoolTool(BaseTool):
 
     def get_pool(
         self,
-        institutional_n: int = 20,
-        repurchase_n: int = 10,
-        lxxd_n: int = 10,
+        institutional_n: int = 30,
+        repurchase_n: int = 15,
+        lxxd_n: int = 20,
         date: str = "",
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
