@@ -37,39 +37,32 @@ class CapitalFlowService:
             - 中单净流入 - 净额、中单净流入 - 净占比
             - 小单净流入 - 净额、小单净流入 - 净占比
         """
-        try:
-            # 根据股票代码前缀判断市场
-            market = "sh" if symbol.startswith("6") else "sz"
-            df = ak.stock_individual_fund_flow(stock=symbol, market=market)
-            
-            if df is None or df.empty:
-                logger.warning(f"股票 {symbol} 资金流数据为空")
-                return []
-            
-            # 按日期降序排序，最新数据在第一行
-            df = df.sort_values('日期', ascending=False).reset_index(drop=True)
-            
-            # 将日期列转换为字符串
-            if '日期' in df.columns:
-                df['日期'] = df['日期'].astype(str)
-            
-            # 转换为字典列表
-            result = df.to_dict(orient='records')
-            
-            logger.debug(f"获取股票 {symbol} 资金流成功，共 {len(result)} 条记录")
-            return result
-            
-        except Exception as e:
-            error_msg = str(e)
-            logger.error(f"获取股票 {symbol} 资金流失败：{error_msg}")
-            
-            # 提供更友好的错误提示
-            if "接口" in error_msg or "访问" in error_msg:
-                logger.warning(f"AKShare 接口暂时不可用，请稍后重试")
-            elif "代码" in error_msg or "stock" in error_msg:
-                logger.warning(f"股票代码 {symbol} 可能无效或市场代码错误（应为 sh/sz）")
-            
-            return []
+        # 根据股票代码前缀判断市场
+        market = "sh" if symbol.startswith("6") else "sz"
+        # 带重试：akshare 东财接口易出现 RemoteDisconnected / ConnectionError 偶发失败
+        last_err = None
+        for attempt in range(3):
+            try:
+                df = ak.stock_individual_fund_flow(stock=symbol, market=market)
+                if df is None or df.empty:
+                    logger.warning(f"股票 {symbol} 资金流数据为空")
+                    return []
+
+                df = df.sort_values('日期', ascending=False).reset_index(drop=True)
+                if '日期' in df.columns:
+                    df['日期'] = df['日期'].astype(str)
+                result = df.to_dict(orient='records')
+                logger.debug(f"获取股票 {symbol} 资金流成功，共 {len(result)} 条记录（第 {attempt+1} 次尝试）")
+                return result
+            except Exception as e:
+                last_err = e
+                if attempt < 2:
+                    import time
+                    sleep_sec = 2 + attempt * 2  # 2s, 4s
+                    logger.warning(f"股票 {symbol} 资金流第 {attempt+1} 次失败：{type(e).__name__}, {sleep_sec}s 后重试")
+                    time.sleep(sleep_sec)
+        logger.error(f"获取股票 {symbol} 资金流 3 次重试均失败：{last_err}")
+        return []
     
     def get_main_force_flow(self, symbol: str) -> Dict[str, Any]:
         """
