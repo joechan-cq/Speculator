@@ -20,6 +20,12 @@ const routes = [
         meta: { title: '新闻任务管理', icon: 'Setting' }
       },
       {
+        path: '/kline-data',
+        name: 'KlineData',
+        component: () => import('@/views/kline-data/index.vue'),
+        meta: { title: 'K 线数据管理', icon: 'DataLine' }
+      },
+      {
         path: '/kline-prediction',
         name: 'KlinePrediction',
         component: () => import('@/views/kline-prediction/index.vue'),

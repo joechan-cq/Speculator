@@ -24,6 +24,10 @@ celery_app = Celery(
     include=[
         'src.collector.collect_task_scheduler',  # 采集任务定义
         'src.sentiment.sentiment_task_scheduler',  # 情绪分析任务定义
+        'src.market_data.kline_updater_task',  # K 线（单独触发用）
+        'src.market_data.valuation_updater_task',  # 估值（单独触发用）
+        'src.market_data.block_trade_updater_task',  # 大宗（单独触发用）
+        'src.market_data.market_data_updater_task',  # 统一编排（Beat 用）
     ]
 )
 
@@ -57,11 +61,11 @@ celery_app.conf.update(
     
     # 定时任务配置（Beat）
     beat_schedule={
-        # 示例：每小时执行一次新闻采集（默认不启用，通过 API 动态控制）
-        # 'collect-news-hourly': {
-        #     'task': 'src.collector.collect_task_scheduler.collect_all_stocks',
-        #     'schedule': 3600.0,  # 每 3600 秒
-        # },
+        # 每个交易日盘后 15:35 统一行情数据更新（串行 kline → valuation → block_trade）
+        'market-data-daily-update': {
+            'task': 'src.market_data.market_data_updater_task.update_all_market_data',
+            'schedule': crontab(hour=15, minute=35, day_of_week='mon-fri'),
+        },
     },
 )
 

@@ -13,8 +13,108 @@ Market Data Module
 
 import akshare as ak
 import pandas as pd
+from pathlib import Path
 from typing import Literal, Optional, List, Dict, Any
-from datetime import datetime
+from datetime import datetime, timedelta
+
+# 本地 kline 缓存目录（由 src/market_data/kline_updater.py 维护）
+_LOCAL_KLINE_DIR = Path(__file__).resolve().parents[2] / "data" / "market_data" / "kline"
+# 交易日历（由 kline_updater 维护）
+_TRADE_CAL_PATH = Path(__file__).resolve().parents[2] / "data" / "market_data" / "trade_cal.parquet"
+_TRADE_CAL_CACHE_TTL_SEC = 3600  # 交易日历内存缓存 1 小时，避免每次都读磁盘
+_trade_cal_cache: Optional[tuple[float, list[str]]] = None  # (loaded_at, sorted_trade_dates)
+
+
+def _load_trade_cal() -> list[str]:
+    """加载交易日历（YYYYMMDD 字符串，升序）。带内存缓存。
+
+    数据源：`data/market_data/trade_cal.parquet`（由 `kline_updater` 每次运行维护）。
+    文件不存在 → 返回空列表，`_load_kline_from_local` 会保守 fallback 到 akshare，
+    直到首次 `kline_updater` 运行后恢复本地优先。
+    """
+    global _trade_cal_cache
+    now = datetime.now().timestamp()
+    if _trade_cal_cache is not None and (now - _trade_cal_cache[0]) < _TRADE_CAL_CACHE_TTL_SEC:
+        return _trade_cal_cache[1]
+    cal: list[str] = []
+    if _TRADE_CAL_PATH.exists():
+        try:
+            df = pd.read_parquet(_TRADE_CAL_PATH, columns=["trade_date"])
+            cal = sorted(df["trade_date"].astype(str).tolist())
+        except Exception:
+            cal = []
+    _trade_cal_cache = (now, cal)
+    return cal
+
+
+def _latest_trading_day_le(today: str, cal: list[str]) -> Optional[str]:
+    """返回 ≤ today 的最新交易日。cal 为空 → None。"""
+    if not cal:
+        return None
+    for d in reversed(cal):
+        if d <= today:
+            return d
+    return None
+
+
+def _load_kline_from_local(code: str, days: int) -> Optional[List[Dict[str, Any]]]:
+    """
+    从本地 parquet 读 kline 数据并转换为与 akshare 源相同的字典格式。
+
+    返回 None 的情况：
+    - 本地无文件
+    - 本地数据不足（少于 days-2 行且不是因为新上市）
+    - 本地最新日期 ≠ 最新交易日（通过交易日历判定，正确处理周末/长假）
+    - 读文件异常
+
+    成功时返回 List[Dict]，字段与 sina 源输出兼容：
+    - date (YYYY-MM-DD)、open/close/high/low、volume（股）、amount
+    - turnover_rate（%）、outstanding_share
+    """
+    p = _LOCAL_KLINE_DIR / f"{code}.parquet"
+    if not p.exists():
+        return None
+    try:
+        df = pd.read_parquet(p).sort_values("trade_date").reset_index(drop=True)
+    except Exception:
+        return None
+    if df.empty:
+        return None
+    # 数据不足：允许 1-2 行缺口（新上市或停牌），差太多直接走 akshare
+    if len(df) < max(5, days - 2):
+        return None
+
+    # 新鲜度：本地最新日期必须 == 最新交易日（通过交易日历判定；无日历则 fallback 到 akshare）
+    try:
+        local_max = str(df["trade_date"].iloc[-1])
+        today = datetime.now().strftime("%Y%m%d")
+        cal = _load_trade_cal()
+        latest_td = _latest_trading_day_le(today, cal)
+        if latest_td is None:
+            return None  # 没日历，保守 fallback
+        if local_max < latest_td:
+            return None  # 本地没拉到最新交易日，可能 updater 没跑
+    except Exception:
+        return None
+
+    df = df.tail(days)
+    rows: List[Dict[str, Any]] = []
+    for row in df.itertuples(index=False):
+        trade_date = str(row.trade_date)
+        date_str = f"{trade_date[:4]}-{trade_date[4:6]}-{trade_date[6:8]}"
+        volume_shares = float(row.volume) * 100.0 if row.volume is not None else 0.0  # 手 → 股
+        rows.append({
+            "date": date_str,
+            "open": float(row.open) if row.open is not None else 0.0,
+            "high": float(row.high) if row.high is not None else 0.0,
+            "low": float(row.low) if row.low is not None else 0.0,
+            "close": float(row.close) if row.close is not None else 0.0,
+            "volume": volume_shares,
+            "amount": float(row.amount) if row.amount is not None else 0.0,
+            "turnover_rate": float(row.turnover_pct) if row.turnover_pct is not None else 0.0,
+            "outstanding_share": float(row.outstanding_share) if row.outstanding_share is not None else 0.0,
+        })
+    return rows
 
 # 导入新增的数据服务
 from .financial_data import FinancialDataService
@@ -107,7 +207,13 @@ class MarketData:
             K 线数据列表，按日期升序排列，每个元素是一个字典
         """
         from datetime import datetime, timedelta
-        
+
+        # 本地优先：仅对日线启用（分钟线/周线/月线仍走原逻辑）
+        if period in ("daily", "day"):
+            local = _load_kline_from_local(code, days)
+            if local is not None:
+                return local
+
         def _fetch_kline() -> List[Dict[str, Any]]:
             # 计算日期范围
             end_date = datetime.now().strftime('%Y%m%d')
