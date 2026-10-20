@@ -285,8 +285,14 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 ```
 candidate_pool_get(institutional_n=30, repurchase_n=15, lxxd_n=20)
-# 返回 {count, institutional_stocks, repurchase_stocks, lxxd_stocks, symbols}
+# 返回 {count, institutional_stocks, repurchase_stocks, lxxd_stocks, symbols,
+#       sources_by_symbol, s_lhb_hit_symbols}
 ```
+
+**信号预判（省 longhu_stock_detail 调用）：**
+- `sym in s_lhb_hit_symbols` → `s_lhb = 1`（直接用，无需再调 longhu）
+- 否则 `s_lhb = 0`
+- `sources_by_symbol[sym]` 可查该股来自哪些源（institutional / repurchase / lxxd）
 
 **候选源（多源合并去重）**：
 

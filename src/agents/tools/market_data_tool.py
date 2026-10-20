@@ -1193,14 +1193,34 @@ class MarketDataTool(BaseTool):
 
     def get_block_trade_active(self) -> Dict[str, Any]:
         """
-        获取近一月大宗交易活跃 A 股榜单
-        接口：ak.stock_dzjy_hygtj(symbol='近一月')
+        获取近一月大宗交易活跃 A 股榜单。
+
+        先尝试本地缓存 `data/market_data/block_trade/active_latest.parquet`
+        （由 block_trade_updater_task 每日 15:45 刷新）→ 毫秒级返回。
+        本地无/过期（> 1 自然日）→ 回落 akshare `stock_dzjy_hygtj`。
         """
         try:
-            import akshare as ak
             import math
+            from pathlib import Path
+            from datetime import datetime, timedelta
+            import pandas as pd
 
-            df = ak.stock_dzjy_hygtj(symbol="近一月")
+            local_file = Path(__file__).resolve().parents[3] / "data" / "market_data" / "block_trade" / "active_latest.parquet"
+            df = None
+            if local_file.exists():
+                try:
+                    mtime = datetime.fromtimestamp(local_file.stat().st_mtime)
+                    if datetime.now() - mtime < timedelta(days=1):
+                        local_df = pd.read_parquet(local_file)
+                        if not local_df.empty and "_empty" not in local_df.columns:
+                            df = local_df
+                            logger.debug(f"[block_trade] 本地缓存命中（刷新于 {mtime.strftime('%Y-%m-%d %H:%M')}）")
+                except Exception as e:
+                    logger.warning(f"[block_trade] 读本地缓存失败：{e}，回落 akshare")
+
+            if df is None:
+                import akshare as ak
+                df = ak.stock_dzjy_hygtj(symbol="近一月")
             if df is None or df.empty:
                 return {"error": "大宗交易活跃榜数据为空", "count": 0, "data": []}
 

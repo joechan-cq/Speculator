@@ -77,6 +77,8 @@ class CandidatePoolTool(BaseTool):
                 "repurchase_stocks": "回购候选（symbol/name/repurchased_yuan/progress）",
                 "lxxd_stocks": "连续下跌候选（symbol/name/decline_days/decline_pct/industry）",
                 "symbols": "去重合并后的股票代码列表（供下游遍历打分）",
+                "sources_by_symbol": "{symbol: [sources]} — 每只命中的来源列表（institutional/repurchase/lxxd），可同时在多源命中",
+                "s_lhb_hit_symbols": "近 lookback_days 日所有在龙虎榜的 symbol 全集；候选若在此列表 → s_lhb=1（无需再调 longhu_stock_detail）",
             },
         ),
     ]
@@ -136,6 +138,14 @@ class CandidatePoolTool(BaseTool):
         df = df[df[net_buy_col] > 0]
         if df.empty:
             return []
+
+        # 只留沪深主板 00/60（账户无创业板 300/301 / 科创板 688 权限，提前过滤省 token）
+        if symbol_col:
+            df["_sym_filter"] = df[symbol_col].astype(str).str.zfill(6)
+            df = df[df["_sym_filter"].str.startswith(("00", "60"))]
+            df = df.drop(columns=["_sym_filter"])
+            if df.empty:
+                return []
 
         # 同一股票近期可能多次上榜，group sum
         if symbol_col:
@@ -255,6 +265,34 @@ class CandidatePoolTool(BaseTool):
     # 主入口
     # ------------------------------------------------------------
 
+    def _get_lhb_hit_set(self, date: str, lookback_days: int) -> set:
+        """
+        返回近 lookback_days 日所有出现在龙虎榜的主板股 symbol 集合（任何席位均算）。
+        用于 s_lhb 判定：候选股若 `sym in s_lhb_hit_symbols` → s_lhb=1，
+        LLM 无需再调 longhu_stock_detail。
+        """
+        end_date = date if date else datetime.now().strftime("%Y%m%d")
+        start_date = (
+            datetime.strptime(end_date, "%Y%m%d") - timedelta(days=lookback_days)
+        ).strftime("%Y%m%d")
+        try:
+            data = self.longhu_service.get_institutional_seats(
+                start_date=start_date, end_date=end_date,
+            )
+            if not data:
+                return set()
+            hit = set()
+            for r in data:
+                sym = str(
+                    r.get("股票代码") or r.get("代码") or r.get("symbol") or ""
+                ).zfill(6)
+                if sym and sym.startswith(("00", "60")):
+                    hit.add(sym)
+            return hit
+        except Exception as e:
+            logger.warning(f"[candidate_pool] 获取 s_lhb 命中集合失败：{e}")
+            return set()
+
     def get_pool(
         self,
         institutional_n: int = 30,
@@ -263,7 +301,12 @@ class CandidatePoolTool(BaseTool):
         date: str = "",
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
-        """获取候选池：龙虎榜 top + 回购 top + 连续下跌 top，合并去重返回。"""
+        """获取候选池：龙虎榜 top + 回购 top + 连续下跌 top，合并去重返回。
+
+        附加 `sources_by_symbol`（每只命中的来源）与 `s_lhb_hit_symbols`
+        （近 7 日在龙虎榜的 symbol 全集，用于 s_lhb 判定），省掉 LLM
+        对每只候选额外调用 longhu_stock_detail。
+        """
         try:
             end_date = date if date else datetime.now().strftime("%Y%m%d")
 
@@ -273,18 +316,31 @@ class CandidatePoolTool(BaseTool):
             rep_stocks = self._get_repurchase_top(n=repurchase_n)
             lxxd_stocks = self._get_lxxd_top(n=lxxd_n)
 
-            # 合并去重（顺序：龙虎榜 → 回购 → 连续下跌）
+            # 合并去重（顺序：龙虎榜 → 回购 → 连续下跌）+ 记录来源
             seen = set()
             symbols: List[str] = []
-            for r in inst_stocks + rep_stocks + lxxd_stocks:
-                sym = r.get("symbol")
-                if sym and sym not in seen:
-                    seen.add(sym)
-                    symbols.append(sym)
+            sources_by_symbol: Dict[str, List[str]] = {}
+            for src_name, stocks in (
+                ("institutional", inst_stocks),
+                ("repurchase", rep_stocks),
+                ("lxxd", lxxd_stocks),
+            ):
+                for r in stocks:
+                    sym = r.get("symbol")
+                    if not sym:
+                        continue
+                    if sym not in seen:
+                        seen.add(sym)
+                        symbols.append(sym)
+                    sources_by_symbol.setdefault(sym, []).append(src_name)
+
+            # s_lhb 命中集合（近 lookback_days 日龙虎榜）
+            lhb_hit_set = self._get_lhb_hit_set(end_date, lookback_days)
 
             logger.debug(
                 f"[candidate_pool] 龙虎榜 {len(inst_stocks)} + 回购 {len(rep_stocks)}"
-                f" + 连续下跌 {len(lxxd_stocks)} → 去重 {len(symbols)}（截止 {end_date}）"
+                f" + 连续下跌 {len(lxxd_stocks)} → 去重 {len(symbols)}"
+                f"（截止 {end_date}；s_lhb 全集 {len(lhb_hit_set)}）"
             )
             return {
                 "date": end_date,
@@ -293,6 +349,8 @@ class CandidatePoolTool(BaseTool):
                 "repurchase_stocks": rep_stocks,
                 "lxxd_stocks": lxxd_stocks,
                 "symbols": symbols,
+                "sources_by_symbol": sources_by_symbol,
+                "s_lhb_hit_symbols": sorted(lhb_hit_set),
             }
 
         except Exception as e:

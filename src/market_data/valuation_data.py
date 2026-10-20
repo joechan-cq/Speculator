@@ -1,25 +1,146 @@
 """
 Valuation Data Service
 估值分析服务 - 提供股票估值指标与 DCF 计算
-基于 AKShare 封装
+基于 AKShare 封装 + 本地 valuation 缓存
 """
 
 import akshare as ak
 import pandas as pd
 import numpy as np
+from datetime import datetime
+from pathlib import Path
 from typing import Dict, Any, Optional, List
 
 from ..monitor.logger import get_market_data_logger
 
 logger = get_market_data_logger()
 
+# ---------------- 本地 valuation 缓存（由 valuation_updater 维护） ----------------
+_LOCAL_VAL_DIR = Path(__file__).resolve().parents[2] / "data" / "market_data" / "valuation"
+_LOCAL_VAL_CACHE_TTL_SEC = 3600
+_val_index_cache: Optional[tuple] = None  # (loaded_at, dict[symbol] -> DataFrame)
+
+
+import threading
+_val_index_lock = threading.Lock()
+
+
+def _load_local_valuation_index() -> Dict[str, pd.DataFrame]:
+    """
+    懒加载本地 valuation 分片 → 按 symbol 建索引。TTL 1 小时。
+
+    线程安全：多个 agent 并发请求时首次加载只构建一次，后续走缓存。
+    返回 dict[symbol] -> DataFrame(列: trade_date, pe, pe_ttm, pb, ps, dv_ratio, ...)
+    索引为空 → 返回 {}（caller 会 fallback akshare）。
+    """
+    global _val_index_cache
+    now = datetime.now().timestamp()
+    if _val_index_cache is not None and (now - _val_index_cache[0]) < _LOCAL_VAL_CACHE_TTL_SEC:
+        return _val_index_cache[1]
+
+    # 加锁构建索引：防止多 agent 请求同时触发首次加载
+    with _val_index_lock:
+        # double-check: 可能已被别的线程填好
+        if _val_index_cache is not None and (now - _val_index_cache[0]) < _LOCAL_VAL_CACHE_TTL_SEC:
+            return _val_index_cache[1]
+
+        index: Dict[str, pd.DataFrame] = {}
+        if not _LOCAL_VAL_DIR.exists():
+            _val_index_cache = (now, index)
+            return index
+
+        start = datetime.now().timestamp()
+        frames = []
+        for p in sorted(_LOCAL_VAL_DIR.glob("[0-9]*.parquet")):
+            try:
+                df = pd.read_parquet(p)
+                # 跳过空日占位符
+                if "_empty" in df.columns or df.empty or "symbol" not in df.columns:
+                    continue
+                frames.append(df)
+            except Exception:
+                continue
+
+        if frames:
+            all_df = pd.concat(frames, ignore_index=True)
+            all_df["trade_date"] = all_df["trade_date"].astype(str)
+            all_df = all_df.sort_values(["symbol", "trade_date"])
+            for sym, grp in all_df.groupby("symbol"):
+                index[str(sym)] = grp.reset_index(drop=True)
+
+        elapsed = datetime.now().timestamp() - start
+        _val_index_cache = (now, index)
+        if index:
+            logger.info(f"[valuation] 本地索引构建完成：{len(index)} 只股，耗时 {elapsed:.1f}s（缓存 1h）")
+        return index
+
 
 class ValuationDataService:
     """估值数据服务"""
-    
+
     def __init__(self):
         """初始化估值数据服务"""
         pass
+
+    def _pe_percentile_from_local(self, symbol: str, months: int) -> Optional[Dict[str, Any]]:
+        """
+        从本地 valuation 缓存计算 PE 分位。缺数据/样本不足返回 None 以 fallback。
+
+        Returns: percentile 字典 or None
+        """
+        index = _load_local_valuation_index()
+        if symbol not in index:
+            return None
+        df = index[symbol]
+        # 字段防御
+        if "pe_ttm" not in df.columns:
+            return None
+        # 取近 months 月
+        if len(df) < 60:  # 少于 ~3 个月样本，不足以算分位
+            return None
+        # months 月 = months*21 交易日
+        window = df.tail(months * 21).copy()
+        pe_series = pd.to_numeric(window["pe_ttm"], errors="coerce").dropna()
+        pe_series = pe_series[pe_series > 0]  # 过滤亏损股
+        if len(pe_series) < 30:
+            return None
+        current_pe = float(pe_series.iloc[-1])
+        if current_pe <= 0:
+            return {
+                "current_pe": current_pe,
+                "percentile": None,
+                "pe_invalid": True,
+                "reason": "PE ≤ 0（公司亏损或数据异常），请改用 PB 或 PS 指标",
+            }
+        hist = pe_series.tolist()
+        percentile = sum(1 for pe in hist if pe < current_pe) / len(hist) * 100
+        return {
+            "current_pe": round(current_pe, 3),
+            "percentile": round(percentile, 2),
+            "pe_min": float(min(hist)),
+            "pe_max": float(max(hist)),
+            "pe_median": float(sorted(hist)[len(hist) // 2]),
+            "pe_mean": float(sum(hist) / len(hist)),
+            "_source": "local",  # 便于调试
+        }
+
+    def _dividend_yield_from_local(self, symbol: str) -> Optional[Dict[str, Any]]:
+        """从本地 valuation 缓存读最新股息率（dv_ratio，%）。"""
+        index = _load_local_valuation_index()
+        if symbol not in index:
+            return None
+        df = index[symbol]
+        if df.empty or "dv_ratio" not in df.columns:
+            return None
+        latest = df.iloc[-1]
+        dv = pd.to_numeric(latest.get("dv_ratio"), errors="coerce")
+        if pd.isna(dv):
+            return None
+        return {
+            "symbol": symbol,
+            "dividend_yield_pct": round(float(dv), 3),
+            "_source": "local",
+        }
     
     def get_stock_pe_pb(self, symbol: str) -> List[Dict[str, Any]]:
         """
@@ -188,14 +309,15 @@ class ValuationDataService:
     ) -> Dict[str, Any]:
         """
         计算当前 PE 在历史中的分位点
-        
-        Args:
-            symbol: 股票代码
-            months: 历史月数
-        
-        Returns:
-            分位点字典
+
+        先尝试本地 valuation 缓存（毫秒级），缺失或样本不足再 fallback akshare。
         """
+        # 本地优先
+        local = self._pe_percentile_from_local(symbol, months)
+        if local is not None:
+            return local
+
+        # 原 akshare 路径
         try:
             pe_history = self.get_pe_history(symbol, months)
             
@@ -335,6 +457,10 @@ class ValuationDataService:
             - `每股现金分红 = 派息比例 / 10`（"派息比例"是"每 10 股派 X 元"）
             - `股息率 = sum(每股现金分红) / current_price × 100`
         """
+        # 本地优先：tushare daily_basic 的 dv_ratio（近 12 个月滚动股息率，口径一致）
+        local = self._dividend_yield_from_local(symbol)
+        if local is not None:
+            return local
         try:
             df = ak.stock_dividend_cninfo(symbol=symbol)
             if df is None or df.empty:
