@@ -19,9 +19,9 @@
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
+import sys
 import time
 from contextlib import contextmanager
 from datetime import datetime
@@ -57,19 +57,34 @@ class UpdateInProgressError(RuntimeError):
 @contextmanager
 def _exclusive_lock():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
-    fd = os.open(LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o644)
+    fd = os.open(str(LOCK_FILE), os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            os.close(fd)
-            raise UpdateInProgressError("已有 valuation 更新任务在运行")
+        if sys.platform == "win32":
+            import msvcrt
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError:
+                os.close(fd)
+                raise UpdateInProgressError("已有 valuation 更新任务在运行")
+        else:
+            import fcntl
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                raise UpdateInProgressError("已有 valuation 更新任务在运行")
         os.ftruncate(fd, 0)
         os.write(fd, f"pid={os.getpid()} started_at={datetime.now().isoformat()}\n".encode())
         try:
             yield
         finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            if sys.platform == "win32":
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
+            else:
+                fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
     finally:
         try:
