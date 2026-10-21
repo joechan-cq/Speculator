@@ -15,64 +15,39 @@ from ..monitor.logger import get_market_data_logger
 
 logger = get_market_data_logger()
 
-# ---------------- 本地 valuation 缓存（由 valuation_updater 维护） ----------------
+# ---------------- 本地 valuation 缓存（由 valuation_updater 维护，akshare stock_value_em 源） ----------------
 _LOCAL_VAL_DIR = Path(__file__).resolve().parents[2] / "data" / "market_data" / "valuation"
-_LOCAL_VAL_CACHE_TTL_SEC = 3600
-_val_index_cache: Optional[tuple] = None  # (loaded_at, dict[symbol] -> DataFrame)
+_LOCAL_VAL_CACHE_TTL_SEC = 3600  # 单文件缓存 TTL
+_val_df_cache: Dict[str, "tuple[float, pd.DataFrame]"] = {}  # symbol -> (loaded_at, df)
 
 
-import threading
-_val_index_lock = threading.Lock()
-
-
-def _load_local_valuation_index() -> Dict[str, pd.DataFrame]:
+def _load_local_valuation(symbol: str) -> Optional[pd.DataFrame]:
     """
-    懒加载本地 valuation 分片 → 按 symbol 建索引。TTL 1 小时。
+    按股票分片读取本地估值数据（{symbol}.parquet），带每股独立内存缓存（TTL 1h）。
 
-    线程安全：多个 agent 并发请求时首次加载只构建一次，后续走缓存。
-    返回 dict[symbol] -> DataFrame(列: trade_date, pe, pe_ttm, pb, ps, dv_ratio, ...)
-    索引为空 → 返回 {}（caller 会 fallback akshare）。
+    返回 DataFrame（含 trade_date, close, pe_ttm, pe, pb, total_mv, circ_mv, ... 等列）
+    或 None（文件不存在/读取失败/为空）。
+
+    和 kline 一样按股分片 — 单文件读取 < 50ms，无需提前 concat 全市场。
     """
-    global _val_index_cache
     now = datetime.now().timestamp()
-    if _val_index_cache is not None and (now - _val_index_cache[0]) < _LOCAL_VAL_CACHE_TTL_SEC:
-        return _val_index_cache[1]
+    cached = _val_df_cache.get(symbol)
+    if cached is not None and (now - cached[0]) < _LOCAL_VAL_CACHE_TTL_SEC:
+        return cached[1]
 
-    # 加锁构建索引：防止多 agent 请求同时触发首次加载
-    with _val_index_lock:
-        # double-check: 可能已被别的线程填好
-        if _val_index_cache is not None and (now - _val_index_cache[0]) < _LOCAL_VAL_CACHE_TTL_SEC:
-            return _val_index_cache[1]
-
-        index: Dict[str, pd.DataFrame] = {}
-        if not _LOCAL_VAL_DIR.exists():
-            _val_index_cache = (now, index)
-            return index
-
-        start = datetime.now().timestamp()
-        frames = []
-        for p in sorted(_LOCAL_VAL_DIR.glob("[0-9]*.parquet")):
-            try:
-                df = pd.read_parquet(p)
-                # 跳过空日占位符
-                if "_empty" in df.columns or df.empty or "symbol" not in df.columns:
-                    continue
-                frames.append(df)
-            except Exception:
-                continue
-
-        if frames:
-            all_df = pd.concat(frames, ignore_index=True)
-            all_df["trade_date"] = all_df["trade_date"].astype(str)
-            all_df = all_df.sort_values(["symbol", "trade_date"])
-            for sym, grp in all_df.groupby("symbol"):
-                index[str(sym)] = grp.reset_index(drop=True)
-
-        elapsed = datetime.now().timestamp() - start
-        _val_index_cache = (now, index)
-        if index:
-            logger.info(f"[valuation] 本地索引构建完成：{len(index)} 只股，耗时 {elapsed:.1f}s（缓存 1h）")
-        return index
+    p = _LOCAL_VAL_DIR / f"{symbol}.parquet"
+    if not p.exists():
+        return None
+    try:
+        df = pd.read_parquet(p)
+        if df.empty or "trade_date" not in df.columns:
+            return None
+        df["trade_date"] = df["trade_date"].astype(str)
+        df = df.sort_values("trade_date").reset_index(drop=True)
+        _val_df_cache[symbol] = (now, df)
+        return df
+    except Exception:
+        return None
 
 
 class ValuationDataService:
@@ -86,22 +61,18 @@ class ValuationDataService:
         """
         从本地 valuation 缓存计算 PE 分位。缺数据/样本不足返回 None 以 fallback。
 
+        数据源：ak.stock_value_em(symbol) 落盘，字段 `pe_ttm`。
         Returns: percentile 字典 or None
         """
-        index = _load_local_valuation_index()
-        if symbol not in index:
+        df = _load_local_valuation(symbol)
+        if df is None or "pe_ttm" not in df.columns:
             return None
-        df = index[symbol]
-        # 字段防御
-        if "pe_ttm" not in df.columns:
-            return None
-        # 取近 months 月
-        if len(df) < 60:  # 少于 ~3 个月样本，不足以算分位
+        if len(df) < 60:  # 少于 ~3 个月样本
             return None
         # months 月 = months*21 交易日
         window = df.tail(months * 21).copy()
         pe_series = pd.to_numeric(window["pe_ttm"], errors="coerce").dropna()
-        pe_series = pe_series[pe_series > 0]  # 过滤亏损股
+        pe_series = pe_series[pe_series > 0]  # 过滤亏损股/异常值
         if len(pe_series) < 30:
             return None
         current_pe = float(pe_series.iloc[-1])
@@ -121,26 +92,10 @@ class ValuationDataService:
             "pe_max": float(max(hist)),
             "pe_median": float(sorted(hist)[len(hist) // 2]),
             "pe_mean": float(sum(hist) / len(hist)),
-            "_source": "local",  # 便于调试
-        }
-
-    def _dividend_yield_from_local(self, symbol: str) -> Optional[Dict[str, Any]]:
-        """从本地 valuation 缓存读最新股息率（dv_ratio，%）。"""
-        index = _load_local_valuation_index()
-        if symbol not in index:
-            return None
-        df = index[symbol]
-        if df.empty or "dv_ratio" not in df.columns:
-            return None
-        latest = df.iloc[-1]
-        dv = pd.to_numeric(latest.get("dv_ratio"), errors="coerce")
-        if pd.isna(dv):
-            return None
-        return {
-            "symbol": symbol,
-            "dividend_yield_pct": round(float(dv), 3),
             "_source": "local",
         }
+
+    # 注：股息率不本地化（stock_value_em 不含 dv_ratio 字段）；get_dividend_yield 直接走原 akshare 路径。
     
     def get_stock_pe_pb(self, symbol: str) -> List[Dict[str, Any]]:
         """
@@ -456,11 +411,9 @@ class ValuationDataService:
             - 筛除权日在最近 12 个月内的记录
             - `每股现金分红 = 派息比例 / 10`（"派息比例"是"每 10 股派 X 元"）
             - `股息率 = sum(每股现金分红) / current_price × 100`
+
+        注：当前不走本地缓存（akshare `stock_value_em` 不含股息率字段），直接走原逻辑。
         """
-        # 本地优先：tushare daily_basic 的 dv_ratio（近 12 个月滚动股息率，口径一致）
-        local = self._dividend_yield_from_local(symbol)
-        if local is not None:
-            return local
         try:
             df = ak.stock_dividend_cninfo(symbol=symbol)
             if df is None or df.empty:

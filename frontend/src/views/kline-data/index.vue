@@ -121,18 +121,18 @@
               <div v-if="valuation" class="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
                 <div class="text-muted-foreground">PE(TTM)</div>
                 <div class="font-mono">{{ fmt(valuation.latest?.pe_ttm) }}</div>
+                <div class="text-muted-foreground">PE(静)</div>
+                <div class="font-mono">{{ fmt(valuation.latest?.pe) }}</div>
                 <div class="text-muted-foreground">PB</div>
                 <div class="font-mono">{{ fmt(valuation.latest?.pb) }}</div>
                 <div class="text-muted-foreground">PS</div>
                 <div class="font-mono">{{ fmt(valuation.latest?.ps) }}</div>
-                <div class="text-muted-foreground">股息率</div>
-                <div class="font-mono">{{ fmt(valuation.latest?.dv_ratio) }}%</div>
+                <div class="text-muted-foreground">PEG</div>
+                <div class="font-mono">{{ fmt(valuation.latest?.peg) }}</div>
                 <div class="text-muted-foreground">总市值</div>
                 <div class="font-mono">{{ fmtMv(valuation.latest?.total_mv) }}</div>
                 <div class="text-muted-foreground">流通市值</div>
                 <div class="font-mono">{{ fmtMv(valuation.latest?.circ_mv) }}</div>
-                <div class="text-muted-foreground">换手率</div>
-                <div class="font-mono">{{ fmt(valuation.latest?.turnover_rate) }}%</div>
                 <div class="text-muted-foreground">历史样本</div>
                 <div class="font-mono">{{ valuation.history_count }} 条</div>
               </div>
