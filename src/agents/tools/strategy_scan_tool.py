@@ -49,9 +49,9 @@ class StrategyScanTool(BaseTool):
             "一键扫描：候选池 + 信号判定 + 一票否决 + 分类命中。LLM 直接看结果下单。",
             "scan",
             {
-                "institutional_n": {"type": "integer", "description": "龙虎榜 top", "default": 30},
-                "repurchase_n": {"type": "integer", "description": "回购 top", "default": 15},
-                "lxxd_n": {"type": "integer", "description": "连跌 top", "default": 20},
+                "institutional_n": {"type": "integer", "description": "龙虎榜 top", "default": 50},
+                "repurchase_n": {"type": "integer", "description": "回购 top", "default": 30},
+                "lxxd_n": {"type": "integer", "description": "连跌 top", "default": 40},
                 "lookback_days": {"type": "integer", "description": "龙虎榜回溯天数", "default": 10},
             },
             {
@@ -246,9 +246,9 @@ class StrategyScanTool(BaseTool):
 
     def scan(
         self,
-        institutional_n: int = 30,
-        repurchase_n: int = 15,
-        lxxd_n: int = 20,
+        institutional_n: int = 50,
+        repurchase_n: int = 30,
+        lxxd_n: int = 40,
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
         """
@@ -312,17 +312,39 @@ class StrategyScanTool(BaseTool):
                 vetoed.append({"symbol": sym, "name": name, "reason": veto_reason})
                 continue
 
-            # 估值
+            # 估值（PE 分位）
             try:
                 pe_pct = self.valuation_svc.calculate_pe_percentile(sym, months=36)
             except Exception:
                 pe_pct = None
-            try:
-                dividend = self.valuation_svc.get_dividend_yield(sym)
-            except Exception:
-                dividend = None
 
-            # 7 个信号
+            # 预判 s_val 与 s_rsi，用于短路 dividend 调用（短持要求 s_val & s_div & s_rsi）
+            s_val_pre = 0
+            if pe_pct and pe_pct.get("percentile") is not None:
+                try:
+                    s_val_pre = 1 if float(pe_pct["percentile"]) < 20 else 0
+                except Exception:
+                    s_val_pre = 0
+            rsi14 = kline_stats.get("rsi14")
+            s_rsi_pre = 0
+            if rsi14 is not None:
+                try:
+                    s_rsi_pre = 1 if float(rsi14) < 40 else 0
+                except Exception:
+                    s_rsi_pre = 0
+            s_lhb_pre = 1 if sym in lhb_hit_set else 0
+
+            # 钻石=lhb&val&macd&rsi，短持=val&div&rsi。
+            # 只有 (s_val=1 AND s_rsi=1) 才有短持可能，才需要查 dividend。
+            # 钻石不要求 s_div，所以其他情况跳过 dividend 调用。
+            dividend = None
+            if s_val_pre == 1 and s_rsi_pre == 1:
+                try:
+                    dividend = self.valuation_svc.get_dividend_yield(sym)
+                except Exception:
+                    dividend = None
+
+            # 7 个信号（dividend 可能是 None，_compute_signals 已兼容）
             signals = self._compute_signals(sym, kline_stats, pe_pct, dividend, sym in lhb_hit_set)
 
             # 分类

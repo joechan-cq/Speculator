@@ -77,15 +77,19 @@
 
 **顺序：先看现有持仓，再看新机会。**
 
-1. **止盈/止损检查**：按第十一章规则逐一评估每笔持仓，有需要处理的先处理
-2. **警戒线跟踪**：浮亏 -5% ～ -8% 的持仓标记为"高风险"，缩短下次 WAKEUP 间隔密切跟踪，一旦触及 -8% 立即市价止损（见 11.2）
-3. **个股资金监控**（每日盘中只执行一次，通过 daily_memos 跨 session 去重）：
+1. **持仓窗口到期检查**（优先于其他检查）：对**每笔持仓**调用 `trade_history_query_history(stock_code=<sym>, action='BUY')` 拿最近一次 BUY 决策，读取 `signals` 字段中的 `entry_date` 和 `window_days`：
+   - 当前交易日 - `entry_date` 的**交易日天数** ≥ `window_days` → **开盘市价卖出**（无论盈亏，窗口强制平仓）
+   - 当前交易日 ≥ `entry_date + window_days-N`（钻石 T+5 起 / 短持 T+3 起）且已有正收益 → 考虑软止盈（11.1）
+   - 若 BUY 决策的 signals 字段无 `entry_rule`（旧仓/手动买入）→ 跳过窗口检查，走常规止盈止损
+2. **止盈/止损检查**：按第十一章规则逐一评估每笔持仓，有需要处理的先处理
+3. **警戒线跟踪**：浮亏 -5% ～ -8% 的持仓标记为"高风险"，缩短下次 WAKEUP 间隔密切跟踪，一旦触及 -8% 立即市价止损（见 11.2）
+4. **个股资金监控**（每日盘中只执行一次，通过 daily_memos 跨 session 去重）：
    - **执行前检查**：读取当日 daily_memos，若已有包含"个股资金检查完成"的备忘 → 跳过，不重复执行
    - **未检查过**：对**所有持仓**调用 `market_data_main_force_flow(target_type='stock')` 检查近5日主力净流向，完成后调用 `daily_memo_write_memo("个股资金检查完成：[各持仓结果摘要]", validity="today")` 标记已执行
    - `consecutive_outflow_3d=True`（连续3日净流出）→ 触发"个股资金持续流出机制"（见第十一章），按浮盈亏状态分别处理
    - 近日超大单净流出 > 5 亿 → 作为 11.1 软止盈"主力资金持续流出"信号的加强参考，不单独触发止盈
-4. **仓位空间确认**：计算当前总仓位比例和现金比例，仓位已满则放弃新买入
-5. **快照记录**：每次启动均调用 `trade_history_record_pnl_snapshot` 写入当前持仓状态（不只限盘后总结）
+5. **仓位空间确认**：计算当前总仓位比例和现金比例，仓位已满则放弃新买入
+6. **快照记录**：每次启动均调用 `trade_history_record_pnl_snapshot` 写入当前持仓状态（不只限盘后总结）
 
 ---
 
@@ -251,8 +255,11 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 - `s_rsi = 1`（RSI 超卖）
 
 **操作规则：**
-1. 命中四条即建议入场，标注"钻石信号 T+10 窗口"
-2. 入场后立即调用 `daily_memo_write_memo(validity='today_and_tomorrow', content='<symbol 名称> 钻石 T+10 窗口，入场日期 <YYYYMMDD>')`
+1. 命中四条即建议入场
+2. **BUY 决策必须在 `signals` 字段写入窗口信息（持久化到数据库，不会过期）：**
+   ```json
+   {"entry_rule": "diamond", "entry_date": "YYYYMMDD", "window_days": 10, ...其他信号}
+   ```
 3. **持仓窗口 T+5-T+10**：
    - T+5 开始观察，正收益不急卖（T+5-T+10 胜率+盈亏比全程单调上升）
    - **T+10 无条件市价卖出**（第 11 个交易日开盘），无论盈亏
@@ -266,8 +273,11 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 - `s_rsi = 1`（RSI 超卖）
 
 **操作规则：**
-1. 命中三条即建议入场，标注"短持三信号共振 T+5 窗口"
-2. 入场后立即调用 `daily_memo_write_memo(validity='today_and_tomorrow', content='<symbol 名称> 短持 T+5 窗口，入场日期 <YYYYMMDD>')`
+1. 命中三条即建议入场
+2. **BUY 决策必须在 `signals` 字段写入窗口信息：**
+   ```json
+   {"entry_rule": "short", "entry_date": "YYYYMMDD", "window_days": 5, ...其他信号}
+   ```
 3. **持仓窗口 T+3-T+5**：
    - T+3 开始观察，**正收益即可走**（盈亏比 ~1，必须早落袋）
    - **T+5 无条件市价卖出**（第 6 个交易日开盘），无论盈亏
@@ -282,7 +292,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 **首选调用 `strategy_scan`（一键选股，省大量 token）**：
 
 ```
-strategy_scan(institutional_n=30, repurchase_n=15, lxxd_n=20, lookback_days=10)
+strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 # 返回 {
 #   diamond_hits: [{symbol, name, signals, snapshot, rationale}, ...],  # 钻石命中（T+5-T+10）
 #   short_hits:   [{symbol, name, signals, snapshot, rationale}, ...],  # 短持命中（T+3-T+5）
@@ -301,7 +311,7 @@ strategy_scan(institutional_n=30, repurchase_n=15, lxxd_n=20, lookback_days=10)
 
 **fallback（高级用法，不常用）**：若需手动调整信号阈值或调试，可降级调 `candidate_pool_get`：
 ```
-candidate_pool_get(institutional_n=30, repurchase_n=15, lxxd_n=20)
+candidate_pool_get(institutional_n=50, repurchase_n=30, lxxd_n=40)
 # 返回 symbols + sources_by_symbol + s_lhb_hit_symbols（内含 s_lhb 判定集合）
 ```
 
