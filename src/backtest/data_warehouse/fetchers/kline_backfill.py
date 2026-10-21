@@ -22,7 +22,7 @@ from ..config import DIR_KLINE, DIR_META
 from ..rate_limiter import rate_limited
 from ..storage import exists, read_parquet, write_parquet
 
-BACKFILL_START = "20250901"
+BACKFILL_START = "20250601"
 
 # 载入交易日历，用于判断 fetch 范围是否包含真实交易日
 # 可跳过元旦(1/1-1/4)、春节(2/14-2/23)等假期，避免白跑 5s rate limit
