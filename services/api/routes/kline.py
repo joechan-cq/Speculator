@@ -138,27 +138,22 @@ def get_valuation(symbol: str):
     val_dir = _PROJECT_ROOT / "data" / "market_data" / "valuation"
     if not val_dir.exists():
         raise HTTPException(status_code=404, detail="本地无估值数据，请先跑 valuation_updater")
-    # 用现有服务（已内置本地优先 + fallback）
-    from src.market_data.valuation_data import ValuationDataService, _load_local_valuation_index
+    # 用现有服务（内置本地优先 + fallback）
+    from src.market_data.valuation_data import ValuationDataService, _load_local_valuation
     svc = ValuationDataService()
-    idx = _load_local_valuation_index()
-    if symbol not in idx:
+    df = _load_local_valuation(symbol)
+    if df is None:
         raise HTTPException(status_code=404, detail=f"本地无 {symbol} 估值记录")
-    df = idx[symbol]
     latest_row = df.iloc[-1].to_dict()
-    # 清理 NaN
     for k, v in list(latest_row.items()):
         if isinstance(v, float) and (math.isnan(v) or math.isinf(v)):
             latest_row[k] = None
-    # PE 分位
     pct = svc.calculate_pe_percentile(symbol, months=36)
-    # 股息率
-    div = svc.get_dividend_yield(symbol) if "dv_ratio" in df.columns else {}
+    # 股息率：本地无该字段，不展示（避免误导），需要时 LLM 直接调原接口
     return {
         "symbol": symbol,
         "latest": latest_row,
         "pe_percentile_36m": pct,
-        "dividend_yield": div,
         "history_count": len(df),
     }
 
