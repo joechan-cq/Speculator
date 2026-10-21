@@ -179,6 +179,24 @@ class TradingAgent(BaseAnalystAgent):
         except Exception as e:
             logger.warning(f"添加 LonghuTool 失败：{e}")
 
+        # 添加 CandidatePoolTool（候选池：龙虎榜 + 回购 + 连跌）
+        try:
+            from ..tools.candidate_pool_tool import CandidatePoolTool
+            candidate_pool_tool = CandidatePoolTool()
+            merged_tools.append(candidate_pool_tool)
+            logger.debug("✅ 已添加 CandidatePoolTool 到 custom_tools")
+        except Exception as e:
+            logger.warning(f"添加 CandidatePoolTool 失败：{e}")
+
+        # 添加 StrategyScanTool（一键选股：候选 + 信号 + 一票否决 + 入场规则分类）
+        try:
+            from ..tools.strategy_scan_tool import StrategyScanTool
+            strategy_scan_tool = StrategyScanTool()
+            merged_tools.append(strategy_scan_tool)
+            logger.debug("✅ 已添加 StrategyScanTool 到 custom_tools")
+        except Exception as e:
+            logger.warning(f"添加 StrategyScanTool 失败：{e}")
+
         # 添加 DailyMemoTool
         self.daily_memo_tool: Optional[DailyMemoTool] = None
         try:
