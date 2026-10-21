@@ -232,7 +232,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 | **s_lhb**（龙虎榜）| 机构或沪深股通近 7 日出现在买入榜（`longhu_stock_detail`）| 事件驱动 |
 | **s_macd**（MACD 金叉）| 近 3 日 DIF 上穿 DEA（`kline_stats.macd.golden_cross_in_last_3d`）| 动量 |
 | **s_rsi**（RSI 超卖）| `kline_stats.rsi14 < 40` | 超卖反转 |
-| **s_div**（股息率）| `valuation_dividend_yield(symbol)` ≥ 5 | 价值风格 |
+| **s_div**（股息率）| `valuation_dividend_yield(symbol)` > 3 | 价值风格 |
 | **s_pat**（K 线形态）| `kline_stats.candle_pattern` 命中 `hammer` 或 `bullish_engulfing` | 反转形态 |
 
 **反向过滤（直接否决，不作入场依据）：**
@@ -269,7 +269,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 **触发条件（三条全部同时命中）：**
 - `s_val = 1`（估值低估）
-- `s_div = 1`（股息率 ≥5%）
+- `s_div = 1`（股息率 >3%）
 - `s_rsi = 1`（RSI 超卖）
 
 **操作规则：**

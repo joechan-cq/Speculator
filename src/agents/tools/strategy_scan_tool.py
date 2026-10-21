@@ -157,11 +157,11 @@ class StrategyScanTool(BaseTool):
             except Exception:
                 s_rsi = 0
 
-        # s_div: 股息率 ≥ 5%
+        # s_div: 股息率 > 3%（回测验证：>3% 比 ≥5% 日均期望收益高 57%）
         s_div = 0
         if dividend and dividend.get("dividend_yield_pct") is not None:
             try:
-                s_div = 1 if float(dividend["dividend_yield_pct"]) >= 5 else 0
+                s_div = 1 if float(dividend["dividend_yield_pct"]) > 3 else 0
             except Exception:
                 s_div = 0
 
@@ -240,7 +240,7 @@ class StrategyScanTool(BaseTool):
     def _rationale(signals: Dict[str, int], rule: str) -> str:
         if rule == "diamond":
             return "钻石：龙虎榜(近10日) + 估值低估(<20%分位) + MACD金叉(近3日) + RSI超卖(<40)"
-        return "短持：估值低估(<20%分位) + 股息率≥5% + RSI超卖(<40)"
+        return "短持：估值低估(<20%分位) + 股息率>3% + RSI超卖(<40)"
 
     # ---------------- 主入口 ----------------
 
