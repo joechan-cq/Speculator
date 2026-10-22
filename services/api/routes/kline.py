@@ -33,8 +33,10 @@ def trigger_update():
     if LOCK_FILE.exists():
         return {"started": False, "message": "已有 kline 子任务在运行（文件锁），请查进度"}
     try:
-        from src.market_data.market_data_updater_task import update_all_market_data_task
-        async_result = update_all_market_data_task.delay()
+        from services.celery_config import celery_app
+        async_result = celery_app.send_task(
+            'src.market_data.market_data_updater_task.update_all_market_data'
+        )
         logger.info(f"[md] 已提交统一行情更新任务 id={async_result.id}")
         return {
             "started": True,
