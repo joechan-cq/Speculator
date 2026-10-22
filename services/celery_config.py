@@ -53,6 +53,10 @@ celery_app.conf.update(
     task_routes={
         'src.collector.collect_task_scheduler.*': {'queue': 'collector'},
         'src.sentiment.sentiment_task_scheduler.*': {'queue': 'sentiment'},
+        'src.market_data.market_data_updater_task.*': {'queue': 'collector'},
+        'src.market_data.kline_updater_task.*': {'queue': 'collector'},
+        'src.market_data.valuation_updater_task.*': {'queue': 'collector'},
+        'src.market_data.block_trade_updater_task.*': {'queue': 'collector'},
     },
     
     # Worker 配置
