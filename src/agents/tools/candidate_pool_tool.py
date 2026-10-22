@@ -1,10 +1,10 @@
 """Candidate Pool Tool
-候选池工具 - 生成 8.1 打分表的每日候选股列表（≤ 40 只）
+候选池工具 - 生成 8.1 选股信号判定的每日候选股列表（≤ 65 只）
 
 **v10 版**：多源合并
 - 龙虎榜机构净买 top 20 —— 事件驱动 + 机构关注
 - 股票回购实施中金额 top 10 —— 管理层信心信号
-- 连续下跌股 top 10（stock_rank_lxxd_ths）—— 近似 RSI 超卖，命中 8.1 RSI 加分
+- 连续下跌股 top 20（stock_rank_lxxd_ths）—— 近似 RSI 超卖，命中 8.1 `s_rsi` 信号
 - 合并去重后 ≤ 40 只
 
 未来可扩展：股东户数变化 / 沪深港通持股变化 等
@@ -34,8 +34,9 @@ class CandidatePoolTool(BaseTool):
 
     name = "candidate_pool"
     description = (
-        "生成 8.1 打分表的每日候选股列表（≤ 40 只）："
-        "龙虎榜机构净买 top 20 + 股票回购实施中 top 10 + 连续下跌股 top 10，合并去重"
+        "生成 8.1 选股信号判定的每日候选股列表（≤ 65 只）："
+        "龙虎榜机构净买 top 30 + 股票回购 top 15 + 连续下跌 top 20，合并去重。"
+        "优先用 strategy_scan 一键执行；本工具用于 fallback 场景。"
     )
 
     tools = [
@@ -76,7 +77,7 @@ class CandidatePoolTool(BaseTool):
                 "institutional_stocks": "龙虎榜候选（symbol/name/net_buy_yuan）",
                 "repurchase_stocks": "回购候选（symbol/name/repurchased_yuan/progress）",
                 "lxxd_stocks": "连续下跌候选（symbol/name/decline_days/decline_pct/industry）",
-                "symbols": "去重合并后的股票代码列表（供下游遍历打分）",
+                "symbols": "去重合并后的股票代码列表（供下游逐只做信号判定）",
                 "sources_by_symbol": "{symbol: [sources]} — 每只命中的来源列表（institutional/repurchase/lxxd），可同时在多源命中",
                 "s_lhb_hit_symbols": "近 lookback_days 日所有在龙虎榜的 symbol 全集；候选若在此列表 → s_lhb=1（无需再调 longhu_stock_detail）",
             },
