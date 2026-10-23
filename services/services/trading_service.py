@@ -439,9 +439,10 @@ class TradingService:
                 from sqlalchemy.orm import sessionmaker
                 from src.agents.trading_agent.database.models import (
                     Decision, OrderStatus, RiskValidation,
-                    PnlSnapshot, PnlPosition, DailySummary,
+                    PnlSnapshot, PnlPosition, DailySummary, DailyMemo,
                 )
                 from src.agents.trading_agent.database.schedule_models import WakeupTask
+                from src.storage.agent_session import AgentSessionLog, AgentSessionEvent
                 engine = create_engine("sqlite:///data/trading_agent.sqlite")
                 Session = sessionmaker(bind=engine)
                 with Session() as session:
@@ -452,7 +453,8 @@ class TradingService:
                     else:
                         for model in [OrderStatus, RiskValidation,
                                       PnlPosition, PnlSnapshot, DailySummary,
-                                      Decision, WakeupTask]:
+                                      Decision, WakeupTask, DailyMemo,
+                                      AgentSessionEvent, AgentSessionLog]:
                             session.query(model).delete()
                     session.commit()
             return {"success": True}
