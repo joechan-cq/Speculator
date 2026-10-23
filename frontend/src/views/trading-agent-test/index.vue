@@ -14,7 +14,6 @@
       <div class="flex gap-1.5">
         <Button size="sm" variant="outline" @click="openDbViewer">数据库</Button>
         <Button size="sm" variant="outline" @click="clearData('logs')">清除日志</Button>
-        <Button size="sm" variant="outline" @click="clearData('decisions')">清除决策</Button>
         <Button size="sm" variant="destructive" @click="showResetDialog = true">重置 Agent</Button>
       </div>
 
