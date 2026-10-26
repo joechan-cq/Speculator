@@ -132,7 +132,7 @@
 2. **熊市例外**：若 memo 显示 `market_state=bear` → 走 8.2 对冲选股（不调用 `strategy_scan`）
 
 **结果判断：**
-- `strategy_scan` 返回命中 → **钻石命中全建**（受仓位上限约束，超限按来源权重排序取前 N 只）、**短持命中仅建 1 只**（按 `snapshot.cum_pct_5d` 升序 + 过滤 ≤-10% 取第一），详见 a_share_strategy.md 8.1「命中处理」
+- `strategy_scan` 返回命中 → **钻石命中全建**（受仓位上限约束，超限按来源权重排序取前 N 只）、**短持命中仅建 1 只**（过滤 `snapshot.close_over_high20d < 0.9` 后按 `snapshot.rsi14` 降序取第一），详见 a_share_strategy.md 8.1「命中处理」
 - `diamond_hits` 和 `short_hits` 都为空**且**当前持仓也无加仓机会（持仓未命中 `strategy_scan` 的入场规则）→ **按兜底优先级触发**（避险 → 抄底 → WAKEUP）
 - 兜底全部无标的 → 调用 submit_decision（WAKEUP，30–60 分钟后）
 
