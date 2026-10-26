@@ -325,8 +325,7 @@ candidate_pool_get(institutional_n=50, repurchase_n=30, lxxd_n=40)
 
 **LLM 使用节奏**：**调一次 `strategy_scan` 拿到 `diamond_hits` 和 `short_hits` → 直接决策下单**。
 - 两档都没命中（diamond_hits + short_hits 都是空数组）→ 空仓等下一日
-- 命中 1 只 → 直接下单
-- 命中 >1 只 → 按钻石>短持排序，当会话建仓 1 单 + 写 memo 剩余排队（见下方分批处理规则）
+- 命中处理规则见下方「命中处理」
 
 **每日选股时机：仅 11:00（±15 min）** —— 一天只扫一次。
 
@@ -334,14 +333,14 @@ candidate_pool_get(institutional_n=50, repurchase_n=30, lxxd_n=40)
 - 11:00 已过早盘情绪高峰，日线数据（RSI、MACD、换手率等）趋于稳定
 - 同一股票同一自然日**只建仓一次**（11:00 扫一次就定），后续时段不再重新评估建仓
 
-**命中 > 1 只时的分批处理（每会话只建 1 单）：**
+**命中处理：**
 
-- 11:00 扫描后，按优先级排序：**钻石 > 短持**；同档内按候选池来源权重（龙虎榜 > 回购 > 连跌）
-- **本次会话只建 1 单**（排名第一的标的）
-- 剩余待执行标的 `daily_memo_write_memo(validity='today_and_tomorrow', content='待执行建仓队列：<symbol1 名称 档位>,<symbol2 名称 档位>,...')`
-- `submit_decision(action="WAKEUP", next_check_time="5 分钟后")` 快速唤醒
-- 下一会话：**读 memo → 直接建 1 单**（不重新验证信号，队列已在 11:00 统一判定）→ 仍有剩余再写回 memo + 5 分钟唤醒
+- **钻石命中**：`diamond_hits` 中的**全部标的**都建仓（受第十章仓位上限约束，命中数×单笔仓位不超过总仓位上限时全建；超限则按候选池来源权重**龙虎榜 > 回购 > 连跌**排序取前 N 只）
+- **短持命中**：只建 1 只，按**近 5 日累计涨跌幅 `snapshot.cum_pct_5d` 升序**（浅回调优先）且 `cum_pct_5d > -10`（过滤深跌）取第一；若全部命中都 ≤ -10% 则按 `cum_pct_5d` 升序取第一（回测 258 日 207 次样本：该排序 T+3 胜率 57.6% / 收益 0.24%，优于来源权重 50.2% / 0.10%）
+- **同时命中钻石+短持**：先全建钻石，剩余仓位额度充足再建 1 只短持
+- **分批执行**：首次会话建完后，剩余待执行标的 `daily_memo_write_memo(validity='today_and_tomorrow', content='待执行建仓队列：<symbol1>,<symbol2>,...')` → `submit_decision(action="WAKEUP", next_check_time="5 分钟后")`；下一会话读 memo → 直接下单，不重新验证信号
 - **截止 14:00**：之后未执行完的放弃，次日重新 11:00 扫描即可
+- **单会话决策数上限**：遵守第十章「每次会话最多 3 个 BUY 或 SELL 决策」
 
 **一票否决规则定义**（下方规则**由 `strategy_scan` 内部自动执行**，LLM 走正常流程无需手动检查；仅在手动 fallback 到 `candidate_pool_get` 时才需要逐条验证）：
 
