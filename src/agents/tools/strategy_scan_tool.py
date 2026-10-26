@@ -229,6 +229,13 @@ class StrategyScanTool(BaseTool):
                 snap["turnover_rate_pct"] = round(float(kline_stats["turnover_rate_latest"]), 2)
             if kline_stats.get("cum_pct_5d") is not None:
                 snap["cum_pct_5d"] = round(float(kline_stats["cum_pct_5d"]), 2)
+            # close/高20日 比值：短持 top1 排序用（<0.9 过滤高位股）
+            hi20 = kline_stats.get("highest_20d")
+            if hi20 and snap.get("close"):
+                try:
+                    snap["close_over_high20d"] = round(float(snap["close"]) / float(hi20), 3)
+                except Exception:
+                    pass
         if pe_pct:
             if pe_pct.get("current_pe") is not None:
                 snap["pe_ttm"] = pe_pct["current_pe"]
