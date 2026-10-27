@@ -86,6 +86,7 @@ function Cleanup {
     Find-ProcessByCommandLine "uvicorn.*services.api.app" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Find-ProcessByCommandLine "vite" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Find-ProcessByCommandLine "celery.*worker" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "celery.*beat" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
     # Celery multiprocessing.spawn 子进程（命令行不含 "celery"，通过父进程 PID 清理）
     if ($workerPid -ne 0) {
@@ -149,6 +150,22 @@ $WorkerArgs = @(
 $script:WorkerProc = Start-Process -FilePath "celery" -ArgumentList $WorkerArgs -PassThru -NoNewWindow
 Write-Host "✅ Worker 已启动 (PID: $($script:WorkerProc.Id), 池：solo, 队列：collector,sentiment,predictor)" -ForegroundColor Green
 Write-Host "   日志文件：$WorkerLogFile" -ForegroundColor Gray
+Write-Host ""
+
+Start-Sleep -Seconds 2
+
+# ── 启动 Celery Beat（定时调度器，发 beat_schedule 里的任务到队列）──
+Write-Host "⏰ 启动 Celery Beat..." -ForegroundColor Cyan
+$BeatLogFile = Join-Path $LogDir "celery-beat.log"
+$BeatArgs = @(
+    "-A", "services.celery_config",
+    "beat",
+    "--loglevel=info",
+    "-f", $BeatLogFile
+)
+$script:BeatProc = Start-Process -FilePath "celery" -ArgumentList $BeatArgs -PassThru -NoNewWindow
+Write-Host "✅ Beat 已启动 (PID: $($script:BeatProc.Id))" -ForegroundColor Green
+Write-Host "   日志文件：$BeatLogFile" -ForegroundColor Gray
 Write-Host ""
 
 Start-Sleep -Seconds 2
