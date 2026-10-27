@@ -127,6 +127,7 @@ if ($Confirm -match "^[Yy]$") {
     Find-ProcessByCommandLine "uvicorn.*services.api.app" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Find-ProcessByCommandLine "vite.*frontend" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     Find-ProcessByCommandLine "celery.*worker" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Find-ProcessByCommandLine "celery.*beat" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
     # Celery 用 multiprocessing.spawn 衍生子进程，命令行不含 "celery"，需单独清理
     if ($MainWorkerId) {

@@ -65,10 +65,10 @@ celery_app.conf.update(
     
     # 定时任务配置（Beat）
     beat_schedule={
-        # 每个交易日盘后 15:35 统一行情数据更新（串行 kline → valuation → block_trade）
+        # 每个交易日盘后 16:00 统一行情数据更新（串行 kline → valuation → block_trade）
         'market-data-daily-update': {
             'task': 'src.market_data.market_data_updater_task.update_all_market_data',
-            'schedule': crontab(hour=15, minute=35, day_of_week='mon-fri'),
+            'schedule': crontab(hour=16, minute=0, day_of_week='mon-fri'),
         },
     },
 )
