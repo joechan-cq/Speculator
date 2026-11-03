@@ -220,6 +220,54 @@
       </div>
     </div>
 
+    <!-- 定时任务配置 -->
+    <div v-if="activeTab === 'scheduler'" class="space-y-4">
+      <div class="p-3 bg-primary/5 text-primary rounded-md text-sm border border-primary/20">
+        配置盘后行情数据自动更新（kline / valuation / block_trade 串行执行）。保存后会自动重启 Celery Beat 生效。
+      </div>
+
+      <Card>
+        <div class="p-5 space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h3 class="font-medium">市场数据定时更新</h3>
+              <p class="text-xs text-muted-foreground mt-0.5">固定周一到周五触发</p>
+            </div>
+            <label class="inline-flex items-center cursor-pointer gap-2">
+              <input type="checkbox" v-model="scheduler.enabled" class="w-4 h-4" />
+              <span class="text-sm">{{ scheduler.enabled ? '已启用' : '已禁用' }}</span>
+            </label>
+          </div>
+
+          <div class="border-t border-border my-2"></div>
+
+          <div class="space-y-2" :class="scheduler.enabled ? '' : 'opacity-50 pointer-events-none'">
+            <Label>触发时间（北京时间）</Label>
+            <div class="flex items-center gap-2">
+              <input type="number" v-model.number="scheduler.hour" min="0" max="23"
+                class="h-9 w-20 rounded-md border border-input bg-background px-3 text-sm text-center" />
+              <span class="text-sm text-muted-foreground">时</span>
+              <input type="number" v-model.number="scheduler.minute" min="0" max="59"
+                class="h-9 w-20 rounded-md border border-input bg-background px-3 text-sm text-center" />
+              <span class="text-sm text-muted-foreground">分</span>
+            </div>
+            <p class="text-xs text-muted-foreground">A 股 15:00 收盘，建议 15:30 之后触发以保证东财/akshare 数据已稳定</p>
+          </div>
+
+          <div class="border-t border-border my-2"></div>
+
+          <div class="flex items-center justify-between">
+            <div class="text-xs text-muted-foreground">
+              当前 Beat 进程 PID：
+              <span v-if="scheduler.beat_pids && scheduler.beat_pids.length" class="font-mono">{{ scheduler.beat_pids.join(', ') }}</span>
+              <span v-else class="text-destructive">未运行</span>
+            </div>
+            <Button @click="saveScheduler" :loading="scheduler.saving">保存并重启 Beat</Button>
+          </div>
+        </div>
+      </Card>
+    </div>
+
     <!-- Disabled tabs -->
     <div v-if="activeTab === 'collector' || activeTab === 'predictor'" class="flex flex-col items-center justify-center py-20 text-muted-foreground">
       <Settings class="w-8 h-8 mb-3 opacity-20" />
@@ -362,6 +410,7 @@ const navGroups = [
     label: '系统',
     items: [
       { key: 'system_config', label: '系统配置' },
+      { key: 'scheduler', label: '定时任务' },
       { key: 'collector', label: '数据采集' },
       { key: 'predictor', label: '预测模型' },
       { key: 'notification', label: '系统通知' },
@@ -564,6 +613,42 @@ const saveConfig = async (row) => {
   } finally { row.saving = false }
 }
 
+// ── 定时任务配置 ──────────────────────────────────────────────
+const scheduler = reactive({
+  enabled: true, hour: 19, minute: 0, beat_pids: [], saving: false, loaded: false,
+})
+
+async function loadScheduler() {
+  try {
+    const r = await request({ url: '/scheduler/data-fetch', method: 'get' })
+    scheduler.enabled = r.enabled
+    scheduler.hour = r.hour
+    scheduler.minute = r.minute
+    scheduler.beat_pids = r.beat_pids || []
+    scheduler.loaded = true
+  } catch (e) {
+    toast({ title: '加载定时任务配置失败', variant: 'destructive' })
+  }
+}
+
+async function saveScheduler() {
+  scheduler.saving = true
+  try {
+    const r = await request({
+      url: '/scheduler/data-fetch', method: 'put',
+      data: { enabled: scheduler.enabled, hour: scheduler.hour, minute: scheduler.minute },
+    })
+    if (r.ok) {
+      scheduler.beat_pids = r.restart?.new_pid ? [r.restart.new_pid] : []
+      toast({ title: r.restart?.ok ? `已保存，Beat 已重启 (PID ${r.restart.new_pid})` : '已保存，但 Beat 重启失败，请手动检查' })
+    } else {
+      toast({ title: '保存失败', variant: 'destructive' })
+    }
+  } catch (e) {
+    toast({ title: '保存失败：' + (e?.detail || e?.message || e), variant: 'destructive' })
+  } finally { scheduler.saving = false }
+}
+
 // ── 微信通知绑定 ──────────────────────────────────────────────
 const wechat = reactive({
   bound: false, admin_user_id: '', enabled: false,
@@ -633,5 +718,5 @@ const sendTestMessage = async () => {
   }
 }
 
-onMounted(() => { loadConfig(); loadSystemConfigs(); loadWechatStatus() })
+onMounted(() => { loadConfig(); loadSystemConfigs(); loadWechatStatus(); loadScheduler() })
 </script>
