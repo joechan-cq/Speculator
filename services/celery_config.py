@@ -16,6 +16,24 @@ from src.monitor.logger import services_logger
 
 config = get_config()
 
+
+def _build_beat_schedule() -> dict:
+    """从 config.yaml 的 scheduler 段构建 beat_schedule；enabled=false 则返回空。"""
+    md = config.get('scheduler.market_data_update', {}) or {}
+    if not md.get('enabled', True):
+        services_logger.info("[beat] market_data_update 已禁用，跳过定时注册")
+        return {}
+    hour = int(md.get('hour', 19))
+    minute = int(md.get('minute', 0))
+    services_logger.info(f"[beat] market_data_update 已注册：周一至周五 {hour:02d}:{minute:02d}")
+    return {
+        'market-data-daily-update': {
+            'task': 'src.market_data.market_data_updater_task.update_all_market_data',
+            'schedule': crontab(hour=hour, minute=minute, day_of_week='mon-fri'),
+        },
+    }
+
+
 # Celery 配置
 celery_app = Celery(
     'speculator',
@@ -63,14 +81,8 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,  # 每个 worker 一次只取一个任务
     worker_max_tasks_per_child=1000,  # 每个 worker 处理 1000 个任务后重启
     
-    # 定时任务配置（Beat）
-    beat_schedule={
-        # 每个交易日盘后 16:00 统一行情数据更新（串行 kline → valuation → block_trade）
-        'market-data-daily-update': {
-            'task': 'src.market_data.market_data_updater_task.update_all_market_data',
-            'schedule': crontab(hour=16, minute=0, day_of_week='mon-fri'),
-        },
-    },
+    # 定时任务配置（Beat）——从 config.yaml 的 scheduler 段读取，支持前端修改+重启生效
+    beat_schedule=_build_beat_schedule(),
 )
 
 # 不再自动发现 services.tasks 中的任务
