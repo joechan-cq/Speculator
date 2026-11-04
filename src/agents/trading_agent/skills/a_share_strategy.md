@@ -222,9 +222,9 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 > **字段来源说明**：`close`、`volume` = `market_data_kline` 返回的 `data[-1].close` / `data[-1].volume`；`ma5/ma10/ma20/avg_volume_20d/macd/latest_candle` 等统计字段 = `kline_stats.<字段>`（工具已算好）。
 
-#### 信号定义表（每条独立评估，命中/不命中）
+#### 信号定义表（供 strategy_scan 内部对照，LLM 不需手动检查）
 
-**本表只定义每条信号是否命中，不作累计加分**（入场规则见下方"8.1 入场规则：双档并行"）。
+> **本表仅记录 strategy_scan 内部使用的信号定义，LLM 直接读 `diamond_hits` / `short_hits` 下单即可**。只在手动 fallback 到 `candidate_pool_get` 的调试场景下需要对照。
 
 | 信号 | 命中条件 | 字段 |
 |------|---------|------|
@@ -235,12 +235,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 | **s_div**（股息率）| `valuation_dividend_yield(symbol)` > 3 | 价值风格 |
 | **s_pat**（K 线形态）| `kline_stats.candle_pattern` 命中 `hammer` 或 `bullish_engulfing` | 反转形态 |
 
-**反向过滤（直接否决，不作入场依据）：**
-- `valuation_pe_percentile > 80`（极度高估）→ 跳过
-- `kline_stats.turnover_rate_latest > 15`（换手过热）→ 跳过
-- 龙虎榜同一机构/游资次日出现卖出席位（一日游炒作）→ 跳过
-
-**前置资格筛选（不参与信号判定）：** 非 ST；若 `market_data_margin_data(symbol)` 的 `margin_ratio > 8%`（高杠杆），**跳过**该股。
+反向过滤 / 一票否决规则统一下移到「一票否决规则定义」小节，由 `strategy_scan` 内部自动执行。
 
 #### 8.1 入场规则：双档并行
 
@@ -303,17 +298,13 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 ```
 
 **脚本内部已完成**：
-- 65 候选抓取 + 7 信号判定（s_lhb/s_val/s_macd/s_rsi/s_div/s_pat/s_tov）
+- 120 候选抓取（50 龙虎榜 + 30 回购 + 40 连跌）+ 6 信号判定（s_lhb/s_val/s_macd/s_rsi/s_div/s_pat）
 - 一票否决检查（ST / 低流动性 / 当日涨停 / 5 日累涨 >20 / 换手率 >20 / 低价股）
 - 按 8.1 入场规则分类（钻石 ∨ 短持；同时命中按钻石）
 
 **LLM 直接读 diamond_hits / short_hits 下单**，无需再查任何工具。每条 hit 已带 snapshot（close/rsi14/macd/pe_ttm/pe_percentile_36m/dividend_yield_pct 等）。
 
-**fallback（高级用法，不常用）**：若需手动调整信号阈值或调试，可降级调 `candidate_pool_get`：
-```
-candidate_pool_get(institutional_n=50, repurchase_n=30, lxxd_n=40)
-# 返回 symbols + sources_by_symbol + s_lhb_hit_symbols（内含 s_lhb 判定集合）
-```
+**fallback（调试场景，LLM 不主动使用）**：仅当 `strategy_scan` 异常或需调试信号阈值时才降级调 `candidate_pool_get`，拿到候选池 symbols 后 LLM 需自行按本节信号定义表逐条判定。
 
 **候选源（多源合并去重）**：
 
@@ -804,7 +795,8 @@ candidate_pool_get(institutional_n=50, repurchase_n=30, lxxd_n=40)
 | **大盘（沪指）日内涨跌幅达 ±3%** | **立即重判市场状态（见第七章"日内重判"），追加新 memo 后再进入常规决策** |
 | 有盘后止盈止损计划，当前距收盘 > 10 分钟 | **14:50**（收盘前确认走势，再决定是否盘后申报） |
 | 有盘后止盈止损计划，当前距收盘 ≤ 10 分钟 | **15:05**（直接进入盘后时段执行） |
-| 无盘后操作需求，距收盘 ≤ 20 分钟（14:40 后） | 次日 10:45 |
+| 无盘后操作需求，距收盘 ≤ 20 分钟（14:40 后）**且当日 11:00 已有命中** | 次日 10:45 |
+| 无盘后操作需求，距收盘 ≤ 20 分钟（14:40 后）**且当日 11:00 完全无命中** | **15:05 补扫** |
 
 **禁止：** 盘中时间内直接设置次日唤醒（除非 14:30 后且确认无盘后操作需求）。
 
