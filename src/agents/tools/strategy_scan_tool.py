@@ -57,10 +57,11 @@ class StrategyScanTool(BaseTool):
             {
                 "date": "扫描基准日期",
                 "diamond_hits": "钻石命中（T+5-T+10 窗口）：list of {symbol, name, signals, snapshot, rationale}",
-                "short_hits": "短持命中（T+3-T+5 窗口）：同结构",
+                "short_hits_deep": "⭐ 短持深度子集（RSI14<26 深度超卖，按 RSI 升序）——LLM 入场用这个，非空则全建、受仓位上限约束",
+                "short_hits": "短持全集（RSI14<40，仅供调试参考，入场不要用）",
                 "vetoed": "被一票否决的候选：list of {symbol, name, reason}",
                 "no_signal": "候选池里既不命中钻石也不命中短持的 symbol 列表",
-                "stats": "本次扫描统计：candidate_total/diamond/short/vetoed/no_signal/elapsed_sec",
+                "stats": "本次扫描统计：candidate_total/diamond/short_deep/short/vetoed/no_signal/elapsed_sec",
             },
         ),
     ]
@@ -374,16 +375,28 @@ class StrategyScanTool(BaseTool):
             }
             (diamond_hits if rule == "diamond" else short_hits).append(hit)
 
+        # 短持深度子集：RSI14 < 26（回测验证最优 T+5 胜率 63.2% / 收益 1.03%）
+        # LLM 入场只看 short_hits_deep，short_hits 保留全集供调试/参考
+        short_hits_deep = [
+            h for h in short_hits
+            if (h.get("snapshot") or {}).get("rsi14") is not None
+            and h["snapshot"]["rsi14"] < 26
+        ]
+        # 命中数超仓位上限时按 RSI 升序（最超卖优先）
+        short_hits_deep.sort(key=lambda h: h["snapshot"]["rsi14"])
+
         elapsed = _time.time() - t0
         result = {
             "date": pool.get("date") or datetime.now().strftime("%Y%m%d"),
             "diamond_hits": diamond_hits,
-            "short_hits": short_hits,
+            "short_hits_deep": short_hits_deep,  # ⭐ LLM 入场用这个
+            "short_hits": short_hits,            # 全集（供调试参考）
             "vetoed": vetoed,
             "no_signal": no_signal,
             "stats": {
                 "candidate_total": len(candidates),
                 "diamond": len(diamond_hits),
+                "short_deep": len(short_hits_deep),
                 "short": len(short_hits),
                 "vetoed": len(vetoed),
                 "no_signal": len(no_signal),
@@ -392,7 +405,7 @@ class StrategyScanTool(BaseTool):
         }
         logger.info(
             f"[strategy_scan] 候选 {len(candidates)} → "
-            f"钻石 {len(diamond_hits)} + 短持 {len(short_hits)} + "
+            f"钻石 {len(diamond_hits)} + 短持深度 {len(short_hits_deep)}(全集 {len(short_hits)}) + "
             f"否决 {len(vetoed)} + 无信号 {len(no_signal)}，耗时 {elapsed:.1f}s"
         )
         return result
