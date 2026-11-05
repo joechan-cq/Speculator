@@ -338,10 +338,10 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 **命中处理：**
 
 - **钻石命中**：`diamond_hits` 中的**全部标的**都建仓（受第十章仓位上限约束，命中数×单笔仓位不超过总仓位上限时全建；超限则按候选池来源权重**龙虎榜 > 回购 > 连跌**排序取前 N 只）
-- **短持命中**：只建 1 只，排序规则：
-  1. 过滤 `snapshot.close_over_high20d < 0.9`（股价距 20 日高点 >10%，避开高位震荡/假突破）；若过滤后为空则跳过过滤
-  2. 按 `snapshot.rsi14` **降序**取第一（在超卖集合中挑 RSI 相对最高的——意味着刚开始反弹，均值回归入场时机最佳）
-- **同时命中钻石+短持**：先全建钻石，剩余仓位额度充足再建 1 只短持
+- **短持命中**：直接读 `short_hits_deep`（strategy_scan 内部已筛 `rsi14 < 26` 且按 RSI 升序），**对子集全部建仓**：
+  - `short_hits_deep` 非空 → 全建，受第十章仓位上限约束；若命中数 × 单笔仓位超过总上限，取列表前 N 只（已按 RSI 升序，最超卖优先）
+  - `short_hits_deep` 为空 → **当日跳过短持建仓**（禁止用 `short_hits` 全集降级）
+- **同时命中钻石+短持**：先全建钻石，剩余仓位额度充足再按上述规则建短持
 - **分批执行**：首次会话建完后，剩余待执行标的 `daily_memo_write_memo(validity='today_and_tomorrow', content='待执行建仓队列：<symbol1>,<symbol2>,...')` → `submit_decision(action="WAKEUP", next_check_time="5 分钟后")`；下一会话读 memo → 直接下单，不重新验证信号
 - **截止 14:00**：之后未执行完的放弃，次日重新 11:00 扫描即可
 - **单会话决策数上限**：遵守第十章「每次会话最多 3 个 BUY 或 SELL 决策」
