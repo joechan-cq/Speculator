@@ -1,6 +1,6 @@
 # Speculator
 
-基于 AI 的 A 股量化交易平台，整合新闻情绪分析、K 线预测与 Android 设备自动化交易。
+基于 AI 的 A 股量化交易平台，整合新闻情绪分析、K 线预测、Agent 决策与 Android 设备自动化交易。
 
 ## 快速开始
 
@@ -12,7 +12,8 @@ pip install -r requirements.txt
 cd frontend && npm install && cd ..
 
 # 启动所有服务（需要 Redis 已运行）
-./scripts/start-all.sh
+./scripts/start-all.sh      # macOS/Linux
+./scripts/win-start-all.ps1 # Windows
 ```
 
 访问地址：
@@ -30,64 +31,74 @@ cd frontend && npm install && cd ..
 | 新闻采集 | 定时采集个股/板块/市场新闻，支持任务配置管理 |
 | 情绪分析 | 调用 LLM 对新闻打情绪标签（正面/中性/负面）和评分 |
 | 市场数据 | 统一封装 AKShare，支持 K 线/财报/行业/资金流等数据 |
+| 行情数据仓 | 本地 parquet 分层存储 kline/valuation/block_trade，盘后 Celery Beat 自动落地 |
 | K 线预测 | 基于 Kronos 时序模型预测未来价格走势 |
 | AI 智能体 | ReAct 框架，支持日报生成、个股分析、自动交易三种 Agent |
 | 自动交易 | 通过 ADB 控制 Android 设备实现可视化交易操作 |
 | 系统监控 | 实时监控服务状态、任务队列、CPU/内存/磁盘 |
+| 定时任务 | Celery Beat 调度盘后行情更新，前端可配置时间/开关（热重启 Beat 生效）|
 | Web 管理 | Vue 3 前端，管理所有模块的启停、配置与数据查看 |
 
 ---
 
-## 文档目录
+## 交易策略
 
-所有文档统一维护于 [`docs/`](docs/)：
+详见 [`src/agents/trading_agent/skills/a_share_strategy.md`](src/agents/trading_agent/skills/a_share_strategy.md)
+
+---
+
+## 回测结果
+
+数据范围 **20240903 → 20261023**（515 交易日 ≈ 26 个月），覆盖 2024Q4 慢牛起点到 2026Q3 高位震荡。
+
+### 当前策略表现（close→close 死持口径）
+
+#### 钻石（n=417）
+
+| 窗口 | 胜率 | 平均收益 | 盈亏比 |
+|---|---|---|---|
+| T+5 | 52.0% | +1.31% | 1.51 |
+| **T+10** | **57.9%** | **+3.20%** | **1.66** |
+
+#### 短持 RSI<26（n=646）
+
+| 窗口 | 胜率 | 平均收益 | 盈亏比 |
+|---|---|---|---|
+| T+3 | 61.0% | +0.85% | 1.40 |
+| **T+5** | **63.6%** | **+1.48%** | **1.61** |
+| **G 阶梯退出**（甜区 1-5% 持 T+5）| 58.4% | +1.19% | **1.87** |
+
+### 实战预估
+- 总建仓数：**948 笔**（钻石 391 + 短持 RSI<26 557）
+- 月均 ~41 笔，日均 ~2 笔
+- 钻石触发：**30%** 的日子（日均 0.86 只）
+- 短持触发：**47%** 的日子（日均 1.22 只）
+
+---
+
+## 文档目录
 
 - [系统架构](docs/architecture.md) — 模块结构、技术栈、数据流
 - [AI 智能体](docs/agents.md) — Agent 框架、工具列表、交易 Agent 详解
 - [API 参考](docs/api.md) — REST 接口与 WebSocket 事件
 - [开发指南](docs/development.md) — 前后端开发环境配置
 - [配置参考](config/README.md) — config.yaml 所有配置项说明
-- [回测数据仓](backtest_data/README.md) — 回测系统的数据仓字段与来源说明
-
----
-
-## 回测
-
-验证 `src/agents/trading_agent/skills/a_share_strategy.md` 第 8.1 节打分制的入场信号 alpha。
-数据仓在 `回测数据仓` 目录下，已拆成多个压缩卷，解压后项目中有 `backtest_data/` 目录即可进行回测。
-
-### 执行
-
-```bash
-# 全窗口回测（91 交易日 × ~3200 主板股，Kronos 条件推理），约 2 小时
-nohup python -m src.backtest.scorer.full_window > /tmp/bt_full.log 2>&1 &
-
-# 跑完后生成报表（秒级）
-python -m src.backtest.report.run_all
-```
-
-单天调试：`python -m src.backtest.scorer.single_day 20260710`
-
-### 产出
-
-- 每日打分明细：`backtest_data/results/scores/YYYYMMDD.parquet`
-- 报表（`backtest_data/results/report/`）
-  - `matrix.md` — 分数-收益矩阵 + 单调性检验
-  - `threshold_sweep.md` — 阈值敏感性扫描（找最优入场分数）
-  - `ablation.md` — 信号消融（每条打分信号的边际贡献）
+- [A 股策略](src/agents/trading_agent/skills/a_share_strategy.md) — 完整交易策略文档
 
 ---
 
 ## 技术栈
 
-**后端**：Python 3.10 · FastAPI · Celery · Redis · SQLAlchemy · SQLite
+**后端**：Python 3.11 · FastAPI · Celery · Redis · SQLAlchemy · SQLite · ruamel.yaml
 
 **前端**：Vue 3 · Vite · Tailwind CSS v4 · Radix Vue
 
 **AI/ML**：OpenAI-compatible LLM API · Kronos 时序模型 · AKShare
 
+**数据**：AKShare · Tushare（历史资金流）· 东财 `stock_value_em`（估值）
+
 ---
 
 ## 免责声明
 
-本项目仅供学习研究，不构成任何投资建议。自动化交易存在资金损失风险，请在模拟盘充分测试后使用。请遵守 AKShare 等数据源的使用条款。
+本项目仅供学习研究，不构成任何投资建议。自动化交易存在资金损失风险，请在模拟盘充分测试后使用。回测结果不代表未来收益。请遵守 AKShare、Tushare 等数据源的使用条款。
