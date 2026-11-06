@@ -156,11 +156,16 @@ Start-Sleep -Seconds 2
 
 # ── 启动 Celery Beat（定时调度器，发 beat_schedule 里的任务到队列）──
 Write-Host "⏰ 启动 Celery Beat..." -ForegroundColor Cyan
+# 启动前必清旧 schedule 状态文件（PersistentScheduler 会合并旧 entries，可能保留失效 crontab）
+Get-ChildItem -Path $PSScriptRoot/.. -Filter "celerybeat-schedule*" -Force -ErrorAction SilentlyContinue |
+    ForEach-Object { Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue }
+Write-Host "   已清理 celerybeat-schedule 持久化状态" -ForegroundColor Gray
 $BeatLogFile = Join-Path $LogDir "celery-beat.log"
 $BeatArgs = @(
     "-A", "services.celery_config",
     "beat",
     "--loglevel=info",
+    "-S", "celery.beat.Scheduler",   # 内存 Scheduler：不建 celerybeat-schedule 文件，避免旧 crontab 残留
     "-f", $BeatLogFile
 )
 $script:BeatProc = Start-Process -FilePath "celery" -ArgumentList $BeatArgs -PassThru -NoNewWindow

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 import psutil
-import yaml
+from ruamel.yaml import YAML
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
@@ -30,19 +30,26 @@ class MarketDataUpdateConfig(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 读写 config.yaml（只碰 scheduler 段，其他段原样保留）
+# 读写 config.yaml（只碰 scheduler 段，其他段 + 所有注释原样保留）
+# 用 ruamel.yaml（RoundTrip 模式），避免 PyYAML 的注释抹除问题
 # ---------------------------------------------------------------------------
+
+_yaml_rt = YAML()
+_yaml_rt.preserve_quotes = True
+# 不调 .indent()：让 ruamel 保留原文件的缩进风格（RoundTrip 模式默认行为）
+
 
 def _load_yaml() -> dict:
     if not CONFIG_YAML.exists():
         return {}
     with open(CONFIG_YAML, 'r', encoding='utf-8') as f:
-        return yaml.safe_load(f) or {}
+        data = _yaml_rt.load(f)
+    return data if data is not None else {}
 
 
 def _dump_yaml(data: dict) -> None:
     with open(CONFIG_YAML, 'w', encoding='utf-8') as f:
-        yaml.safe_dump(data, f, allow_unicode=True, sort_keys=False, default_flow_style=False)
+        _yaml_rt.dump(data, f)
 
 
 # ---------------------------------------------------------------------------
@@ -63,23 +70,28 @@ def _find_beat_pids() -> list[int]:
 
 
 def _kill_beat() -> int:
-    """杀死所有 Beat 进程，返回杀死数量。"""
+    """杀死所有 Beat 进程，返回**实际杀死**数量。"""
     pids = _find_beat_pids()
+    # 收集 Process 对象 + 发 terminate；中途 pid 已退出则忽略
+    procs: list[psutil.Process] = []
     for pid in pids:
         try:
             p = psutil.Process(pid)
             p.terminate()
-        except psutil.NoSuchProcess:
-            pass
+            procs.append(p)
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
     # 等待退出，最多 3 秒
-    gone, alive = psutil.wait_procs([psutil.Process(pid) for pid in pids if psutil.pid_exists(pid)],
-                                     timeout=3)
+    gone, alive = psutil.wait_procs(procs, timeout=3)
+    # 对仍存活的强制 kill
     for p in alive:
         try:
             p.kill()
-        except psutil.NoSuchProcess:
+            p.wait(timeout=1)
+            gone.append(p)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.TimeoutExpired):
             pass
-    return len(pids)
+    return len(gone)
 
 
 def _start_beat() -> Optional[int]:
@@ -93,8 +105,10 @@ def _start_beat() -> Optional[int]:
     """
     BEAT_LOG.parent.mkdir(parents=True, exist_ok=True)
     log_f = open(BEAT_LOG, 'a', encoding='utf-8', buffering=1)
+    # -S celery.beat.Scheduler 用内存调度器，不建 celerybeat-schedule 持久化文件
+    # 彻底杜绝「旧 crontab 幸存」污染（Beat 停机漏跑的任务不补跑，日度任务可接受）
     cmd = [sys.executable, '-m', 'celery', '-A', 'services.celery_config',
-           'beat', '--loglevel=info']
+           'beat', '--loglevel=info', '-S', 'celery.beat.Scheduler']
     try:
         popen_kwargs = dict(
             stdout=log_f, stderr=subprocess.STDOUT,
@@ -126,12 +140,33 @@ def _start_beat() -> Optional[int]:
         return None
 
 
+def _clean_beat_state() -> int:
+    """删 celerybeat-schedule 状态文件，避免 PersistentScheduler 加载旧 crontab。
+
+    Beat 启动时会合并持久化 entries 和 config 新 entries，旧 entry 可能"幸存"，
+    导致同一任务名在多个旧时间点同时触发。删文件 = 下次 Beat 从 config 干净加载。
+    """
+    removed = 0
+    for pat in ("celerybeat-schedule", "celerybeat-schedule.db",
+                "celerybeat-schedule.bak", "celerybeat-schedule.dat",
+                "celerybeat-schedule.dir"):
+        p = _PROJECT_ROOT / pat
+        if p.exists():
+            try:
+                p.unlink()
+                removed += 1
+            except Exception as e:
+                logger.warning(f"[scheduler] 删 {pat} 失败：{e}")
+    return removed
+
+
 def _restart_beat() -> dict:
-    """杀旧 + 启新，返回操作结果。"""
+    """杀旧 + 清状态 + 启新，返回操作结果。"""
     killed = _kill_beat()
     time.sleep(0.5)
+    cleaned = _clean_beat_state()
     new_pid = _start_beat()
-    return {"killed": killed, "new_pid": new_pid, "ok": new_pid is not None}
+    return {"killed": killed, "cleaned_state_files": cleaned, "new_pid": new_pid, "ok": new_pid is not None}
 
 
 # ---------------------------------------------------------------------------
