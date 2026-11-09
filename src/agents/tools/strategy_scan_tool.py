@@ -6,12 +6,12 @@
     → 对每只：读本地 kline + 本地 valuation
                 → 算 7 个信号（s_lhb/s_val/s_macd/s_rsi/s_div/s_pat/s_tov）
                 → 查一票否决（低流动性/亏损/涨停/5日累涨>20/换手率>20/ST）
-                → 按 8.1 入场规则分类
+                → 按 7.1 入场规则分类
     → 返回 {diamond_hits, short_hits, vetoed, no_signal}
 
 LLM 收到的直接是命中标的 + 必要字段，省掉 60-80% token。
 
-策略对应 `src/agents/trading_agent/skills/a_share_strategy.md` 8.1：
+策略对应 `src/agents/trading_agent/skills/a_share_strategy.md` 7.1：
 - 钻石：s_lhb & s_val & s_macd & s_rsi (T+5-T+10 窗口)
 - 短持：s_val & s_div & s_rsi (T+3-T+5 窗口)
 - 同时命中按钻石
@@ -34,12 +34,12 @@ class StrategyScanTool(BaseTool):
     策略扫描工具（一键选股）
 
     子工具：
-    - scan: 跑完 8.1 全流程，返回命中标的
+    - scan: 跑完 7.1 全流程，返回命中标的
     """
 
     name = "strategy_scan"
     description = (
-        "脚本内直接执行 8.1 入场规则（钻石+短持），返回已命中的标的和必要字段。"
+        "脚本内直接执行 7.1 入场规则（钻石+短持），返回已命中的标的和必要字段。"
         "省掉 LLM 对每只候选逐一调工具 + 判定的 token 消耗。"
     )
 
@@ -260,7 +260,7 @@ class StrategyScanTool(BaseTool):
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
         """
-        一键执行 8.1 全流程。
+        一键执行 7.1 全流程。
         """
         import time as _time
         t0 = _time.time()

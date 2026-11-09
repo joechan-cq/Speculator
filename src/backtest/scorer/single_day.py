@@ -35,7 +35,7 @@ def _get_kronos():
     return _kronos_predictor
 
 # ============================================================
-# 常量（严格对齐 a_share_strategy.md 第 8.1 节）
+# 常量（严格对齐 a_share_strategy.md 第 7.1 节）
 # ============================================================
 STRONG_SECTOR_INFLOW_YUAN = 1e8       # 1亿元
 STRONG_SECTOR_RANK = 5                # 排名前 5
@@ -384,7 +384,7 @@ def _score_macd_gc(stats: dict) -> int:
 
 
 def _score_rsi(stats: dict) -> int:
-    """RSI14 超卖 (<40) → +1。与 a_share_strategy.md 8.1 对齐。"""
+    """RSI14 超卖 (<40) → +1。与 a_share_strategy.md 7.1 对齐。"""
     if not stats:
         return 0
     rsi = stats.get("rsi14")
@@ -394,7 +394,7 @@ def _score_rsi(stats: dict) -> int:
 
 
 def _score_candle_pattern(stats: dict) -> int:
-    """命中锤子线 / 看涨吞没 → +1（反转形态确认）。与 a_share_strategy.md 8.1 对齐。"""
+    """命中锤子线 / 看涨吞没 → +1（反转形态确认）。与 a_share_strategy.md 7.1 对齐。"""
     if not stats:
         return 0
     return 1 if stats.get("candle_pattern") in ("hammer", "bullish_engulfing") else 0
@@ -547,7 +547,7 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         s_macd = _score_macd_gc(stats)
         s_rsi = _score_rsi(stats)
         s_pat = _score_candle_pattern(stats)
-        # 对齐 a_share_strategy.md 8.1：大宗交易活跃信号已从打分表移除（回测验证轻微有害）
+        # 对齐 a_share_strategy.md 7.1：大宗交易活跃信号已从打分表移除（回测验证轻微有害）
         total = s_lhb + s_val + s_tov + s_div + s_macd + s_rsi + s_pat
 
         # T+N 收益

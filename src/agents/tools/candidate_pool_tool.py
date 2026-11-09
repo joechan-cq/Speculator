@@ -1,10 +1,10 @@
 """Candidate Pool Tool
-候选池工具 - 生成 8.1 选股信号判定的每日候选股列表（≤ 65 只）
+候选池工具 - 生成 7.1 选股信号判定的每日候选股列表（≤ 65 只）
 
 **v10 版**：多源合并
 - 龙虎榜机构净买 top 20 —— 事件驱动 + 机构关注
 - 股票回购实施中金额 top 10 —— 管理层信心信号
-- 连续下跌股 top 20（stock_rank_lxxd_ths）—— 近似 RSI 超卖，命中 8.1 `s_rsi` 信号
+- 连续下跌股 top 20（stock_rank_lxxd_ths）—— 近似 RSI 超卖，命中 7.1 `s_rsi` 信号
 - 合并去重后 ≤ 40 只
 
 未来可扩展：股东户数变化 / 沪深港通持股变化 等
@@ -34,7 +34,7 @@ class CandidatePoolTool(BaseTool):
 
     name = "candidate_pool"
     description = (
-        "生成 8.1 选股信号判定的每日候选股列表（≤ 65 只）："
+        "生成 7.1 选股信号判定的每日候选股列表（≤ 65 只）："
         "龙虎榜机构净买 top 30 + 股票回购 top 15 + 连续下跌 top 20，合并去重。"
         "优先用 strategy_scan 一键执行；本工具用于 fallback 场景。"
     )
@@ -57,7 +57,7 @@ class CandidatePoolTool(BaseTool):
                 },
                 "lxxd_n": {
                     "type": "integer",
-                    "description": "连续下跌股取几只（近似 RSI 超卖，命中 8.1 s_rsi 信号）",
+                    "description": "连续下跌股取几只（近似 RSI 超卖，命中 7.1 s_rsi 信号）",
                     "default": 40,
                 },
                 "date": {

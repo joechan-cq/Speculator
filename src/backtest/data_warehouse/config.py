@@ -39,7 +39,7 @@ DIR_LHB_INST = WAREHOUSE_ROOT / "lhb_inst"
 
 # 大宗交易目录（东财 stock_dzjy_mrmx，按日分片；抓取按 10 日窗口 chunk）
 DIR_BLOCK_TRADE = WAREHOUSE_ROOT / "block_trade"
-# 大宗需要往前多拉 30 天 buffer（8.1 "近一月大宗活跃"）
+# 大宗需要往前多拉 30 天 buffer（7.1 "近一月大宗活跃"）
 BLOCK_TRADE_FETCH_START = "20240501"
 BLOCK_TRADE_FETCH_END = "20261104"
 BLOCK_TRADE_CHUNK_DAYS = 10
@@ -52,7 +52,7 @@ DIR_RESULTS_REPORT = WAREHOUSE_ROOT / "results" / "report"
 
 # 估值目录（tushare daily_basic 按日分片；含 pe/pe_ttm/pb/ps/换手率/总市值/流通市值）
 DIR_VALUATION = WAREHOUSE_ROOT / "valuation"
-# PE 需要 3 年历史窗口（策略 8.1 估值分位判定）；20230415 = 信号起始日往前 3 年
+# PE 需要 3 年历史窗口（策略 7.1 估值分位判定）；20230415 = 信号起始日往前 3 年
 VALUATION_FETCH_START = "20230415"
 VALUATION_FETCH_END = "20261104"
 
