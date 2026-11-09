@@ -95,6 +95,50 @@ class ValuationDataService:
             "_source": "local",
         }
 
+    def _pb_percentile_from_local(self, symbol: str, months: int) -> Optional[Dict[str, Any]]:
+        """从本地 valuation 缓存计算 PB 分位。"""
+        df = _load_local_valuation(symbol)
+        if df is None or "pb" not in df.columns:
+            return None
+        if len(df) < 60:
+            return None
+        window = df.tail(months * 21).copy()
+        pb_series = pd.to_numeric(window["pb"], errors="coerce").dropna()
+        pb_series = pb_series[pb_series > 0]
+        if len(pb_series) < 30:
+            return None
+        current_pb = float(pb_series.iloc[-1])
+        hist = pb_series.tolist()
+        percentile = sum(1 for pb in hist if pb < current_pb) / len(hist) * 100
+        return {
+            "current_pb": round(current_pb, 3),
+            "percentile": round(percentile, 2),
+            "_source": "local",
+        }
+
+    def calculate_pb_percentile(self, symbol: str, months: int = 36) -> Dict[str, Any]:
+        """计算当前 PB 在历史中的分位点（本地优先，失败返回空）。"""
+        local = self._pb_percentile_from_local(symbol, months)
+        if local is not None:
+            return local
+        # fallback: 现场拉取
+        try:
+            data = self.get_stock_pe_pb(symbol)
+            if not data:
+                return {}
+            hist = [float(r.get("市净率", 0) or 0) for r in data if r.get("市净率")]
+            hist = [v for v in hist if v > 0]
+            if not hist:
+                return {}
+            current_pb = hist[0]
+            # 取 months 个月窗口
+            hist_window = hist[:months * 21] if len(hist) > months * 21 else hist
+            percentile = sum(1 for pb in hist_window if pb < current_pb) / len(hist_window) * 100
+            return {"current_pb": round(current_pb, 3), "percentile": round(percentile, 2)}
+        except Exception as e:
+            logger.error(f"计算 PB 分位点失败：{e}")
+            return {}
+
     # 注：股息率不本地化（stock_value_em 不含 dv_ratio 字段）；get_dividend_yield 直接走原 akshare 路径。
     
     def get_stock_pe_pb(self, symbol: str) -> List[Dict[str, Any]]:

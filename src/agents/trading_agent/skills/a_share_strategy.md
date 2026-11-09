@@ -334,7 +334,7 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 **命中处理：**
 
 - **钻石命中**：`diamond_hits` 中的**全部标的**都建仓（受第九章仓位上限约束，命中数×单笔仓位不超过总仓位上限时全建；超限则按候选池来源权重**龙虎榜 > 回购 > 连跌**排序取前 N 只）
-- **短持命中**：直接读 `short_hits_deep`（strategy_scan 内部已筛 `rsi14 < 26` 且按 RSI 升序），**对子集全部建仓**：
+- **短持命中**：直接读 `short_hits_deep`（strategy_scan 内部已筛 `rsi14 < 26` **且排除 `pb_percentile_36m > 60` 的价值陷阱**，按 RSI 升序），**对子集全部建仓**：
   - `short_hits_deep` 非空 → 全建，受第九章仓位上限约束；若命中数 × 单笔仓位超过总上限，取列表前 N 只（已按 RSI 升序，最超卖优先）
   - `short_hits_deep` 为空 → **当日跳过短持建仓**（禁止用 `short_hits` 全集降级）
 - **同时命中钻石+短持**：先全建钻石，剩余仓位额度充足再按上述规则建短持
