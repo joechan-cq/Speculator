@@ -8,7 +8,7 @@
 - backtest_data/lhb_list/<YYYYMMDD>.parquet
 - backtest_data/lhb_inst/<YYYYMMDD>.parquet
 
-打分用途（8.1 龙虎榜机构档）：
+用途（7.1 龙虎榜机构档）：
 - 强触发：机构专用席位近 5 日**连续 ≥ 2 日**净买入
 - 弱触发：机构或沪深股通近 7 日出现在买入榜
 - 反向：同一机构/游资次日出现在卖出席位（一日游炒作）

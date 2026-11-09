@@ -48,7 +48,7 @@ def _build_report_md(df, matrix, mono, sweep_df, optimal, ab, meta: dict) -> str
     lines += [
         "# A 股入场信号回测报告",
         "",
-        "> 回测目的：验证 `a_share_strategy.md` 第 8.1 节打分制的**入场信号**是否有 alpha（超额收益）。",
+        "> 回测目的：验证 `a_share_strategy.md` 第 7.1 节打分制的**入场信号**是否有 alpha（超额收益）。",
         "> 方法：对每个 (股票, 交易日) 对算打分，按打分分组统计 T+3/5/10 前瞻收益，检验分数与收益的相关性。",
         "",
         "## 一、回测概览",
@@ -83,7 +83,7 @@ def _build_report_md(df, matrix, mono, sweep_df, optimal, ab, meta: dict) -> str
         "",
         "### 打分制",
         "",
-        "策略里 8.1 节的每条信号独立评估：强触发 +2 / 弱触发 +1 / 反向 -1 / 其他 0。**同一条信号只取一档，累计求和得总分**。",
+        "策略里 7.1 节的每条信号独立评估：强触发 +2 / 弱触发 +1 / 反向 -1 / 其他 0。**同一条信号只取一档，累计求和得总分**。",
         "",
         "详细每条信号的触发条件与代码实现见 `src/backtest/scorer/single_day.py`。",
         "",

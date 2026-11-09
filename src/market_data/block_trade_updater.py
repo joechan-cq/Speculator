@@ -1,7 +1,7 @@
 """大宗交易数据更新器（prod）—— 独立于回测基建。
 
 **只缓存"近一月活跃汇总榜"**（`ak.stock_dzjy_hygtj(symbol='近一月')`）：
-按股票维度统计上榜次数、溢折价、后续涨幅等，直接服务 8.1 一票否决
+按股票维度统计上榜次数、溢折价、后续涨幅等，直接服务 7.1 一票否决
 `discount_count ≥ 20 & premium_ratio < -5% & premium_count == 0`。
 
 存储：`data/market_data/block_trade/active_latest.parquet`（单文件，含"刷新时间"元字段）。
