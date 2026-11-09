@@ -102,8 +102,14 @@ MCP 配置在系统设置中管理，前端可查看各 MCP Server 状态。
 
 | 工具 | 说明 |
 |------|------|
-| `AndroidControlTool` | 截图、点击、滑动、输入文字 |
+| `AndroidAgentTool` | Flash 子 Agent 控制 Android（截图不进主 context） |
 | `TradeHistoryTool` | 查询历史交易记录（`trading_agent.sqlite`） |
+| `LonghuTool` | 龙虎榜日榜 / 单股明细 / 机构席位 |
+| `CandidatePoolTool` | 候选池：龙虎榜 + 回购 + 连跌 |
+| `StrategyScanTool` | 一键选股（钻石 / 短持 / 超卖），候选 + 信号 + 一票否决 + 入场规则分类 |
+| `DipbuyScanTool` | 7.3 抄底全主板本地扫描（cum20d<-15 + 大阳线 + PE<30，T-1 判定） |
+| `DailyMemoTool` | 日内备忘录读写（跨会话上下文） |
+| `SubmitDecisionTool` | 提交最终决策（BUY / SELL / CANCEL / WAKEUP） |
 
 ### 决策类型
 

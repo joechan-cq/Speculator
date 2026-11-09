@@ -197,6 +197,15 @@ class TradingAgent(BaseAnalystAgent):
         except Exception as e:
             logger.warning(f"添加 StrategyScanTool 失败：{e}")
 
+        # 添加 DipbuyScanTool（7.3 抄底全主板扫描）
+        try:
+            from ..tools.dipbuy_scan_tool import DipbuyScanTool
+            dipbuy_scan_tool = DipbuyScanTool()
+            merged_tools.append(dipbuy_scan_tool)
+            logger.debug("✅ 已添加 DipbuyScanTool 到 custom_tools")
+        except Exception as e:
+            logger.warning(f"添加 DipbuyScanTool 失败：{e}")
+
         # 添加 DailyMemoTool
         self.daily_memo_tool: Optional[DailyMemoTool] = None
         try:
