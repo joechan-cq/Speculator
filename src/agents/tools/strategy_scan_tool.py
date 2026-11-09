@@ -57,7 +57,7 @@ class StrategyScanTool(BaseTool):
             {
                 "date": "扫描基准日期",
                 "diamond_hits": "钻石命中（T+5-T+10 窗口）：list of {symbol, name, signals, snapshot, rationale}",
-                "short_hits_deep": "⭐ 短持深度子集（RSI14<26 深度超卖，按 RSI 升序）——LLM 入场用这个，非空则全建、受仓位上限约束",
+                "short_hits_deep": "⭐ 短持深度子集（RSI14<26 深度超卖 + 排除 PB 分位>60 价值陷阱，按 RSI 升序）——LLM 入场用这个，非空则全建、受仓位上限约束",
                 "short_hits": "短持全集（RSI14<40，仅供调试参考，入场不要用）",
                 "vetoed": "被一票否决的候选：list of {symbol, name, reason}",
                 "no_signal": "候选池里既不命中钻石也不命中短持的 symbol 列表",
@@ -213,6 +213,7 @@ class StrategyScanTool(BaseTool):
         kline_data: List[Dict[str, Any]],
         kline_stats: Dict[str, Any],
         pe_pct: Optional[Dict[str, Any]],
+        pb_pct: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         snap: Dict[str, Any] = {}
         if kline_data:
@@ -242,6 +243,11 @@ class StrategyScanTool(BaseTool):
                 snap["pe_ttm"] = pe_pct["current_pe"]
             if pe_pct.get("percentile") is not None:
                 snap["pe_percentile_36m"] = pe_pct["percentile"]
+        if pb_pct:
+            if pb_pct.get("current_pb") is not None:
+                snap["pb"] = pb_pct["current_pb"]
+            if pb_pct.get("percentile") is not None:
+                snap["pb_percentile_36m"] = pb_pct["percentile"]
         return snap
 
     @staticmethod
@@ -361,7 +367,15 @@ class StrategyScanTool(BaseTool):
                 no_signal.append(sym)
                 continue
 
-            snapshot = self._build_snapshot(kline_data, kline_stats, pe_pct)
+            # 短持命中才算 PB 分位（供价值陷阱过滤用；钻石不需要）
+            pb_pct = None
+            if rule == "short":
+                try:
+                    pb_pct = self.valuation_svc.calculate_pb_percentile(sym, months=36)
+                except Exception:
+                    pb_pct = None
+
+            snapshot = self._build_snapshot(kline_data, kline_stats, pe_pct, pb_pct)
             if dividend and dividend.get("dividend_yield_pct") is not None:
                 snapshot["dividend_yield_pct"] = dividend["dividend_yield_pct"]
 
@@ -375,13 +389,19 @@ class StrategyScanTool(BaseTool):
             }
             (diamond_hits if rule == "diamond" else short_hits).append(hit)
 
-        # 短持深度子集：RSI14 < 26（回测验证最优 T+5 胜率 63.2% / 收益 1.03%）
+        # 短持深度子集：RSI14 < 26（深度超卖）+ 排除 PB 分位>60（价值陷阱护栏）
         # LLM 入场只看 short_hits_deep，short_hits 保留全集供调试/参考
-        short_hits_deep = [
-            h for h in short_hits
-            if (h.get("snapshot") or {}).get("rsi14") is not None
-            and h["snapshot"]["rsi14"] < 26
-        ]
+        def _deep_ok(h: Dict[str, Any]) -> bool:
+            snap = h.get("snapshot") or {}
+            if snap.get("rsi14") is None or snap["rsi14"] >= 26:
+                return False
+            # PB 分位过滤：>60 属"价值陷阱"（低 PE 但高 PB，资产质量差），直接排除
+            pb_p = snap.get("pb_percentile_36m")
+            if pb_p is not None and pb_p > 60:
+                return False
+            return True
+
+        short_hits_deep = [h for h in short_hits if _deep_ok(h)]
         # 命中数超仓位上限时按 RSI 升序（最超卖优先）
         short_hits_deep.sort(key=lambda h: h["snapshot"]["rsi14"])
 
