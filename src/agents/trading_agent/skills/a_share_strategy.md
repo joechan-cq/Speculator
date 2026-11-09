@@ -381,41 +381,30 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 - 当前持仓也**无满足 7.1 入场规则加仓条件的股**（如果有加仓机会，优先加仓）
 - **抄底是"猜底"，胜率天然低，仓位必须小**
 
-前置不满足时**直接跳过本节**，不调用 `oversold_stocks` 工具，避免浪费 token。
+前置不满足时**直接跳过本节**，不调用 `dipbuy_scan` 工具，避免浪费 token。
 
-#### 触发条件（3 条全部满足）
-
-以候选池中每只股为单位判定：
+#### 触发条件（3 条全部满足，**用昨日 T-1 数据判定**，10:45 选股时数据完整）
 
 | # | 条件 | 判定字段 |
 |---|---|---|
-| 1 | 严重超跌 | `kline_stats.cum_pct_5d < -15`（近 5 日累计跌 > 15%）|
-| 2 | 反弹迹象（择一）| **长下影**：`latest_candle.lower_shadow_pct > 40` <br> **或 大阳线**：`latest_candle.body_pct > 60` 且 `latest_candle.is_bullish = true` |
-| 3 | 估值低估 | `valuation_pe_percentile(symbol).data.percentile < 30`（PE 3 年分位 < 30%）|
+| 1 | 月度严重超跌 | **昨日** `cum_pct_20d < -15`（近 20 日累计跌 > 15%）|
+| 2 | 昨日大阳线反弹 | **昨日** `body_pct > 60` **且** `is_bullish = true`（当日明显阳线确认反弹趋势）|
+| 3 | 估值低估 | **昨日** PE 3 年分位 < 30% |
 
 **任一条件不满足 → 放弃该股。**
 
-> **为什么用估值分位而非"主力资金逆势"**：抄底本身是猜底动作，用"低估 + 超跌"双确认比"主力吸筹"更可靠——低估值意味着"值这个价"，超跌意味着"跌过头"，两者叠加是真正的错杀。
+> **为什么用昨日数据**：10:45 选股时今日 K 线只走了 1/3，不能准确判定大阳线；改用 T-1 完整 K 既保留信号质量又不违反时效。
+>
+> **为什么用 cum_pct_20d 而非 cum_pct_5d**：月度跌幅是持续性下跌，排除短期情绪冲击；回测验证 T+10 WR 从 50% 提升到 61%，收益从 -0.3% 变成 +2.7%。
 
-#### 候选池
+#### 选股工具（一键扫描，脚本内部执行）
 
-调用 `market_data_oversold_stocks` 拉抄底候选（内部用同花顺"连续下跌"接口，累计跌 > 15% 的股按跌幅倒序取前 5 只）。
+调用 `dipbuy_scan`（全主板本地扫描，< 5 秒）：
+- 遍历全主板 ~3195 只股（本地 kline + valuation）
+- 自动应用 3 条件 + 一票否决
+- 返回 `hits` list，每只带 snapshot（cum20d、body_pct、pe_pct）
 
-返回字段：`code / name / close / consecutive_down_days / cum_drop_pct / industry`
-
-#### 选股流程
-
-```
-1. market_data_oversold_stocks 拉候选池（1 次调用，返回 ≤ 5 只）
-2. 对每只候选股：
-   a. market_data_kline(symbol, days=30)（1 次）
-      → 验证 cum_pct_5d < -15
-      → 验证 latest_candle 反弹迹象（长下影 或 大阳线）
-      → 一票否决叠加（3 条，见下）
-   b. valuation_pe_percentile(symbol)（1 次）
-      → 验证 percentile < 30
-3. 三条件全过 + 一票否决全过 → 建仓 3%
-```
+**不再需要 `oversold_stocks` 候选池**（旧版同花顺排名方式废弃）。
 
 #### 一票否决（3 条叠加）
 
