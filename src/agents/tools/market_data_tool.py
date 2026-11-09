@@ -420,7 +420,7 @@ class MarketDataTool(BaseTool):
         ),
         (
             "oversold_stocks",
-            "抄底候选股池：调用同花顺连续下跌接口(stock_rank_lxxd_ths)，筛出连续下跌累计跌幅 > 15% 的股票，按跌幅倒序取前 5 只。用于 11.4 抄底策略候选池。",
+            "抄底候选股池：调用同花顺连续下跌接口(stock_rank_lxxd_ths)，筛出连续下跌累计跌幅 > 15% 的股票，按跌幅倒序取前 5 只。用于 8.3 抄底策略候选池。",
             "get_oversold_stocks",
             {},
             {"count": "返回股票数（最多 5）", "stocks": "候选股列表（code/name/close/consecutive_down_days/cum_drop_pct/industry）"}
