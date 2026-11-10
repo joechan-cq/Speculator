@@ -17,7 +17,7 @@ import numpy as np
 
 SCORES_DIR = Path('backtest_data/results/scores')
 KLINE_DIR = Path('backtest_data/kline')
-HEDGE_WHITELIST = ['603993', '601899', '000975']
+HEDGE_WHITELIST = ['601899']  # 单票：601899 紫金矿业（bear 下窗口 AVG 中位最高、稳定性最佳）
 WINDOW = 10
 STEP = 5
 
@@ -98,15 +98,50 @@ def diamond_hits(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def short_deep_hits(df: pd.DataFrame) -> pd.DataFrame:
-    """短持深度版：s_val>=1 & s_div>=1 & s_rsi>=1 & rsi14<26 & pb_pct<=60 & !veto"""
-    if 'rsi14' not in df.columns or 'pb_percentile_36m' not in df.columns:
-        # 降级：无 rsi14/pb 字段时只用粗档
-        return df[(df['s_val'] >= 1) & (df['s_div'] >= 1) & (df['s_rsi'] >= 1) & df['veto'].isna()].copy()
+    """短持深度（优先级 #1）：s_val>=1 & s_div>=1 & s_rsi>=1 & rsi14<26 & pb_pct<=60 & !veto"""
     return df[
         (df['s_val'] >= 1) & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
         & (df['rsi14'] < 26) & (df['pb_percentile_36m'] <= 60)
         & df['veto'].isna()
     ].copy()
+
+
+def short_standard_hits(df: pd.DataFrame) -> pd.DataFrame:
+    """短持标准（优先级 #2）：s_val>=1 & s_div>=1 & s_rsi>=1 & 26<=rsi14<30 & pb_pct<=60 & !veto"""
+    return df[
+        (df['s_val'] >= 1) & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
+        & (df['rsi14'] >= 26) & (df['rsi14'] < 30) & (df['pb_percentile_36m'] <= 60)
+        & df['veto'].isna()
+    ].copy()
+
+
+def combined_top3(df: pd.DataFrame, limit: int = 3) -> pd.DataFrame:
+    """三档优先级填充：每日按 深度→标准→钻石 顺序取前 limit 只。
+
+    排序：
+      - 深度：按 rsi14 升序
+      - 标准：按 pe_percentile_36m 升序
+      - 钻石：按 s_lhb+s_val+s_macd+s_rsi 和降序（同分 rsi14 升序）
+    """
+    deep = short_deep_hits(df).copy()
+    std = short_standard_hits(df).copy()
+    dia = diamond_hits(df).copy()
+    # 排除交集（同一天同一股在多档中只算一次，深度优先）
+    deep['_tier'] = 1
+    std['_tier'] = 2
+    dia['_tier'] = 3
+    std = std[~std.set_index(['date', 'symbol']).index.isin(deep.set_index(['date', 'symbol']).index)]
+    dia = dia[~dia.set_index(['date', 'symbol']).index.isin(deep.set_index(['date', 'symbol']).index)]
+    dia = dia[~dia.set_index(['date', 'symbol']).index.isin(std.set_index(['date', 'symbol']).index)]
+
+    deep = deep.assign(_rank_key=deep['rsi14'])
+    std = std.assign(_rank_key=std['pe_percentile_36m'].fillna(100.0))
+    dia = dia.assign(_rank_key=-(dia[['s_lhb','s_val','s_macd','s_rsi']].sum(axis=1)))
+
+    all_hits = pd.concat([deep, std, dia], ignore_index=True)
+    all_hits = all_hits.sort_values(['date', '_tier', '_rank_key'])
+    picked = all_hits.groupby('date').head(limit).copy()
+    return picked
 
 
 def dipbuy_hits(df: pd.DataFrame) -> pd.DataFrame:
@@ -220,10 +255,12 @@ def run():
     report_sections = []
     detail_csv = {}
 
-    # 钻石 / 短持 / 抄底：有 r_3d/5/10
+    # 钻石 / 短持深度 / 短持标准 / 抄底：有 r_3d/5/10
     strategies = [
-        ('钻石 (s_lhb≥1 & s_val≥1 & s_macd≥1 & s_rsi≥1)', diamond_hits(df)),
-        ('短持深度 (RSI<26 & PB≤60)', short_deep_hits(df)),
+        ('#1 短持深度 (RSI<26 & PB≤60)', short_deep_hits(df)),
+        ('#2 短持标准 (26≤RSI<30 & PB≤60)', short_standard_hits(df)),
+        ('#3 钻石 (s_lhb≥1 & s_val≥1 & s_macd≥1 & s_rsi≥1)', diamond_hits(df)),
+        ('组合 Top-3 每日填充 (深度→标准→钻石)', combined_top3(df, limit=3)),
         ('抄底 B (T-1 cum20d<-15 & 大阳线 & PE<30)', dipbuy_hits(df)),
     ]
     for name, hits in strategies:
