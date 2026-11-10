@@ -121,6 +121,11 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
         cum_pct_5d = (close / kw.iloc[-6]["close"] - 1) * 100
     else:
         cum_pct_5d = 0.0
+    # 20 日累计涨幅（抄底 B：cum_pct_20d < -15 判定"月跌严重"）
+    if len(kw) >= 21:
+        cum_pct_20d = (close / kw.iloc[-21]["close"] - 1) * 100
+    else:
+        cum_pct_20d = 0.0
 
     # Wilder's RSI14
     rsi14 = None
@@ -175,6 +180,7 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
         "upper_shadow_pct": upper_shadow_pct,
         "is_bullish": is_bullish,
         "cum_pct_5d": cum_pct_5d,
+        "cum_pct_20d": cum_pct_20d,
         "avg_amount_trimmed_100mil": trimmed,
         "turnover_pct": float(latest.get("turnover_pct", 0) or 0),
         "pct_change": float(latest.get("pct_change", 0) or 0),
@@ -355,18 +361,26 @@ def _score_pullback(stats: dict) -> int:
     return 0
 
 
-def _score_valuation(symbol: str, signal_date: str) -> int:
-    """PE 3 年分位。"""
-    hist = loaders.get_pe_history(symbol, signal_date, 3)
-    if len(hist) < 100:
-        return 0  # 历史太短，不打分
-    latest = hist.iloc[-1]
-    percentile = (hist < latest).mean() * 100
-    if percentile < PE_LOW_PERCENTILE:
-        return 1  # 低估 +1
-    if percentile > PE_HIGH_PERCENTILE:
-        return -1  # 高估 -1
-    return 0
+def _score_valuation(symbol: str, signal_date: str) -> tuple[int, float | None, float | None]:
+    """PE 3 年分位打分，并返回 PE/PB 分位原值（供短持价值陷阱 PB≤60 等下游过滤用）。
+
+    返回: (s_val, pe_percentile_36m, pb_percentile_36m)
+    """
+    pe_hist = loaders.get_pe_history(symbol, signal_date, 3)
+    pb_hist = loaders.get_pb_history(symbol, signal_date, 3)
+    pe_pct = None
+    pb_pct = None
+    if len(pb_hist) >= 100:
+        pb_pct = float((pb_hist < pb_hist.iloc[-1]).mean() * 100)
+    if len(pe_hist) < 100:
+        return 0, pe_pct, pb_pct
+    latest = pe_hist.iloc[-1]
+    pe_pct = float((pe_hist < latest).mean() * 100)
+    if pe_pct < PE_LOW_PERCENTILE:
+        return 1, pe_pct, pb_pct
+    if pe_pct > PE_HIGH_PERCENTILE:
+        return -1, pe_pct, pb_pct
+    return 0, pe_pct, pb_pct
 
 
 def _score_turnover_hot(stats: dict) -> int:
@@ -541,7 +555,7 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         s_pb = 0
         s_lhb = _score_lhb(symbol, signal_date)
         s_blk = _score_block_trade(symbol, signal_date)  # 保留列用于消融研究，不计入 total
-        s_val = _score_valuation(symbol, signal_date)
+        s_val, pe_pct_36m, pb_pct_36m = _score_valuation(symbol, signal_date)
         s_tov = _score_turnover_hot(stats)
         s_div = _score_dividend(val_dict)
         s_macd = _score_macd_gc(stats)
@@ -561,6 +575,14 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
             "s_val": s_val, "s_tov": s_tov, "s_div": s_div,
             "s_macd": s_macd, "s_rsi": s_rsi, "s_pat": s_pat,
             "s_ma": s_ma, "s_brk": s_brk, "s_kronos": s_kronos,
+            # 原始分位/指标值（供下游"深度短持 RSI<26"、"PB≤60 价值陷阱"、"抄底 PE<30" 等细口径过滤用）
+            "rsi14": stats.get("rsi14"),
+            "pe_percentile_36m": pe_pct_36m,
+            "pb_percentile_36m": pb_pct_36m,
+            # 抄底 B 判定字段（T-1 日视角由报告层 shift(1) 处理）
+            "cum_pct_20d": stats.get("cum_pct_20d"),
+            "body_pct": stats.get("body_pct"),
+            "is_bullish": stats.get("is_bullish"),
             **fr,
         })
 
