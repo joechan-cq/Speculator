@@ -191,16 +191,17 @@ class StrategyScanTool(BaseTool):
         返回 'diamond' / 'short' / None。
         同时命中按钻石优先。
         """
+        # 注意：s_lhb/s_div 可能取 2（更强信号），必须用 >=1 否则漏掉这批高 WR 样本
         diamond = (
-            signals.get("s_lhb") == 1
-            and signals.get("s_val") == 1
-            and signals.get("s_macd") == 1
-            and signals.get("s_rsi") == 1
+            signals.get("s_lhb", 0) >= 1
+            and signals.get("s_val", 0) >= 1
+            and signals.get("s_macd", 0) >= 1
+            and signals.get("s_rsi", 0) >= 1
         )
         short = (
-            signals.get("s_val") == 1
-            and signals.get("s_div") == 1
-            and signals.get("s_rsi") == 1
+            signals.get("s_val", 0) >= 1
+            and signals.get("s_div", 0) >= 1
+            and signals.get("s_rsi", 0) >= 1
         )
         if diamond:
             return "diamond"

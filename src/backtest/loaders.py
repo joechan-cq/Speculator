@@ -309,15 +309,24 @@ def get_valuation_at(symbol: str, date: str) -> pd.Series | None:
 
 def get_pe_history(symbol: str, end_date: str, lookback_years: int = 3) -> pd.Series:
     """取截至 end_date 的 lookback_years 年 pe_ttm 序列（用于算分位）。"""
+    return _get_valuation_history(symbol, end_date, "pe_ttm", lookback_years)
+
+
+def get_pb_history(symbol: str, end_date: str, lookback_years: int = 3) -> pd.Series:
+    """取截至 end_date 的 lookback_years 年 pb 序列（用于算分位，策略 7.1 价值陷阱护栏）。"""
+    return _get_valuation_history(symbol, end_date, "pb", lookback_years)
+
+
+def _get_valuation_history(symbol: str, end_date: str, col: str, lookback_years: int) -> pd.Series:
     from datetime import datetime
     idx = _load_valuation_by_symbol().get(symbol)
-    if idx is None or idx.empty:
+    if idx is None or idx.empty or col not in idx.columns:
         return pd.Series(dtype=float)
     end_d = datetime.strptime(end_date, "%Y%m%d").date()
     start_d = end_d.replace(year=end_d.year - lookback_years)
     start_str = start_d.strftime("%Y%m%d")
     sub = idx[(idx["trade_date"] <= end_date) & (idx["trade_date"] >= start_str)]
-    return sub["pe_ttm"].dropna().reset_index(drop=True)
+    return sub[col].dropna().reset_index(drop=True)
 
 
 def is_loss_maker(symbol: str, date: str) -> bool | None:
