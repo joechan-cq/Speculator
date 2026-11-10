@@ -56,12 +56,13 @@ class StrategyScanTool(BaseTool):
             },
             {
                 "date": "扫描基准日期",
-                "diamond_hits": "钻石命中（T+5-T+10 窗口）：list of {symbol, name, signals, snapshot, rationale}",
-                "short_hits_deep": "⭐ 短持深度子集（RSI14<26 深度超卖 + 排除 PB 分位>60 价值陷阱，按 RSI 升序）——LLM 入场用这个，非空则全建、受仓位上限约束",
+                "short_hits_deep": "⭐ 优先级 #1：短持深度（RSI14<26 & PB≤60，按 RSI 升序）",
+                "short_hits_standard": "⭐ 优先级 #2：短持标准（26≤RSI14<30 & PB≤60，按 PE 分位升序，最低估优先）",
+                "diamond_hits": "⭐ 优先级 #3：钻石（lhb+val+macd+rsi 四信号共振，按信号总和降序）",
                 "short_hits": "短持全集（RSI14<40，仅供调试参考，入场不要用）",
                 "vetoed": "被一票否决的候选：list of {symbol, name, reason}",
                 "no_signal": "候选池里既不命中钻石也不命中短持的 symbol 列表",
-                "stats": "本次扫描统计：candidate_total/diamond/short_deep/short/vetoed/no_signal/elapsed_sec",
+                "stats": "本次扫描统计：candidate_total/diamond/short_deep/short_standard/short/vetoed/no_signal/elapsed_sec",
             },
         ),
     ]
@@ -390,34 +391,49 @@ class StrategyScanTool(BaseTool):
             }
             (diamond_hits if rule == "diamond" else short_hits).append(hit)
 
-        # 短持深度子集：RSI14 < 26（深度超卖）+ 排除 PB 分位>60（价值陷阱护栏）
-        # LLM 入场只看 short_hits_deep，short_hits 保留全集供调试/参考
-        def _deep_ok(h: Dict[str, Any]) -> bool:
-            snap = h.get("snapshot") or {}
-            if snap.get("rsi14") is None or snap["rsi14"] >= 26:
-                return False
-            # PB 分位过滤：>60 属"价值陷阱"（低 PE 但高 PB，资产质量差），直接排除
+        # 短持分档：PB≤60 价值陷阱护栏下，RSI14 深度/标准两档
+        #  - deep:     RSI14 < 26（样本稀缺但 WR 最高），按 rsi14 升序
+        #  - standard: 26 ≤ RSI14 < 30（深度之外的中档，日均约 1 只），按 PE 分位升序
+        # LLM 入场按"深度 > 标准 > 钻石"优先级填充，总上限 3 只
+        def _pb_ok(snap: Dict[str, Any]) -> bool:
             pb_p = snap.get("pb_percentile_36m")
-            if pb_p is not None and pb_p > 60:
-                return False
-            return True
+            return not (pb_p is not None and pb_p > 60)
 
-        short_hits_deep = [h for h in short_hits if _deep_ok(h)]
-        # 命中数超仓位上限时按 RSI 升序（最超卖优先）
+        short_hits_deep: List[Dict[str, Any]] = []
+        short_hits_standard: List[Dict[str, Any]] = []
+        for h in short_hits:
+            snap = h.get("snapshot") or {}
+            rsi = snap.get("rsi14")
+            if rsi is None or not _pb_ok(snap):
+                continue
+            if rsi < 26:
+                short_hits_deep.append(h)
+            elif rsi < 30:
+                short_hits_standard.append(h)
+
         short_hits_deep.sort(key=lambda h: h["snapshot"]["rsi14"])
+        # 标准档按 PE 分位升序（最低估优先，回测验证优于 RSI 排序）
+        short_hits_standard.sort(key=lambda h: h["snapshot"].get("pe_percentile_36m") or 100.0)
+        # 钻石按信号总和降序（同分按 rsi14 升序）
+        diamond_hits.sort(key=lambda h: (
+            -sum((h.get("signals") or {}).values()),
+            (h.get("snapshot") or {}).get("rsi14") or 100.0,
+        ))
 
         elapsed = _time.time() - t0
         result = {
             "date": pool.get("date") or datetime.now().strftime("%Y%m%d"),
             "diamond_hits": diamond_hits,
-            "short_hits_deep": short_hits_deep,  # ⭐ LLM 入场用这个
-            "short_hits": short_hits,            # 全集（供调试参考）
+            "short_hits_deep": short_hits_deep,          # ⭐ 优先级 #1（日均 0.44）
+            "short_hits_standard": short_hits_standard,  # ⭐ 优先级 #2（日均 1.04）
+            "short_hits": short_hits,                    # 全集（供调试）
             "vetoed": vetoed,
             "no_signal": no_signal,
             "stats": {
                 "candidate_total": len(candidates),
                 "diamond": len(diamond_hits),
                 "short_deep": len(short_hits_deep),
+                "short_standard": len(short_hits_standard),
                 "short": len(short_hits),
                 "vetoed": len(vetoed),
                 "no_signal": len(no_signal),
@@ -426,7 +442,7 @@ class StrategyScanTool(BaseTool):
         }
         logger.info(
             f"[strategy_scan] 候选 {len(candidates)} → "
-            f"钻石 {len(diamond_hits)} + 短持深度 {len(short_hits_deep)}(全集 {len(short_hits)}) + "
-            f"否决 {len(vetoed)} + 无信号 {len(no_signal)}，耗时 {elapsed:.1f}s"
+            f"深度 {len(short_hits_deep)} + 标准 {len(short_hits_standard)} + 钻石 {len(diamond_hits)}"
+            f"(全集 {len(short_hits)}) + 否决 {len(vetoed)}，耗时 {elapsed:.1f}s"
         )
         return result

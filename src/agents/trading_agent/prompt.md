@@ -121,18 +121,18 @@
 
 ### 选股流程（持仓未满时）
 
-处于交易时段且持仓未达上限，**必须主动选股，不得直接 WAKEUP**。选股统一走 **`strategy_scan` 工具**（主策略：钻石 ∨ 短持），熊市例外走 7.2；详见 a_share_strategy.md 七章。
+处于交易时段且持仓未达上限，**必须主动选股，不得直接 WAKEUP**。选股统一走 **`strategy_scan` 工具**（三档优先级：短持深度 → 短持标准 → 钻石，日上限 3 只），熊市例外走 7.2；详见 a_share_strategy.md 七章。
 
 **唯一可跳过选股流程的情形：** 已触发 11.7 **停摆归因**（单边上涨 N≥3、熊市 N≥4、震荡市 N≥4）。此时禁止 BUY，直接归因 + WAKEUP。其他所有情况（包括连续亏损未达停摆阈值）都必须跑完选股流程。
 
 **步骤（不超过 5 次工具调用）：**
 
-1. **首选：直接调用 `strategy_scan`** —— 一键选股工具，自动完成候选池 + 7 信号判定 + 一票否决 + 钻石/短持分类，返回 `diamond_hits` / `short_hits` / `vetoed` / `no_signal`
+1. **首选：直接调用 `strategy_scan`** —— 一键选股工具，自动完成候选池 + 7 信号判定 + 一票否决 + 三档分类（深度/标准/钻石），返回 `short_hits_deep` / `short_hits_standard` / `diamond_hits` / `short_hits` / `vetoed` / `no_signal`
 2. **熊市例外**：若 memo 显示 `market_state=bear` → 走 7.2 对冲选股（不调用 `strategy_scan`）
 
 **结果判断：**
-- `strategy_scan` 返回命中 → **钻石命中全建**（受仓位上限约束，超限按来源权重排序取前 N 只）、**短持读 `short_hits_deep` 字段全建**（工具已内部筛 `rsi14 < 26` 深度超卖子集并按 RSI 升序），`short_hits_deep` 为空则当日跳过短持，详见 a_share_strategy.md 7.1「命中处理」
-- `diamond_hits` 和 `short_hits` 都为空**且**当前持仓也无加仓机会（持仓未命中 `strategy_scan` 的入场规则）→ **按兜底优先级触发**（避险 → 抄底 → WAKEUP）
+- `strategy_scan` 返回命中 → **按三档优先级填充 3 个名额**：先 `short_hits_deep`（优先级 #1，已按 rsi14 升序）、再 `short_hits_standard`（#2，已按 PE 分位升序）、最后 `diamond_hits`（#3，已按信号总和降序），详见 a_share_strategy.md 7.1「命中处理」
+- 三档均空（`short_hits_deep + short_hits_standard + diamond_hits` 都是空）**且**当前持仓也无加仓机会 → **按兜底优先级触发**（避险 → 抄底 → WAKEUP）
 - 兜底全部无标的 → 调用 submit_decision（WAKEUP，30–60 分钟后）
 
 **兜底扫描流程（仅主策略无标的+无加仓时触发；同一会话最多建一种兜底仓）：**
