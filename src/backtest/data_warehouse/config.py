@@ -40,7 +40,7 @@ DIR_LHB_INST = WAREHOUSE_ROOT / "lhb_inst"
 # 大宗交易目录（东财 stock_dzjy_mrmx，按日分片；抓取按 10 日窗口 chunk）
 DIR_BLOCK_TRADE = WAREHOUSE_ROOT / "block_trade"
 # 大宗需要往前多拉 30 天 buffer（7.1 "近一月大宗活跃"）
-BLOCK_TRADE_FETCH_START = "20240201"
+BLOCK_TRADE_FETCH_START = "20230801"
 BLOCK_TRADE_FETCH_END = "20261104"
 BLOCK_TRADE_CHUNK_DAYS = 10
 
@@ -53,7 +53,7 @@ DIR_RESULTS_REPORT = WAREHOUSE_ROOT / "results" / "report"
 # 估值目录（tushare daily_basic 按日分片；含 pe/pe_ttm/pb/ps/换手率/总市值/流通市值）
 DIR_VALUATION = WAREHOUSE_ROOT / "valuation"
 # PE 需要 3 年历史窗口（策略 7.1 估值分位判定）；20230415 = 信号起始日往前 3 年
-VALUATION_FETCH_START = "20230415"
+VALUATION_FETCH_START = "20201106"
 VALUATION_FETCH_END = "20261104"
 
 # 单接口失败的重试与退避
@@ -66,10 +66,11 @@ BACKOFF_BASE_SEC = 3.0  # 第 n 次重试等待 BACKOFF_BASE_SEC * 2**(n-1) 秒�
 # 原 stock_individual_fund_flow 有 120 日限制，改用 tushare moneyflow 后无此约束
 # 2025-09 扩窗（往前 3 个月）起点：20250901
 # 2026-11 再前推 3 个月：20240301
-FETCH_START_DATE = "20240301"
+# 2026-11 再前推 6 个月：20230901
+FETCH_START_DATE = "20230901"
 FETCH_END_DATE = "20261104"
 
 # 信号计算窗口（在 fetch 窗口内两端各留 20/10 日 buffer）
 # 20251103 = 2026-02-02 往前 3 个月；20250901 后 MA20 已充满（> 40 交易日 buffer）
-BACKTEST_START_DATE = "20240506"
+BACKTEST_START_DATE = "20231106"
 BACKTEST_END_DATE = "20261024"

@@ -318,12 +318,13 @@ def get_pb_history(symbol: str, end_date: str, lookback_years: int = 3) -> pd.Se
 
 
 def _get_valuation_history(symbol: str, end_date: str, col: str, lookback_years: int) -> pd.Series:
-    from datetime import datetime
+    from datetime import datetime, timedelta
     idx = _load_valuation_by_symbol().get(symbol)
     if idx is None or idx.empty or col not in idx.columns:
         return pd.Series(dtype=float)
     end_d = datetime.strptime(end_date, "%Y%m%d").date()
-    start_d = end_d.replace(year=end_d.year - lookback_years)
+    # 用 timedelta 避免闰年 2-29 `.replace(year=...)` 不存在的 ValueError
+    start_d = end_d - timedelta(days=lookback_years * 365)
     start_str = start_d.strftime("%Y%m%d")
     sub = idx[(idx["trade_date"] <= end_date) & (idx["trade_date"] >= start_str)]
     return sub[col].dropna().reset_index(drop=True)
