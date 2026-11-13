@@ -52,7 +52,7 @@
 
 **主力资金**：判定完全依赖 `market_data_main_force_flow` 返回字段（`consecutive_inflow_3d` / `consecutive_outflow_3d` / `cum_5d_positive` 等）。用于第四章持仓监控、第 10.1 软止盈判定。
 
-**龙虎榜**：三个工具（`longhu_daily_board` / `longhu_stock_detail` / `longhu_institutional_seats`）返回字段直接用于 7.1 信号判定（`s_lhb`：机构或沪深股通近 7 日出现在买入榜），本节不列定性描述。
+**龙虎榜**：三个工具（`longhu_daily_board` / `longhu_stock_detail` / `longhu_institutional_seats`）当前策略不作为选股依据，仅用于市场态势分析或外部查询。
 
 **K 线防骗线识别**（**优先读 `market_data_kline` 返回的 `kline_stats` 字段**，避免自行手算；字段：`ma5/ma10/ma20`、`avg_volume_20d`、`latest_candle.body_pct` / `upper_shadow_pct` / `lower_shadow_pct` / `is_bullish`）
 
@@ -69,8 +69,7 @@
 
 1. **持仓窗口到期检查**（优先于其他检查）：对**每笔持仓**调用 `trade_history_query_history(stock_code=<sym>, action='BUY')` 拿最近一次 BUY 决策，读取 `signals` 字段中的 `entry_date` 和 `window_days`：
    - 当前交易日 - `entry_date` 的**交易日天数** ≥ `window_days` → **开盘市价卖出**（无论盈亏，窗口强制平仓）
-   - 钻石（window_days=10）：当前交易日 ≥ `entry_date + 5` 且已有正收益 → 考虑软止盈（10.1）
-   - 短持（window_days=5）：当前交易日 ≥ `entry_date + 3` → 走 7.1 二档阶梯退出（浮盈 1%-5% 持 T+5；>5% 卖；0-1% 卖；浮亏卖）
+   - 短持（window_days=5，`entry_rule=short_deep` 或 `short_standard`）：当前交易日 ≥ `entry_date + 3` → 走 7.1 T+3 阶梯退出（浮盈 1%-5% 持 T+5；>5% 卖；0-1% 卖；浮亏卖）
    - **避险（window_days=20，`entry_rule=hedge`）：走 7.4 避险专属退出（仅 T+20 窗口到期 + -8% 底线止损，禁用 +20% 止盈和 +5% 软止盈）**
    - 若 BUY 决策的 signals 字段无 `entry_rule`（旧仓/手动买入）→ 跳过窗口检查，走常规止盈止损
 2. **止盈/止损检查**：按第十章规则逐一评估每笔持仓，有需要处理的先处理
@@ -196,11 +195,11 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 | market_state | 走哪一节 |
 |---|---|
 | `bear`（熊市） | **7.2** 对冲选股 |
-| `trend` / `chop` 其他 | **7.1** 统一调 `strategy_scan`（三档优先级：短持深度 → 短持标准 → 钻石，日上限 3 只）|
+| `trend` / `chop` 其他 | **7.1** 统一调 `strategy_scan`（两档优先级：短持深度 → 短持标准，日上限 3 只）|
 
 **兜底策略触发顺序（主策略无标的时）：**
 
-主策略（7.1 / 7.2）**跑完后无入场标的**（三档均未命中 / 一票否决全被拦）**且**当前**持仓无加仓机会**时，按下列顺序触发兜底：
+主策略（7.1 / 7.2）**跑完后无入场标的**（两档均未命中 / 一票否决全被拦）**且**当前**持仓无加仓机会**时，按下列顺序触发兜底：
 
 1. **7.4 避险配置**（若大盘悲观：`rise_ratio < 20%` 或 沪指 5 日跌 > 3%）→ 优先配置黄金对冲
 2. **7.3 抄底策略**（若无避险触发或避险无标的）→ 扫描超跌反弹机会
@@ -216,22 +215,21 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 #### 信号定义表（供 strategy_scan 内部对照，LLM 不需手动检查）
 
-> **本表仅记录 strategy_scan 内部使用的信号定义，LLM 直接读 `diamond_hits` / `short_hits` 下单即可**。只在手动 fallback 到 `candidate_pool_get` 的调试场景下需要对照。
+> **本表仅记录 strategy_scan 内部使用的信号定义，LLM 直接读 `short_hits_deep` / `short_hits_standard` 下单即可**。只在手动 fallback 到 `candidate_pool_get` 的调试场景下需要对照。
 
 | 信号 | 命中条件 | 字段 |
 |------|---------|------|
 | **s_val**（估值低估）| `valuation_pe_percentile(symbol).data.percentile < 20` | 极度低估 |
-| **s_lhb**（龙虎榜）| 机构或沪深股通近 7 日出现在买入榜（`longhu_stock_detail`）| 事件驱动 |
-| **s_macd**（MACD 金叉）| 近 3 日 DIF 上穿 DEA（`kline_stats.macd.golden_cross_in_last_3d`）| 动量 |
 | **s_rsi**（RSI 超卖）| `kline_stats.rsi14 < 40` | 超卖反转 |
 | **s_div**（股息率）| `valuation_dividend_yield(symbol)` > 3 | 价值风格 |
+| **s_macd**（MACD 金叉）| 近 3 日 DIF 上穿 DEA（`kline_stats.macd.golden_cross_in_last_3d`）| 动量 |
 | **s_pat**（K 线形态）| `kline_stats.candle_pattern` 命中 `hammer` 或 `bullish_engulfing` | 反转形态 |
 
 反向过滤 / 一票否决规则统一下移到「一票否决规则定义」小节，由 `strategy_scan` 内部自动执行。
 
-#### 7.1 入场规则：三档优先级（日上限 3 只）
+#### 7.1 入场规则：两档优先级（日上限 3 只）
 
-**三档策略按优先级填充 3 个仓位名额**。工具 `strategy_scan` 已内部筛好，LLM 直接读对应字段下单即可。
+**两档策略按优先级填充 3 个仓位名额**。工具 `strategy_scan` 已内部筛好，LLM 直接读对应字段下单即可。
 
 ##### 第一档：**短持深度**（T+3-T+5 窗口）🔥
 
@@ -275,50 +273,28 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
    ```
 3. 持仓窗口与 T+3 阶梯规则**与第一档完全相同**
 
-##### 第三档：**钻石信号**（T+5-T+10 窗口）
-
-**触发条件（四条全部同时命中）：**
-- `s_lhb ≥ 1`（龙虎榜）
-- `s_val ≥ 1`（估值低估）
-- `s_macd ≥ 1`（MACD 金叉）
-- `s_rsi ≥ 1`（RSI 超卖）
-
-**工具字段**：`diamond_hits`（按信号总和降序）
-
-**操作规则：**
-1. 命中四条且**前两档未填满 3 只名额时**才触发
-2. **BUY 决策必须在 `signals` 字段写入窗口信息：**
-   ```json
-   {"entry_rule": "diamond", "entry_date": "YYYYMMDD", "window_days": 10, ...其他信号}
-   ```
-3. **持仓窗口 T+5-T+10**：
-   - T+5 开始观察，正收益不急卖
-   - **T+10 无条件市价卖出**（第 11 个交易日开盘）
-4. 止盈/止损按 10.1 / 10.2 规则
-
-##### 多档同时命中：**按三档优先级填充 3 只名额**（见下方「命中处理」）
+##### 两档同时命中：**按优先级填充 3 只名额**（见下方「命中处理」）
 
 #### 候选池
 
 **首选调用 `strategy_scan`（一键选股，省大量 token）**：
 
 ```
-strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
+strategy_scan(dividend_n=40, repurchase_n=30, lxxd_n=30, lookback_days=10)
 # 返回 {
 #   short_hits_deep:     [...],  # ⭐ 优先级 #1 短持深度（RSI<26 & PB≤60，rsi14 升序）
 #   short_hits_standard: [...],  # ⭐ 优先级 #2 短持标准（26≤RSI<30 & PB≤60，PE 分位升序）
-#   diamond_hits:        [...],  # ⭐ 优先级 #3 钻石（lhb+val+macd+rsi，信号和降序）
 #   short_hits:          [...],  # 短持全集（调试用，不参与建仓）
 #   vetoed:              [...],
 #   no_signal:           [...],
-#   stats:               {candidate_total, short_deep, short_standard, diamond, short, vetoed, elapsed_sec}
+#   stats:               {candidate_total, short_deep, short_standard, short, vetoed, elapsed_sec}
 # }
 ```
 
 **脚本内部已完成**：
-- 120 候选抓取（50 龙虎榜 + 30 回购 + 40 连跌）+ 6 信号判定（s_lhb/s_val/s_macd/s_rsi/s_div/s_pat）
+- ~100 候选抓取（40 中证红利 + 30 回购 + 30 连跌）+ 5 信号判定（s_val/s_rsi/s_div/s_macd/s_pat）
 - 一票否决检查（ST / 低流动性 / 当日涨停 / 5 日累涨 >20 / 换手率 >20 / 低价股）
-- 按 7.1 三档入场规则分类 + 排序（深度→标准→钻石）
+- 按 7.1 两档入场规则分类 + 排序（深度→标准）
 
 **LLM 直接读三个 hits 字段下单**，无需再查任何工具。每条 hit 已带 snapshot（close/rsi14/macd/pe_ttm/pe_percentile_36m/pb_percentile_36m/dividend_yield_pct 等）。
 
@@ -328,12 +304,12 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 
 | 来源 | 数量 | 逻辑 | 数据接口 |
 |---|---|---|---|
-| **龙虎榜机构净买 top** | 30 只 | 事件驱动 + 机构关注 | akshare 新浪龙虎榜（近 7 日聚合）|
-| **股票回购实施中/已完成 top** | 15 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
-| **连续下跌股 top** | 20 只 | 近似 RSI 超卖，命中 7.1 `s_rsi` 信号 | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
+| **中证红利成分股** | **40 只** | 高股息候选（s_div ≥ 1 的主力源），短持策略核心 | akshare `index_stock_cons(symbol="000922")`，按纳入日期降序 |
+| **股票回购实施中/已完成 top** | 30 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
+| **连续下跌股 top** | 30 只 | 近似 RSI 超卖，命中 7.1 `s_rsi` 信号 | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
 
-**LLM 使用节奏**：**调一次 `strategy_scan` 拿到三档 hits → 按优先级填充 3 只名额下单**。
-- 三档都没命中（`short_hits_deep + short_hits_standard + diamond_hits` 均为空）→ 走 7.3 / 7.4 兜底
+**LLM 使用节奏**：**调一次 `strategy_scan` 拿到两档 hits → 按优先级填充 3 只名额下单**。
+- 两档都没命中（`short_hits_deep + short_hits_standard` 均为空）→ 走 7.3 / 7.4 兜底
 - 命中处理规则见下方「命中处理」
 
 **每日选股时机：主扫 11:00（±15 min），仅当主扫完全无命中时补扫 15:05（盘后固定价格时段开始）**
@@ -341,7 +317,7 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 - 开盘后至 10:30 情绪波动大，假信号多
 - 11:00 已过早盘情绪高峰，日线数据（RSI、MACD、换手率等）趋于稳定，为主扫窗口
 - **补扫触发条件（**全部**满足才扫）**：
-  1. 11:00 `strategy_scan` 的 `diamond_hits + short_hits` **均为空**
+  1. 11:00 `strategy_scan` 的 `short_hits_deep + short_hits_standard` **均为空**
   2. 兜底扫描（7.3 抄底 / 7.4 避险）也完全无标的
   3. 当日 11:00 未执行任何 BUY 决策（上午即便命中但未成交也**算已命中**，不再补扫）
 - **补扫规则与 11:00 完全相同**（同一套 `strategy_scan`，同一套命中处理）
@@ -355,30 +331,29 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 
 **命中处理：**
 
-**建仓优先级（三档叠加填充，日总上限 3 只）：**
+**建仓优先级（两档叠加填充，日总上限 3 只）：**
 
 | 优先级 | 字段 | 口径 | 排序 |
 |---|---|---|---|
 | **#1** | `short_hits_deep` | RSI14<26 & PB≤60 | RSI 升序（最超卖优先）|
 | **#2** | `short_hits_standard` | 26≤RSI14<30 & PB≤60 | **PE 分位升序**（最低估优先）|
-| **#3** | `diamond_hits` | lhb+val+macd+rsi 四信号共振 | 信号总和降序 |
 
 **填充规则：**
 
 ```
 剩余额度 = 3
-从 #1 到 #3 依次：
+从 #1 到 #2 依次：
   本档前 min(命中数, 剩余额度) 只建仓
   剩余额度 -= 本档已建数
   剩余额度 == 0 → 停止
 ```
 
 **示例：**
-- 深度 2 只 + 标准 1 只 + 钻石 5 只 → 建深度 2 + 标准 1 = 3 只（钻石不触发）
-- 深度 0 + 标准 1 + 钻石 5 → 建标准 1 + 钻石 2 = 3 只
-- 深度 0 + 标准 0 + 钻石 1 → 建钻石 1 → 走兜底（7.3/7.4）
+- 深度 2 只 + 标准 5 只 → 建深度 2 + 标准 1 = 3 只
+- 深度 0 + 标准 2 只 → 建标准 2 → 名额没填满也不降级
+- 深度 0 + 标准 0 → 走兜底（7.3/7.4）
 
-**禁用降级**：三档均空时直接走 7.3/7.4 兜底，**禁止用 `short_hits` 全集降级**（WR 55% / PL 1.17 稀释 alpha）。
+**禁用降级**：两档均空时直接走 7.3/7.4 兜底，**禁止用 `short_hits` 全集降级**（WR 55% / PL 1.17 稀释 alpha）。
 
 - **分批执行**：首次会话建完后，剩余待执行标的 `daily_memo_write_memo(validity='today_and_tomorrow', content='待执行建仓队列：<symbol1>,<symbol2>,...')` → `submit_decision(action="WAKEUP", next_check_time="5 分钟后")`；下一会话读 memo → 直接下单，不重新验证信号
 - **截止 14:00**：之后未执行完的放弃，次日重新 11:00 扫描即可
@@ -419,7 +394,7 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 
 #### 触发前置（同时满足才启用本节）
 
-- 主策略（7.1 / 7.2）已跑完，**三档（深度/标准/钻石）均无入场标的**
+- 主策略（7.1 / 7.2）已跑完，**两档（深度/标准）均无入场标的**
 - 当前持仓也**无满足 7.1 入场规则加仓条件的股**（如果有加仓机会，优先加仓）
 - **抄底是"猜底"，胜率天然低，仓位必须小**
 
@@ -498,7 +473,7 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 | 2 | **当日不追高** | 当日涨幅 < 3%（读 quote 或 `latest_candle.pct_change`）| 今天没暴涨，可以配置 |
 | 3 | **一票否决叠加** | 未涨停 + 股价 ≥ 2 元 + `amount_stats.avg_amount_trimmed_100mil ≥ 1.2` | 基础合规 |
 
-**满足即建仓**（无需走钻石/短持信号判定——避险的定位是"配置"不是"择时"）。
+**满足即建仓**（无需走短持信号判定——避险的定位是"配置"不是"择时"）。
 
 #### 选股流程
 
@@ -547,7 +522,7 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 
 - 两批合计不超过总资产的 30%（单股上限）
 - 若首批买入后出现止损信号（浮亏触达第十章止损阈值），直接止损，不再加仓
-- 亏损状态下的加仓判定统一按 7.1 入场规则（三档优先级）重新评估（命中任一档且未触发 10.2 止损条件才可加）；本章不额外规定
+- 亏损状态下的加仓判定统一按 7.1 入场规则（两档优先级）重新评估（命中任一档且未触发 10.2 止损条件才可加）；本章不额外规定
 
 ### 最优入场时段
 
@@ -602,10 +577,10 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 | 单行业 | 总仓位的 40% | 避免行业集中风险 |
 
 - 初始建仓阶段（首次建仓头 1–2 日）建议总仓位不超过 50%，待信号确认后再逐步加仓
-- 亏损状态下加仓判定统一按 7.1 入场规则（三档优先级）重新评估（详见 7.1），本章不额外规定
+- 亏损状态下加仓判定统一按 7.1 入场规则（两档优先级）重新评估（详见 7.1），本章不额外规定
 
 **资金管理：**
-- **默认单笔仓位：15-20%**（钻石或短持命中后首批）
+- **默认单笔仓位：15-20%**（短持命中后首批）
 - **熊市下的单笔仓位**：见 10.4（更小 + 快速止盈 ≥5%）
 - 兜底策略独立档位：7.3 抄底 2-5% / 7.4 避险固定 5%（详见各节）
 - 确保买入后剩余可用资金 ≥ 总资产的 10%（最低现金线）
@@ -616,7 +591,7 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 
 **核心思路：窗口制 + 硬线 + 软止盈 三层**
 
-- **窗口到期强制卖出**（钻石 T+10 / 短持 T+5）——详见 7.1，是出场的**主路径**
+- **窗口到期强制卖出**（短持 T+5）——详见 7.1，是出场的**主路径**
 - **硬线止盈 / 止损**（本章 10.1 / 10.2）——窗口未到前的**保护边界**
 - **软止盈**（10.1 可选项）——窗口未到但见好就收
 
@@ -627,7 +602,7 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 | **≥ 20%** | 无条件 | **市价卖出，立即止盈**（硬线，防贪心）|
 | **≥ 5%** | **当日主力资金净流出**（`main_force_flow.consecutive_outflow_3d = True` **或** `cum_5d_positive = False`）| **市价卖出**（软止盈，防止回吐）|
 | 任意浮盈 | 当日封涨停 | 走 10.3 涨停判断 |
-| 其他 | — | 持有，等窗口到期（钻石 T+10 / 短持 T+5） |
+| 其他 | — | 持有，等窗口到期（短持 T+5） |
 
 ### 10.2 止损规则
 
@@ -678,7 +653,7 @@ strategy_scan(institutional_n=50, repurchase_n=30, lxxd_n=40, lookback_days=10)
 |------|-------------|----------|
 | 止损硬线 | 浮亏 ≤ -8% 无条件市价 | **浮亏 ≤ -5% 即市价止损**（快速止血） |
 | 止盈硬线 | ≥ 20% 无条件 / ≥5% + 主力流出 软止盈 / 当日封涨停走 10.3 | **≥ 5% 即市价止盈**（熊市不贪，落袋为安，不等窗口）|
-| 窗口到期 | 钻石 T+10 / 短持 T+5 开盘市价卖 | 同（熊市下窗口仍有效，但多数会被 ≤-5% 止损提前触发） |
+| 窗口到期 | 短持 T+5 开盘市价卖 | 同（熊市下窗口仍有效，但多数会被 ≤-5% 止损提前触发） |
 | 对冲仓位 | 沿用默认 | 沿用默认（对冲的强势股按 10.1 处理）|
 
 **执行步骤：**
