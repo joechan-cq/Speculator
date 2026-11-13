@@ -29,7 +29,6 @@ _SIGNAL_NAMES = {
     "s_macd": "MACD 金叉",
     "s_ma": "均线多头排列",
     "s_brk": "20日新高突破",
-    "s_kronos": "Kronos 预测 (已删)",
 }
 
 

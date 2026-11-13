@@ -195,11 +195,11 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 | market_state | 走哪一节 |
 |---|---|
 | `bear`（熊市） | **7.2** 对冲选股 |
-| `trend` / `chop` 其他 | **7.1** 统一调 `strategy_scan`（两档优先级：短持深度 → 短持标准，日上限 3 只）|
+| `trend` / `chop` 其他 | **7.1** 统一调 `strategy_scan`（三档优先级：短持深度 → 短持标准 → 中持深值，日上限 3 只）|
 
 **兜底策略触发顺序（主策略无标的时）：**
 
-主策略（7.1 / 7.2）**跑完后无入场标的**（两档均未命中 / 一票否决全被拦）**且**当前**持仓无加仓机会**时，按下列顺序触发兜底：
+主策略（7.1 / 7.2）**跑完后无入场标的**（三档均未命中 / 一票否决全被拦）**且**当前**持仓无加仓机会**时，按下列顺序触发兜底：
 
 1. **7.4 避险配置**（若大盘悲观：`rise_ratio < 20%` 或 沪指 5 日跌 > 3%）→ 优先配置黄金对冲
 2. **7.3 抄底策略**（若无避险触发或避险无标的）→ 扫描超跌反弹机会
@@ -227,9 +227,9 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 反向过滤 / 一票否决规则统一下移到「一票否决规则定义」小节，由 `strategy_scan` 内部自动执行。
 
-#### 7.1 入场规则：两档优先级（日上限 3 只）
+#### 7.1 入场规则：三档优先级（日上限 3 只）
 
-**两档策略按优先级填充 3 个仓位名额**。工具 `strategy_scan` 已内部筛好，LLM 直接读对应字段下单即可。
+**三档策略按优先级填充 3 个仓位名额**。工具 `strategy_scan` 已内部筛好，LLM 直接读对应字段下单即可。
 
 ##### 第一档：**短持深度**（T+3-T+5 窗口）🔥
 
@@ -273,28 +273,52 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
    ```
 3. 持仓窗口与 T+3 阶梯规则**与第一档完全相同**
 
-##### 两档同时命中：**按优先级填充 3 只名额**（见下方「命中处理」）
+##### 第三档：**中持深值**（T+10 窗口）
+
+**触发条件：**
+- `s_val = 1` 且 `pe_percentile_36m < 10`（深度低估，PE 3 年分位极端 10% 以内）
+- `s_div = 1`（股息率 >3%）
+- `s_rsi = 1` 且 `26 ≤ rsi14 < 35`（中度超卖）
+- **不要求 PB 过滤**（回测验证加 PB 过滤反而略降效果）
+
+**工具字段**：`middle_value_hits`（按 **PE 分位升序**，最深价值优先）
+
+**操作规则：**
+1. 命中即建议入场
+2. **BUY 决策必须在 `signals` 字段写入窗口信息：**
+   ```json
+   {"entry_rule": "middle_value", "entry_date": "YYYYMMDD", "window_days": 10, ...其他信号}
+   ```
+3. **持仓窗口 T+10 死持**：
+   - 不走 T+3 阶梯（深度低估股反弹慢，T+5→T+10 这段贡献主要 alpha）
+   - **T+10 无条件市价卖出**（第 11 个交易日开盘）
+   - -8% 止损、+20% 止盈 硬线全程生效
+
+##### 三档同时命中：**按优先级填充 3 只名额**（见下方「命中处理」）
+
+**同股多档归属**：工具已内部按 **深度 > 标准 > 中持深值** 优先级去重，LLM 读到的三档命中列表无重复 symbol。
 
 #### 候选池
 
 **首选调用 `strategy_scan`（一键选股，省大量 token）**：
 
 ```
-strategy_scan(dividend_n=40, repurchase_n=30, lxxd_n=30, lookback_days=10)
+strategy_scan(dividend_n=50, repurchase_n=30, lxxd_n=30, lookback_days=10)
 # 返回 {
-#   short_hits_deep:     [...],  # ⭐ 优先级 #1 短持深度（RSI<26 & PB≤60，rsi14 升序）
-#   short_hits_standard: [...],  # ⭐ 优先级 #2 短持标准（26≤RSI<30 & PB≤60，PE 分位升序）
+#   short_hits_deep:     [...],  # ⭐ 优先级 #1 短持深度（RSI<26 & PB≤60，T+5 窗口）
+#   short_hits_standard: [...],  # ⭐ 优先级 #2 短持标准（26≤RSI<30 & PB≤60，T+5 窗口）
+#   middle_value_hits:   [...],  # ⭐ 优先级 #3 中持深值（PE<10 & 26≤RSI<35，T+10 窗口）
 #   short_hits:          [...],  # 短持全集（调试用，不参与建仓）
 #   vetoed:              [...],
 #   no_signal:           [...],
-#   stats:               {candidate_total, short_deep, short_standard, short, vetoed, elapsed_sec}
+#   stats:               {candidate_total, short_deep, short_standard, middle_value, short, vetoed, elapsed_sec}
 # }
 ```
 
 **脚本内部已完成**：
-- ~100 候选抓取（40 中证红利 + 30 回购 + 30 连跌）+ 5 信号判定（s_val/s_rsi/s_div/s_macd/s_pat）
+- ~110 候选抓取（50 中证红利 + 30 回购 + 30 连跌）+ 5 信号判定（s_val/s_rsi/s_div/s_macd/s_pat）
 - 一票否决检查（ST / 低流动性 / 当日涨停 / 5 日累涨 >20 / 换手率 >20 / 低价股）
-- 按 7.1 两档入场规则分类 + 排序（深度→标准）
+- 按 7.1 三档入场规则分类 + 排序（深度→标准→中持深值）
 
 **LLM 直接读三个 hits 字段下单**，无需再查任何工具。每条 hit 已带 snapshot（close/rsi14/macd/pe_ttm/pe_percentile_36m/pb_percentile_36m/dividend_yield_pct 等）。
 
@@ -304,12 +328,12 @@ strategy_scan(dividend_n=40, repurchase_n=30, lxxd_n=30, lookback_days=10)
 
 | 来源 | 数量 | 逻辑 | 数据接口 |
 |---|---|---|---|
-| **中证红利成分股** | **40 只** | 高股息候选（s_div ≥ 1 的主力源），短持策略核心 | akshare `index_stock_cons(symbol="000922")`，按纳入日期降序 |
+| **中证红利成分股** | **50 只** | 高股息候选（s_div ≥ 1 的主力源），短持策略核心 | akshare `index_stock_cons(symbol="000922")`，按纳入日期降序 |
 | **股票回购实施中/已完成 top** | 30 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
 | **连续下跌股 top** | 30 只 | 近似 RSI 超卖，命中 7.1 `s_rsi` 信号 | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
 
-**LLM 使用节奏**：**调一次 `strategy_scan` 拿到两档 hits → 按优先级填充 3 只名额下单**。
-- 两档都没命中（`short_hits_deep + short_hits_standard` 均为空）→ 走 7.3 / 7.4 兜底
+**LLM 使用节奏**：**调一次 `strategy_scan` 拿到三档 hits → 按优先级填充 3 只名额下单**。
+- 三档都没命中（`short_hits_deep + short_hits_standard + middle_value_hits` 均为空）→ 走 7.3 / 7.4 兜底
 - 命中处理规则见下方「命中处理」
 
 **每日选股时机：主扫 11:00（±15 min），仅当主扫完全无命中时补扫 15:05（盘后固定价格时段开始）**
@@ -317,7 +341,7 @@ strategy_scan(dividend_n=40, repurchase_n=30, lxxd_n=30, lookback_days=10)
 - 开盘后至 10:30 情绪波动大，假信号多
 - 11:00 已过早盘情绪高峰，日线数据（RSI、MACD、换手率等）趋于稳定，为主扫窗口
 - **补扫触发条件（**全部**满足才扫）**：
-  1. 11:00 `strategy_scan` 的 `short_hits_deep + short_hits_standard` **均为空**
+  1. 11:00 `strategy_scan` 的 `short_hits_deep + short_hits_standard + middle_value_hits` **均为空**
   2. 兜底扫描（7.3 抄底 / 7.4 避险）也完全无标的
   3. 当日 11:00 未执行任何 BUY 决策（上午即便命中但未成交也**算已命中**，不再补扫）
 - **补扫规则与 11:00 完全相同**（同一套 `strategy_scan`，同一套命中处理）
@@ -331,29 +355,33 @@ strategy_scan(dividend_n=40, repurchase_n=30, lxxd_n=30, lookback_days=10)
 
 **命中处理：**
 
-**建仓优先级（两档叠加填充，日总上限 3 只）：**
+**建仓优先级（三档叠加填充，日总上限 3 只）：**
 
-| 优先级 | 字段 | 口径 | 排序 |
-|---|---|---|---|
-| **#1** | `short_hits_deep` | RSI14<26 & PB≤60 | RSI 升序（最超卖优先）|
-| **#2** | `short_hits_standard` | 26≤RSI14<30 & PB≤60 | **PE 分位升序**（最低估优先）|
+| 优先级 | 字段 | 口径 | 窗口 | 排序 |
+|---|---|---|---|---|
+| **#1** | `short_hits_deep` | RSI14<26 & PB≤60 | T+5 阶梯 | RSI 升序（最超卖优先）|
+| **#2** | `short_hits_standard` | 26≤RSI14<30 & PB≤60 | T+5 阶梯 | **PE 分位升序**（最低估优先）|
+| **#3** | `middle_value_hits` | PE<10 & 26≤RSI14<35 | **T+10 死持** | **PE 分位升序**（最深价值优先）|
 
 **填充规则：**
 
 ```
 剩余额度 = 3
-从 #1 到 #2 依次：
+从 #1 到 #3 依次：
   本档前 min(命中数, 剩余额度) 只建仓
   剩余额度 -= 本档已建数
   剩余额度 == 0 → 停止
 ```
 
-**示例：**
-- 深度 2 只 + 标准 5 只 → 建深度 2 + 标准 1 = 3 只
-- 深度 0 + 标准 2 只 → 建标准 2 → 名额没填满也不降级
-- 深度 0 + 标准 0 → 走兜底（7.3/7.4）
+**`strategy_scan` 的三个 hits 字段已在工具内部做了归档去重**（同股多档命中时优先级高的保留），LLM 直接按顺序填充即可，无需手动去重。
 
-**禁用降级**：两档均空时直接走 7.3/7.4 兜底，**禁止用 `short_hits` 全集降级**（WR 55% / PL 1.17 稀释 alpha）。
+**示例（以下数字均为 `strategy_scan` 返回的已去重后数量）：**
+- `short_hits_deep=2`, `short_hits_standard=1`, `middle_value_hits=5` → 建深度 2 + 标准 1 = 3 只（中持深值不填）
+- `short_hits_deep=0`, `short_hits_standard=1`, `middle_value_hits=5` → 建标准 1 + 中持深值 2 = 3 只
+- `short_hits_deep=0`, `short_hits_standard=0`, `middle_value_hits=3` → 建中持深值 3
+- 三档都空 → 走兜底（7.3/7.4）
+
+**禁用降级**：三档均空时直接走 7.3/7.4 兜底，**禁止用 `short_hits` 全集降级**（WR 55% / PL 1.17 稀释 alpha）。
 
 - **分批执行**：首次会话建完后，剩余待执行标的 `daily_memo_write_memo(validity='today_and_tomorrow', content='待执行建仓队列：<symbol1>,<symbol2>,...')` → `submit_decision(action="WAKEUP", next_check_time="5 分钟后")`；下一会话读 memo → 直接下单，不重新验证信号
 - **截止 14:00**：之后未执行完的放弃，次日重新 11:00 扫描即可
