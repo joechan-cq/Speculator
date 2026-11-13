@@ -1,20 +1,19 @@
 """Strategy Scan Tool
-策略扫描工具 — **脚本内直接返回钻石/短持命中标的**，无需 LLM 对每只候选逐一判定。
+策略扫描工具 — **脚本内直接返回短持命中标的**，无需 LLM 对每只候选逐一判定。
 
 内部编排：
-    candidate_pool_get → 65 候选
+    candidate_pool_get → ~100 候选（红利 40 + 回购 30 + 连跌 30）
     → 对每只：读本地 kline + 本地 valuation
-                → 算 7 个信号（s_lhb/s_val/s_macd/s_rsi/s_div/s_pat/s_tov）
+                → 算 6 个信号（s_val/s_rsi/s_div/s_macd/s_pat/s_tov）
                 → 查一票否决（低流动性/亏损/涨停/5日累涨>20/换手率>20/ST）
-                → 按 7.1 入场规则分类
-    → 返回 {diamond_hits, short_hits, vetoed, no_signal}
+                → 按 7.1 入场规则分类（深度 / 标准）
+    → 返回 {short_hits_deep, short_hits_standard, short_hits, vetoed, no_signal}
 
 LLM 收到的直接是命中标的 + 必要字段，省掉 60-80% token。
 
 策略对应 `src/agents/trading_agent/skills/a_share_strategy.md` 7.1：
-- 钻石：s_lhb & s_val & s_macd & s_rsi (T+5-T+10 窗口)
-- 短持：s_val & s_div & s_rsi (T+3-T+5 窗口)
-- 同时命中按钻石
+- 短持深度：s_val & s_div & s_rsi + rsi14<26 + PB≤60（T+3-T+5 窗口）
+- 短持标准：s_val & s_div & s_rsi + 26≤rsi14<30 + PB≤60（T+3-T+5 窗口）
 """
 from __future__ import annotations
 
@@ -39,7 +38,7 @@ class StrategyScanTool(BaseTool):
 
     name = "strategy_scan"
     description = (
-        "脚本内直接执行 7.1 入场规则（钻石+短持），返回已命中的标的和必要字段。"
+        "脚本内直接执行 7.1 入场规则（短持两档），返回已命中的标的和必要字段。"
         "省掉 LLM 对每只候选逐一调工具 + 判定的 token 消耗。"
     )
 
@@ -49,20 +48,19 @@ class StrategyScanTool(BaseTool):
             "一键扫描：候选池 + 信号判定 + 一票否决 + 分类命中。LLM 直接看结果下单。",
             "scan",
             {
-                "institutional_n": {"type": "integer", "description": "龙虎榜 top", "default": 50},
+                "dividend_n": {"type": "integer", "description": "中证红利高股息 top（短持主力源）", "default": 40},
                 "repurchase_n": {"type": "integer", "description": "回购 top", "default": 30},
-                "lxxd_n": {"type": "integer", "description": "连跌 top", "default": 40},
+                "lxxd_n": {"type": "integer", "description": "连跌 top", "default": 30},
                 "lookback_days": {"type": "integer", "description": "龙虎榜回溯天数", "default": 10},
             },
             {
                 "date": "扫描基准日期",
                 "short_hits_deep": "⭐ 优先级 #1：短持深度（RSI14<26 & PB≤60，按 RSI 升序）",
                 "short_hits_standard": "⭐ 优先级 #2：短持标准（26≤RSI14<30 & PB≤60，按 PE 分位升序，最低估优先）",
-                "diamond_hits": "⭐ 优先级 #3：钻石（lhb+val+macd+rsi 四信号共振，按信号总和降序）",
                 "short_hits": "短持全集（RSI14<40，仅供调试参考，入场不要用）",
                 "vetoed": "被一票否决的候选：list of {symbol, name, reason}",
-                "no_signal": "候选池里既不命中钻石也不命中短持的 symbol 列表",
-                "stats": "本次扫描统计：candidate_total/diamond/short_deep/short_standard/short/vetoed/no_signal/elapsed_sec",
+                "no_signal": "候选池里未命中短持的 symbol 列表",
+                "stats": "本次扫描统计：candidate_total/short_deep/short_standard/short/vetoed/no_signal/elapsed_sec",
             },
         ),
     ]
@@ -132,9 +130,8 @@ class StrategyScanTool(BaseTool):
         kline_stats: Dict[str, Any],
         pe_pct: Optional[Dict[str, Any]],
         dividend: Optional[Dict[str, Any]],
-        in_lhb_set: bool,
     ) -> Dict[str, int]:
-        """返回 7 个信号的命中值（0 or 1）。"""
+        """返回 6 个信号的命中值（0 or 1）。"""
         # s_val: PE 分位 < 20
         s_val = 0
         if pe_pct and pe_pct.get("percentile") is not None:
@@ -142,9 +139,6 @@ class StrategyScanTool(BaseTool):
                 s_val = 1 if float(pe_pct["percentile"]) < 20 else 0
             except Exception:
                 s_val = 0
-
-        # s_lhb: 近 10 日在龙虎榜（candidate_pool 已给集合）
-        s_lhb = 1 if in_lhb_set else 0
 
         # s_macd: 近 3 日 MACD 金叉
         macd = kline_stats.get("macd") or {}
@@ -177,7 +171,6 @@ class StrategyScanTool(BaseTool):
 
         return {
             "s_val": s_val,
-            "s_lhb": s_lhb,
             "s_macd": s_macd,
             "s_rsi": s_rsi,
             "s_div": s_div,
@@ -188,24 +181,12 @@ class StrategyScanTool(BaseTool):
     # ---------------- 入场规则分类 ----------------
 
     def _classify(self, signals: Dict[str, int]) -> Optional[str]:
-        """
-        返回 'diamond' / 'short' / None。
-        同时命中按钻石优先。
-        """
-        # 注意：s_lhb/s_div 可能取 2（更强信号），必须用 >=1 否则漏掉这批高 WR 样本
-        diamond = (
-            signals.get("s_lhb", 0) >= 1
-            and signals.get("s_val", 0) >= 1
-            and signals.get("s_macd", 0) >= 1
-            and signals.get("s_rsi", 0) >= 1
-        )
+        """返回 'short' / None。"""
         short = (
             signals.get("s_val", 0) >= 1
             and signals.get("s_div", 0) >= 1
             and signals.get("s_rsi", 0) >= 1
         )
-        if diamond:
-            return "diamond"
         if short:
             return "short"
         return None
@@ -254,17 +235,15 @@ class StrategyScanTool(BaseTool):
 
     @staticmethod
     def _rationale(signals: Dict[str, int], rule: str) -> str:
-        if rule == "diamond":
-            return "钻石：龙虎榜(近10日) + 估值低估(<20%分位) + MACD金叉(近3日) + RSI超卖(<40)"
         return "短持：估值低估(<20%分位) + 股息率>3% + RSI超卖(<40)"
 
     # ---------------- 主入口 ----------------
 
     def scan(
         self,
-        institutional_n: int = 50,
+        dividend_n: int = 40,
         repurchase_n: int = 30,
-        lxxd_n: int = 40,
+        lxxd_n: int = 30,
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
         """
@@ -275,7 +254,7 @@ class StrategyScanTool(BaseTool):
 
         # 1) 候选池
         pool = self.candidate_tool.get_pool(
-            institutional_n=institutional_n,
+            dividend_n=dividend_n,
             repurchase_n=repurchase_n,
             lxxd_n=lxxd_n,
             lookback_days=lookback_days,
@@ -284,18 +263,16 @@ class StrategyScanTool(BaseTool):
             return {"error": pool["error"]}
 
         candidates: List[str] = pool.get("symbols", [])
-        lhb_hit_set = set(pool.get("s_lhb_hit_symbols", []))
         sources_by_symbol: Dict[str, List[str]] = pool.get("sources_by_symbol", {})
 
         # 名字映射（从 候选 各 source 列表拼）
         name_map: Dict[str, str] = {}
-        for src_key in ("institutional_stocks", "repurchase_stocks", "lxxd_stocks"):
+        for src_key in ("dividend_stocks", "repurchase_stocks", "lxxd_stocks"):
             for item in pool.get(src_key, []):
                 sym = item.get("symbol")
                 if sym and sym not in name_map:
                     name_map[sym] = item.get("name", "")
 
-        diamond_hits: List[Dict[str, Any]] = []
         short_hits: List[Dict[str, Any]] = []
         vetoed: List[Dict[str, Any]] = []
         no_signal: List[str] = []
@@ -348,11 +325,7 @@ class StrategyScanTool(BaseTool):
                     s_rsi_pre = 1 if float(rsi14) < 40 else 0
                 except Exception:
                     s_rsi_pre = 0
-            s_lhb_pre = 1 if sym in lhb_hit_set else 0
-
-            # 钻石=lhb&val&macd&rsi，短持=val&div&rsi。
-            # 只有 (s_val=1 AND s_rsi=1) 才有短持可能，才需要查 dividend。
-            # 钻石不要求 s_div，所以其他情况跳过 dividend 调用。
+            # 短持=val&div&rsi。只有 (s_val=1 AND s_rsi=1) 才有短持可能，才需要查 dividend。
             dividend = None
             if s_val_pre == 1 and s_rsi_pre == 1:
                 try:
@@ -360,22 +333,20 @@ class StrategyScanTool(BaseTool):
                 except Exception:
                     dividend = None
 
-            # 7 个信号（dividend 可能是 None，_compute_signals 已兼容）
-            signals = self._compute_signals(sym, kline_stats, pe_pct, dividend, sym in lhb_hit_set)
+            # 6 个信号（dividend 可能是 None，_compute_signals 已兼容）
+            signals = self._compute_signals(sym, kline_stats, pe_pct, dividend)
 
-            # 分类
+            # 分类（只保留短持）
             rule = self._classify(signals)
             if rule is None:
                 no_signal.append(sym)
                 continue
 
-            # 短持命中才算 PB 分位（供价值陷阱过滤用；钻石不需要）
             pb_pct = None
-            if rule == "short":
-                try:
-                    pb_pct = self.valuation_svc.calculate_pb_percentile(sym, months=36)
-                except Exception:
-                    pb_pct = None
+            try:
+                pb_pct = self.valuation_svc.calculate_pb_percentile(sym, months=36)
+            except Exception:
+                pb_pct = None
 
             snapshot = self._build_snapshot(kline_data, kline_stats, pe_pct, pb_pct)
             if dividend and dividend.get("dividend_yield_pct") is not None:
@@ -389,12 +360,12 @@ class StrategyScanTool(BaseTool):
                 "snapshot": snapshot,
                 "rationale": self._rationale(signals, rule),
             }
-            (diamond_hits if rule == "diamond" else short_hits).append(hit)
+            short_hits.append(hit)
 
         # 短持分档：PB≤60 价值陷阱护栏下，RSI14 深度/标准两档
         #  - deep:     RSI14 < 26（样本稀缺但 WR 最高），按 rsi14 升序
         #  - standard: 26 ≤ RSI14 < 30（深度之外的中档，日均约 1 只），按 PE 分位升序
-        # LLM 入场按"深度 > 标准 > 钻石"优先级填充，总上限 3 只
+        # LLM 入场按"深度 > 标准"优先级填充，总上限 3 只
         def _pb_ok(snap: Dict[str, Any]) -> bool:
             pb_p = snap.get("pb_percentile_36m")
             return not (pb_p is not None and pb_p > 60)
@@ -414,24 +385,17 @@ class StrategyScanTool(BaseTool):
         short_hits_deep.sort(key=lambda h: h["snapshot"]["rsi14"])
         # 标准档按 PE 分位升序（最低估优先，回测验证优于 RSI 排序）
         short_hits_standard.sort(key=lambda h: h["snapshot"].get("pe_percentile_36m") or 100.0)
-        # 钻石按信号总和降序（同分按 rsi14 升序）
-        diamond_hits.sort(key=lambda h: (
-            -sum((h.get("signals") or {}).values()),
-            (h.get("snapshot") or {}).get("rsi14") or 100.0,
-        ))
 
         elapsed = _time.time() - t0
         result = {
             "date": pool.get("date") or datetime.now().strftime("%Y%m%d"),
-            "diamond_hits": diamond_hits,
-            "short_hits_deep": short_hits_deep,          # ⭐ 优先级 #1（日均 0.44）
-            "short_hits_standard": short_hits_standard,  # ⭐ 优先级 #2（日均 1.04）
+            "short_hits_deep": short_hits_deep,          # ⭐ 优先级 #1（深度 RSI<26 & PB≤60）
+            "short_hits_standard": short_hits_standard,  # ⭐ 优先级 #2（标准 26≤RSI<30 & PB≤60）
             "short_hits": short_hits,                    # 全集（供调试）
             "vetoed": vetoed,
             "no_signal": no_signal,
             "stats": {
                 "candidate_total": len(candidates),
-                "diamond": len(diamond_hits),
                 "short_deep": len(short_hits_deep),
                 "short_standard": len(short_hits_standard),
                 "short": len(short_hits),
@@ -442,7 +406,7 @@ class StrategyScanTool(BaseTool):
         }
         logger.info(
             f"[strategy_scan] 候选 {len(candidates)} → "
-            f"深度 {len(short_hits_deep)} + 标准 {len(short_hits_standard)} + 钻石 {len(diamond_hits)}"
+            f"深度 {len(short_hits_deep)} + 标准 {len(short_hits_standard)}"
             f"(全集 {len(short_hits)}) + 否决 {len(vetoed)}，耗时 {elapsed:.1f}s"
         )
         return result
