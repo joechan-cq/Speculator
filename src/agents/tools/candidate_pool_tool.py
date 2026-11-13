@@ -2,7 +2,7 @@
 候选池工具 - 生成 7.1 选股信号判定的每日候选股列表（≤ 100 只）
 
 三源合并去重：
-- 中证红利成分股 top 40（000922）—— 高股息候选（s_div 主力源），短持策略核心
+- 中证红利成分股 top 50（000922）—— 高股息候选（s_div 主力源），短持策略核心
 - 股票回购实施中金额 top 30 —— 管理层信心，跟价值风格一致
 - 连续下跌股 top 30（stock_rank_lxxd_ths）—— 近似 RSI 超卖，命中 7.1 `s_rsi` 信号
 """
@@ -44,7 +44,7 @@ class CandidatePoolTool(BaseTool):
                 "dividend_n": {
                     "type": "integer",
                     "description": "中证红利（000922）成分股取几只（高股息候选，短持策略主力源）",
-                    "default": 40,
+                    "default": 50,
                 },
                 "repurchase_n": {
                     "type": "integer",
@@ -209,7 +209,7 @@ class CandidatePoolTool(BaseTool):
 
     def get_pool(
         self,
-        dividend_n: int = 40,
+        dividend_n: int = 50,
         repurchase_n: int = 30,
         lxxd_n: int = 30,
         date: str = "",

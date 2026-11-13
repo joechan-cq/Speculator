@@ -168,6 +168,13 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
     else:
         trimmed = amt20.mean() / 1e8
 
+    # 均线/突破/放量衍生字段（供新策略探索用）
+    close_over_ma5 = float(close / ma5) if ma5 and ma5 > 0 else None
+    close_over_ma10 = float(close / ma10) if ma10 and ma10 > 0 else None
+    close_over_ma20 = float(close / ma20) if ma20 and ma20 > 0 else None
+    close_over_high20d = float(close / highest_20d_ex_today) if highest_20d_ex_today and highest_20d_ex_today > 0 else None
+    vol_ratio_20d = float(latest["volume"] / avg_vol_20d) if avg_vol_20d and avg_vol_20d > 0 else None
+
     return {
         "close": close, "volume": volume,
         "ma5": ma5, "ma10": ma10, "ma20": ma20,
@@ -186,6 +193,12 @@ def _kline_stats(kw: pd.DataFrame) -> dict:
         "pct_change": float(latest.get("pct_change", 0) or 0),
         "rsi14": rsi14,
         "candle_pattern": candle_pattern,
+        # 新增：均线/突破/放量
+        "close_over_ma5": close_over_ma5,
+        "close_over_ma10": close_over_ma10,
+        "close_over_ma20": close_over_ma20,
+        "close_over_high20d": close_over_high20d,
+        "vol_ratio_20d": vol_ratio_20d,
     }
 
 
@@ -548,7 +561,6 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         # - 保留：龙虎榜、大宗、估值分位、换手率反向、股息率、MACD 金叉
         s_sec = 0
         s_main = 0
-        s_kronos = 0
         s_rel = 0
         s_ma = 0
         s_brk = 0
@@ -567,6 +579,24 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         # T+N 收益
         fr = _forward_returns(symbol, signal_date, [1, 2, 3, 5, 10])
 
+        # 主力/板块资金原值（score 仍 = 0，不计 total，只供下游探索）
+        try:
+            ff_window = loaders.get_fund_flow_window(symbol, signal_date, 5)
+            main_cum5d_yuan = float(ff_window["net_mf_amount"].sum() * 1e4) if not ff_window.empty else None
+        except Exception:
+            main_cum5d_yuan = None
+        sector_rank = None
+        sector_inflow_yuan = None
+        try:
+            industry = loaders.get_industry_of(symbol)
+            if industry is not None and sector_today is not None and not sector_today.empty:
+                row_sec = sector_today[sector_today["industry"] == industry]
+                if not row_sec.empty:
+                    sector_rank = int(row_sec.iloc[0]["rank_desc"])
+                    sector_inflow_yuan = float(row_sec.iloc[0]["net_inflow_yuan"])
+        except Exception:
+            pass
+
         rows.append({
             "date": signal_date, "symbol": symbol, "name": name,
             "veto": None, "score": total,
@@ -574,7 +604,7 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
             "s_lhb": s_lhb, "s_block": s_blk, "s_pullback": s_pb,
             "s_val": s_val, "s_tov": s_tov, "s_div": s_div,
             "s_macd": s_macd, "s_rsi": s_rsi, "s_pat": s_pat,
-            "s_ma": s_ma, "s_brk": s_brk, "s_kronos": s_kronos,
+            "s_ma": s_ma, "s_brk": s_brk,
             # 原始分位/指标值（供下游"深度短持 RSI<26"、"PB≤60 价值陷阱"、"抄底 PE<30" 等细口径过滤用）
             "rsi14": stats.get("rsi14"),
             "pe_percentile_36m": pe_pct_36m,
@@ -583,6 +613,18 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
             "cum_pct_20d": stats.get("cum_pct_20d"),
             "body_pct": stats.get("body_pct"),
             "is_bullish": stats.get("is_bullish"),
+            # 新增：均线 / 突破 / 放量（供新策略探索）
+            "ma_bullish": stats.get("ma_bullish"),
+            "close_over_ma5": stats.get("close_over_ma5"),
+            "close_over_ma10": stats.get("close_over_ma10"),
+            "close_over_ma20": stats.get("close_over_ma20"),
+            "close_over_high20d": stats.get("close_over_high20d"),
+            "vol_ratio_20d": stats.get("vol_ratio_20d"),
+            "macd_golden_cross_3d": stats.get("macd_golden_cross_last_3d"),
+            # 新增：主力资金 / 板块资金（原值，score 未计入 total）
+            "main_fund_cum5d_yuan": main_cum5d_yuan,
+            "sector_rank": sector_rank,
+            "sector_inflow_yuan": sector_inflow_yuan,
             **fr,
         })
 

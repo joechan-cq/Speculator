@@ -108,24 +108,42 @@ def short_standard_hits(df: pd.DataFrame) -> pd.DataFrame:
     ].copy()
 
 
+def middle_value_hits(df: pd.DataFrame) -> pd.DataFrame:
+    """中持深值（优先级 #3）：PE 分位<10 & 股息>3% & 26<=rsi14<35 & !veto（不要求 PB）"""
+    return df[
+        (df['pe_percentile_36m'] < 10) & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
+        & (df['rsi14'] >= 26) & (df['rsi14'] < 35)
+        & df['veto'].isna()
+    ].copy()
+
+
 def combined_top3(df: pd.DataFrame, limit: int = 3) -> pd.DataFrame:
-    """两档优先级填充：每日按 深度→标准 顺序取前 limit 只。
+    """三档优先级填充：每日按 深度→标准→中持深值 顺序取前 limit 只。
 
     排序：
       - 深度：按 rsi14 升序
       - 标准：按 pe_percentile_36m 升序
+      - 中持深值：按 pe_percentile_36m 升序
+    同股同日多档命中按优先级高的保留（去重）。
     """
     deep = short_deep_hits(df).copy()
     std = short_standard_hits(df).copy()
+    mv = middle_value_hits(df).copy()
     deep['_tier'] = 1
     std['_tier'] = 2
-    # 排除交集（同一天同一股在多档中只算一次，深度优先）
-    std = std[~std.set_index(['date', 'symbol']).index.isin(deep.set_index(['date', 'symbol']).index)]
+    mv['_tier'] = 3
+    # 去重：优先级高的保留
+    deep_idx = deep.set_index(['date', 'symbol']).index
+    std = std[~std.set_index(['date', 'symbol']).index.isin(deep_idx)]
+    std_idx = std.set_index(['date', 'symbol']).index
+    mv = mv[~mv.set_index(['date', 'symbol']).index.isin(deep_idx)]
+    mv = mv[~mv.set_index(['date', 'symbol']).index.isin(std_idx)]
 
     deep = deep.assign(_rank_key=deep['rsi14'])
     std = std.assign(_rank_key=std['pe_percentile_36m'].fillna(100.0))
+    mv = mv.assign(_rank_key=mv['pe_percentile_36m'].fillna(100.0))
 
-    all_hits = pd.concat([deep, std], ignore_index=True)
+    all_hits = pd.concat([deep, std, mv], ignore_index=True)
     all_hits = all_hits.sort_values(['date', '_tier', '_rank_key'])
     picked = all_hits.groupby('date').head(limit).copy()
     return picked
@@ -242,11 +260,12 @@ def run():
     report_sections = []
     detail_csv = {}
 
-    # 短持深度 / 短持标准 / 组合 / 抄底：有 r_3d/5/10
+    # 短持深度 / 短持标准 / 中持深值 / 组合 / 抄底：有 r_3d/5/10
     strategies = [
         ('#1 短持深度 (RSI<26 & PB≤60)', short_deep_hits(df)),
         ('#2 短持标准 (26≤RSI<30 & PB≤60)', short_standard_hits(df)),
-        ('组合 Top-3 每日填充 (深度→标准)', combined_top3(df, limit=3)),
+        ('#3 中持深值 (PE<10 & 26≤RSI<35)', middle_value_hits(df)),
+        ('组合 Top-3 每日填充 (深度→标准→中持深值)', combined_top3(df, limit=3)),
         ('抄底 B (T-1 cum20d<-15 & 大阳线 & PE<30)', dipbuy_hits(df)),
     ]
     for name, hits in strategies:

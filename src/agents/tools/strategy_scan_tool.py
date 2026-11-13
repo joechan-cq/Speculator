@@ -2,7 +2,7 @@
 策略扫描工具 — **脚本内直接返回短持命中标的**，无需 LLM 对每只候选逐一判定。
 
 内部编排：
-    candidate_pool_get → ~100 候选（红利 40 + 回购 30 + 连跌 30）
+    candidate_pool_get → ~110 候选（红利 50 + 回购 30 + 连跌 30）
     → 对每只：读本地 kline + 本地 valuation
                 → 算 6 个信号（s_val/s_rsi/s_div/s_macd/s_pat/s_tov）
                 → 查一票否决（低流动性/亏损/涨停/5日累涨>20/换手率>20/ST）
@@ -48,19 +48,20 @@ class StrategyScanTool(BaseTool):
             "一键扫描：候选池 + 信号判定 + 一票否决 + 分类命中。LLM 直接看结果下单。",
             "scan",
             {
-                "dividend_n": {"type": "integer", "description": "中证红利高股息 top（短持主力源）", "default": 40},
+                "dividend_n": {"type": "integer", "description": "中证红利高股息 top（短持主力源）", "default": 50},
                 "repurchase_n": {"type": "integer", "description": "回购 top", "default": 30},
                 "lxxd_n": {"type": "integer", "description": "连跌 top", "default": 30},
                 "lookback_days": {"type": "integer", "description": "龙虎榜回溯天数", "default": 10},
             },
             {
                 "date": "扫描基准日期",
-                "short_hits_deep": "⭐ 优先级 #1：短持深度（RSI14<26 & PB≤60，按 RSI 升序）",
-                "short_hits_standard": "⭐ 优先级 #2：短持标准（26≤RSI14<30 & PB≤60，按 PE 分位升序，最低估优先）",
+                "short_hits_deep": "⭐ 优先级 #1：短持深度（RSI14<26 & PB≤60，按 RSI 升序，T+5 窗口）",
+                "short_hits_standard": "⭐ 优先级 #2：短持标准（26≤RSI14<30 & PB≤60，按 PE 分位升序，T+5 窗口）",
+                "middle_value_hits": "⭐ 优先级 #3：中持深值（PE 分位<10 & 26≤RSI14<35，按 PE 分位升序，T+10 窗口）",
                 "short_hits": "短持全集（RSI14<40，仅供调试参考，入场不要用）",
                 "vetoed": "被一票否决的候选：list of {symbol, name, reason}",
                 "no_signal": "候选池里未命中短持的 symbol 列表",
-                "stats": "本次扫描统计：candidate_total/short_deep/short_standard/short/vetoed/no_signal/elapsed_sec",
+                "stats": "本次扫描统计：candidate_total/short_deep/short_standard/middle_value/short/vetoed/no_signal/elapsed_sec",
             },
         ),
     ]
@@ -241,7 +242,7 @@ class StrategyScanTool(BaseTool):
 
     def scan(
         self,
-        dividend_n: int = 40,
+        dividend_n: int = 50,
         repurchase_n: int = 30,
         lxxd_n: int = 30,
         lookback_days: int = 10,
@@ -372,25 +373,51 @@ class StrategyScanTool(BaseTool):
 
         short_hits_deep: List[Dict[str, Any]] = []
         short_hits_standard: List[Dict[str, Any]] = []
+        middle_value_hits: List[Dict[str, Any]] = []
+        # 按优先级分档，同股多档归属时 deep > standard > middle_value（高优先级保留）
+        _seen_syms: set = set()
+        # #1 深度
         for h in short_hits:
             snap = h.get("snapshot") or {}
             rsi = snap.get("rsi14")
-            if rsi is None or not _pb_ok(snap):
+            if rsi is None or not _pb_ok(snap) or rsi >= 26:
                 continue
-            if rsi < 26:
-                short_hits_deep.append(h)
-            elif rsi < 30:
+            short_hits_deep.append(h)
+            _seen_syms.add(h.get("symbol"))
+        # #2 标准
+        for h in short_hits:
+            snap = h.get("snapshot") or {}
+            sym = h.get("symbol")
+            rsi = snap.get("rsi14")
+            if sym in _seen_syms or rsi is None or not _pb_ok(snap):
+                continue
+            if 26 <= rsi < 30:
                 short_hits_standard.append(h)
+                _seen_syms.add(sym)
+        # #3 中持深值（PE 分位<10 & 26≤RSI<35，不要求 PB）
+        for h in short_hits:
+            snap = h.get("snapshot") or {}
+            sym = h.get("symbol")
+            rsi = snap.get("rsi14")
+            pe_p = snap.get("pe_percentile_36m")
+            if sym in _seen_syms or rsi is None or pe_p is None:
+                continue
+            if pe_p < 10 and 26 <= rsi < 35:
+                middle_value_hits.append(h)
+                _seen_syms.add(sym)
 
         short_hits_deep.sort(key=lambda h: h["snapshot"]["rsi14"])
         # 标准档按 PE 分位升序（最低估优先，回测验证优于 RSI 排序）
         short_hits_standard.sort(key=lambda h: h["snapshot"].get("pe_percentile_36m") or 100.0)
+        # 中持深值按 PE 分位升序（最深价值优先）
+        middle_value_hits.sort(key=lambda h: h["snapshot"].get("pe_percentile_36m") or 100.0)
 
         elapsed = _time.time() - t0
         result = {
             "date": pool.get("date") or datetime.now().strftime("%Y%m%d"),
-            "short_hits_deep": short_hits_deep,          # ⭐ 优先级 #1（深度 RSI<26 & PB≤60）
-            "short_hits_standard": short_hits_standard,  # ⭐ 优先级 #2（标准 26≤RSI<30 & PB≤60）
+            "short_hits_deep": short_hits_deep,          # ⭐ 优先级 #1（深度 RSI<26 & PB≤60，T+5 窗口）
+            "short_hits_standard": short_hits_standard,  # ⭐ 优先级 #2（标准 26≤RSI<30 & PB≤60，T+5 窗口）
+            "middle_value_hits": middle_value_hits,      # ⭐ 优先级 #3（中持深值 PE<10 & 26≤RSI<35，T+10 窗口）
             "short_hits": short_hits,                    # 全集（供调试）
             "vetoed": vetoed,
             "no_signal": no_signal,
@@ -398,6 +425,7 @@ class StrategyScanTool(BaseTool):
                 "candidate_total": len(candidates),
                 "short_deep": len(short_hits_deep),
                 "short_standard": len(short_hits_standard),
+                "middle_value": len(middle_value_hits),
                 "short": len(short_hits),
                 "vetoed": len(vetoed),
                 "no_signal": len(no_signal),
@@ -406,7 +434,7 @@ class StrategyScanTool(BaseTool):
         }
         logger.info(
             f"[strategy_scan] 候选 {len(candidates)} → "
-            f"深度 {len(short_hits_deep)} + 标准 {len(short_hits_standard)}"
+            f"深度 {len(short_hits_deep)} + 标准 {len(short_hits_standard)} + 中持深值 {len(middle_value_hits)}"
             f"(全集 {len(short_hits)}) + 否决 {len(vetoed)}，耗时 {elapsed:.1f}s"
         )
         return result

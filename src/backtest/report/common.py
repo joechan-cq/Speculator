@@ -12,7 +12,6 @@ SIGNAL_COLS = [
     "s_sector", "s_main", "s_rel", "s_lhb", "s_block",
     "s_pullback", "s_val", "s_tov", "s_div",
     "s_macd", "s_ma", "s_brk",
-    "s_kronos",
 ]
 
 
