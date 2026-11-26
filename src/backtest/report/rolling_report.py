@@ -18,7 +18,7 @@ import numpy as np
 
 SCORES_DIR = Path('backtest_data/results/scores')
 KLINE_DIR = Path('backtest_data/kline')
-HEDGE_WHITELIST = ['601899']  # 单票：601899 紫金矿业（bear 下窗口 AVG 中位最高、稳定性最佳）
+HEDGE_WHITELIST = ['601288', '601939', '601398', '600900']  # 农行 + 建行 + 工行 + 长江电力（熊市验证低 Beta 真避险）
 WINDOW = 10
 STEP = 5
 
