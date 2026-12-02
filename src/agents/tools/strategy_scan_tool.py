@@ -2,7 +2,7 @@
 策略扫描工具 — **脚本内直接返回短持命中标的**，无需 LLM 对每只候选逐一判定。
 
 内部编排：
-    candidate_pool_get → ~110 候选（红利 50 + 回购 30 + 连跌 30）
+    candidate_pool_get → ~120 候选（红利 40 + 低波 10 + 回购 30 + 连跌 20 + 齐跌 20）
     → 对每只：读本地 kline + 本地 valuation
                 → 算 6 个信号（s_val/s_rsi/s_div/s_macd/s_pat/s_tov）
                 → 查一票否决（低流动性/亏损/涨停/5日累涨>20/换手率>20/ST）
@@ -48,9 +48,11 @@ class StrategyScanTool(BaseTool):
             "一键扫描：候选池 + 信号判定 + 一票否决 + 分类命中。LLM 直接看结果下单。",
             "scan",
             {
-                "dividend_n": {"type": "integer", "description": "中证红利高股息 top（短持主力源）", "default": 50},
+                "dividend_n": {"type": "integer", "description": "中证红利高股息 top（短持主力源）", "default": 40},
+                "dividend_lowvol_n": {"type": "integer", "description": "红利低波 100 top（补充高股息源）", "default": 10},
                 "repurchase_n": {"type": "integer", "description": "回购 top", "default": 30},
-                "lxxd_n": {"type": "integer", "description": "连跌 top", "default": 30},
+                "lxxd_n": {"type": "integer", "description": "连跌 top", "default": 20},
+                "ljqd_n": {"type": "integer", "description": "量价齐跌 top（恐慌抛售源）", "default": 20},
                 "lookback_days": {"type": "integer", "description": "龙虎榜回溯天数", "default": 10},
             },
             {
@@ -242,9 +244,11 @@ class StrategyScanTool(BaseTool):
 
     def scan(
         self,
-        dividend_n: int = 50,
+        dividend_n: int = 40,
+        dividend_lowvol_n: int = 10,
         repurchase_n: int = 30,
-        lxxd_n: int = 30,
+        lxxd_n: int = 20,
+        ljqd_n: int = 20,
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
         """
@@ -256,8 +260,10 @@ class StrategyScanTool(BaseTool):
         # 1) 候选池
         pool = self.candidate_tool.get_pool(
             dividend_n=dividend_n,
+            dividend_lowvol_n=dividend_lowvol_n,
             repurchase_n=repurchase_n,
             lxxd_n=lxxd_n,
+            ljqd_n=ljqd_n,
             lookback_days=lookback_days,
         )
         if "error" in pool:
@@ -268,7 +274,7 @@ class StrategyScanTool(BaseTool):
 
         # 名字映射（从 候选 各 source 列表拼）
         name_map: Dict[str, str] = {}
-        for src_key in ("dividend_stocks", "repurchase_stocks", "lxxd_stocks"):
+        for src_key in ("dividend_stocks", "dividend_lowvol_stocks", "repurchase_stocks", "lxxd_stocks", "ljqd_stocks"):
             for item in pool.get(src_key, []):
                 sym = item.get("symbol")
                 if sym and sym not in name_map:

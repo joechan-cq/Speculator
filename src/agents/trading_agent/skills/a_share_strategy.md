@@ -303,7 +303,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 **首选调用 `strategy_scan`（一键选股，省大量 token）**：
 
 ```
-strategy_scan(dividend_n=50, repurchase_n=30, lxxd_n=30, lookback_days=10)
+strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=30, lxxd_n=20, ljqd_n=20, lookback_days=10)
 # 返回 {
 #   short_hits_deep:     [...],  # ⭐ 优先级 #1 短持深度（RSI<26 & PB≤60，T+5 窗口）
 #   short_hits_standard: [...],  # ⭐ 优先级 #2 短持标准（26≤RSI<30 & PB≤60，T+5 窗口）
@@ -316,7 +316,7 @@ strategy_scan(dividend_n=50, repurchase_n=30, lxxd_n=30, lookback_days=10)
 ```
 
 **脚本内部已完成**：
-- ~110 候选抓取（50 中证红利 + 30 回购 + 30 连跌）+ 5 信号判定（s_val/s_rsi/s_div/s_macd/s_pat）
+- ~110 候选抓取（40 中证红利 + 10 红利低波 + 30 回购 + 20 连跌 + 20 量价齐跌）+ 5 信号判定（s_val/s_rsi/s_div/s_macd/s_pat）
 - 一票否决检查（ST / 低流动性 / 当日涨停 / 5 日累涨 >20 / 换手率 >20 / 低价股）
 - 按 7.1 三档入场规则分类 + 排序（深度→标准→中持深值）
 
@@ -328,9 +328,11 @@ strategy_scan(dividend_n=50, repurchase_n=30, lxxd_n=30, lookback_days=10)
 
 | 来源 | 数量 | 逻辑 | 数据接口 |
 |---|---|---|---|
-| **中证红利成分股** | **50 只** | 高股息候选（s_div ≥ 1 的主力源），短持策略核心 | akshare `index_stock_cons(symbol="000922")`，按纳入日期降序 |
+| **中证红利成分股** | **40 只** | 高股息候选（s_div ≥ 1 的主力源），短持策略核心 | akshare `index_stock_cons(symbol="000922")`，按纳入日期降序 |
+| **红利低波 100 成分股** | 10 只 | 补充高股息候选，和 7.4 避险白名单（大行+长电）同风格，与中证红利重叠极低（~1 只） | akshare `index_stock_cons(symbol="930955")`，按纳入日期降序 |
 | **股票回购实施中/已完成 top** | 30 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
-| **连续下跌股 top** | 30 只 | 近似 RSI 超卖，命中 7.1 `s_rsi` 信号 | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
+| **连续下跌股 top** | 20 只 | 近似 RSI 超卖，命中 7.1 `s_rsi` 信号（与量价齐跌有 ~4 只重叠） | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
+| **量价齐跌 top** | 20 只 | 恐慌抛售源，补足 lxxd 没覆盖的"单日放量大跌"（排除 ST） | akshare 同花顺 `stock_rank_ljqd_ths`，按齐跌天数+阶段跌幅排序 |
 
 **LLM 使用节奏**：**调一次 `strategy_scan` 拿到三档 hits → 按优先级填充 3 只名额下单**。
 - 三档都没命中（`short_hits_deep + short_hits_standard + middle_value_hits` 均为空）→ 走 7.3 / 7.4 兜底
