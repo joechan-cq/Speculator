@@ -464,8 +464,12 @@ class StrategyScanTool(BaseTool):
         short_hits_deep: List[Dict[str, Any]] = []
         short_hits_standard: List[Dict[str, Any]] = []
         middle_value_hits: List[Dict[str, Any]] = []
-        # 按优先级分档，同股多档归属时 deep > standard > middle_value（高优先级保留）
+        deep_drop_hits_t2: List[Dict[str, Any]] = []  # #4
+        deep_drop_hits_t1: List[Dict[str, Any]] = []  # #5
+        # 五档按优先级分类，同股多档归属时保留高优先级
+        # 新优先级（按 PL 降序 + 兑现速度）：#1 深度 > #4 T+2 > #5 T+1 > #2 标准 > #3 中持
         _seen_syms: set = set()
+
         # #1 深度（+ 剔除大宗交易活跃股：回测验证为反指）
         for h in short_hits:
             snap = h.get("snapshot") or {}
@@ -477,6 +481,54 @@ class StrategyScanTool(BaseTool):
                 continue
             short_hits_deep.append(h)
             _seen_syms.add(sym)
+
+        # #4 深超卖+累跌 T+2
+        for dc in deep_candidates:
+            sym = dc["symbol"]
+            if sym in _seen_syms:
+                continue
+            cum20 = dc.get("_cum20")
+            body = dc.get("_body_pct")
+            vol_r = dc.get("_vol_ratio")
+            is_bull = dc.get("_is_bullish")
+            if (cum20 is not None and cum20 <= -20
+                and body is not None and body > 8
+                and vol_r is not None and vol_r > 1.5
+                and is_bull is False):
+                deep_drop_hits_t2.append({
+                    "symbol": sym, "name": dc["name"],
+                    "sources": dc["sources"], "signals": dc["signals"],
+                    "snapshot": dc["snapshot"],
+                    "rationale": f"#4 深超卖+累跌 T+2: RSI={dc['snapshot'].get('rsi14')}, 20日累跌={cum20:.1f}%, PE分位={dc['snapshot'].get('pe_percentile_36m')}%",
+                })
+                _seen_syms.add(sym)
+
+        # #5 深超卖+主力 T+1（需查 main_fund_cum5d）
+        for dc in deep_candidates:
+            sym = dc["symbol"]
+            if sym in _seen_syms:
+                continue
+            cum20 = dc.get("_cum20")
+            if cum20 is None or cum20 > -15:
+                continue
+            try:
+                flow = self._market_data_tool.get_main_force_flow(target_type="stock", symbol=sym) if hasattr(self, "_market_data_tool") else None
+            except Exception:
+                flow = None
+            main_cum5d = None
+            if flow and flow.get("trend"):
+                main_cum5d = flow["trend"].get("cum_5d_main_force_net")
+            if main_cum5d is not None and main_cum5d > 0:
+                snap = dc["snapshot"]
+                snap["main_fund_cum5d_yuan"] = main_cum5d
+                deep_drop_hits_t1.append({
+                    "symbol": sym, "name": dc["name"],
+                    "sources": dc["sources"], "signals": dc["signals"],
+                    "snapshot": snap,
+                    "rationale": f"#5 深超卖+主力 T+1: RSI={snap.get('rsi14')}, 20日累跌={cum20:.1f}%, 主力5日净流入={main_cum5d/1e8:.2f}亿",
+                })
+                _seen_syms.add(sym)
+
         # #2 标准（+ 剔除大宗交易活跃股）
         for h in short_hits:
             snap = h.get("snapshot") or {}
@@ -489,6 +541,7 @@ class StrategyScanTool(BaseTool):
             if 26 <= rsi < 30:
                 short_hits_standard.append(h)
                 _seen_syms.add(sym)
+
         # #3 中持深值（PE 分位<10 & 26≤RSI<35，不要求 PB）
         for h in short_hits:
             snap = h.get("snapshot") or {}
@@ -502,53 +555,8 @@ class StrategyScanTool(BaseTool):
                 _seen_syms.add(sym)
 
         short_hits_deep.sort(key=lambda h: h["snapshot"]["rsi14"])
-        # 标准档按 PE 分位升序（最低估优先，回测验证优于 RSI 排序）
         short_hits_standard.sort(key=lambda h: h["snapshot"].get("pe_percentile_36m") or 100.0)
-        # 中持深值按 PE 分位升序（最深价值优先）
         middle_value_hits.sort(key=lambda h: h["snapshot"].get("pe_percentile_36m") or 100.0)
-
-        # #4 深超卖+累跌 T+2（body_pct>8 + vol_ratio>1.5 + is_bullish=False + cum20<=-20）
-        # #5 深超卖+主力 T+1（cum20<=-15 + main_fund>0）
-        deep_drop_hits_t2: List[Dict[str, Any]] = []  # #4
-        deep_drop_hits_t1: List[Dict[str, Any]] = []  # #5
-        for dc in deep_candidates:
-            sym = dc["symbol"]
-            cum20 = dc.get("_cum20")
-            body = dc.get("_body_pct")
-            vol_r = dc.get("_vol_ratio")
-            is_bull = dc.get("_is_bullish")
-            snap = dc["snapshot"]
-
-            # #4 条件
-            if (cum20 is not None and cum20 <= -20
-                and body is not None and body > 8
-                and vol_r is not None and vol_r > 1.5
-                and is_bull is False):
-                deep_drop_hits_t2.append({
-                    "symbol": sym, "name": dc["name"],
-                    "sources": dc["sources"], "signals": dc["signals"],
-                    "snapshot": snap,
-                    "rationale": f"#4 深超卖+累跌 T+2: RSI={snap.get('rsi14')}, 20日累跌={cum20:.1f}%, PE分位={snap.get('pe_percentile_36m')}%",
-                })
-
-            # #5 条件: 需要查 main_fund_cum5d (调 get_main_force_flow)
-            if cum20 is not None and cum20 <= -15:
-                try:
-                    flow = self._market_data_tool.get_main_force_flow(target_type="stock", symbol=sym) if hasattr(self, "_market_data_tool") else None
-                except Exception:
-                    flow = None
-                main_cum5d = None
-                if flow and flow.get("trend"):
-                    main_cum5d = flow["trend"].get("cum_5d_main_force_net")
-                if main_cum5d is not None and main_cum5d > 0:
-                    snap["main_fund_cum5d_yuan"] = main_cum5d
-                    deep_drop_hits_t1.append({
-                        "symbol": sym, "name": dc["name"],
-                        "sources": dc["sources"], "signals": dc["signals"],
-                        "snapshot": snap,
-                        "rationale": f"#5 深超卖+主力 T+1: RSI={snap.get('rsi14')}, 20日累跌={cum20:.1f}%, 主力5日净流入={main_cum5d/1e8:.2f}亿",
-                    })
-
         # #4 按累跌深度排序（跌越深越优先）
         deep_drop_hits_t2.sort(key=lambda h: h["snapshot"].get("cum_pct_20d") or 0)
         # #5 按主力净流入降序
