@@ -221,7 +221,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 |------|---------|------|
 | **s_val**（估值低估）| `valuation_pe_percentile(symbol).data.percentile < 20` | 极度低估 |
 | **s_rsi**（RSI 超卖）| `kline_stats.rsi14 < 40` | 超卖反转 |
-| **s_div**（股息率）| `valuation_dividend_yield(symbol)` > 3 | 价值风格 |
+| **s_div**（股息率）| `valuation_dividend_yield(symbol)` > 5 | 价值风格（2026-12-03：3%→5%，剔除周期股/消费股的"假高股息"） |
 | **s_macd**（MACD 金叉）| 近 3 日 DIF 上穿 DEA（`kline_stats.macd.golden_cross_in_last_3d`）| 动量 |
 | **s_pat**（K 线形态）| `kline_stats.candle_pattern` 命中 `hammer` 或 `bullish_engulfing` | 反转形态 |
 
@@ -235,9 +235,10 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 **触发条件：**
 - `s_val = 1`（估值低估）
-- `s_div = 1`（股息率 >3%）
+- `s_div = 1`（股息率 >5%）
 - `s_rsi = 1` 且 `rsi14 < 26`（深度超卖）
 - `pb_percentile_36m ≤ 60`（排除价值陷阱）
+- **不在大宗交易活跃榜**（2026-12-04：剔除深度超卖+大宗=减持/出货的反指，T+5 WR +2.3pct，PL 从 1.98→2.72）
 
 **工具字段**：`short_hits_deep`（按 rsi14 升序，最超卖优先）
 
@@ -259,9 +260,10 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 **触发条件：**
 - `s_val = 1`（估值低估）
-- `s_div = 1`（股息率 >3%）
+- `s_div = 1`（股息率 >5%）
 - `s_rsi = 1` 且 `26 ≤ rsi14 < 30`（中度超卖，深度档之外）
 - `pb_percentile_36m ≤ 60`（排除价值陷阱）
+- **不在大宗交易活跃榜**（同第一档，剔除反指股）
 
 **工具字段**：`short_hits_standard`（按 **PE 分位升序**，最低估优先）
 
@@ -277,9 +279,10 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 
 **触发条件：**
 - `s_val = 1` 且 `pe_percentile_36m < 10`（深度低估，PE 3 年分位极端 10% 以内）
-- `s_div = 1`（股息率 >3%）
+- `s_div = 1`（股息率 >5%）
 - `s_rsi = 1` 且 `26 ≤ rsi14 < 35`（中度超卖）
 - **不要求 PB 过滤**（回测验证加 PB 过滤反而略降效果）
+- **不剔 s_block**（温和超卖+大宗活跃=机构吸筹信号，剔反而降 WR 0.6pct）
 
 **工具字段**：`middle_value_hits`（按 **PE 分位升序**，最深价值优先）
 

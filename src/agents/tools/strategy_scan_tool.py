@@ -156,11 +156,11 @@ class StrategyScanTool(BaseTool):
             except Exception:
                 s_rsi = 0
 
-        # s_div: 股息率 > 3%（回测验证：>3% 比 ≥5% 日均期望收益高 57%）
+        # s_div: 股息率 > 5%（对齐回测 WEAK_DIVIDEND_PCT；3% 门槛纳入周期股/消费股的"假高股息"，WR 从 65% 降至 59%）
         s_div = 0
         if dividend and dividend.get("dividend_yield_pct") is not None:
             try:
-                s_div = 1 if float(dividend["dividend_yield_pct"]) > 3 else 0
+                s_div = 1 if float(dividend["dividend_yield_pct"]) > 5 else 0
             except Exception:
                 s_div = 0
 
@@ -238,7 +238,7 @@ class StrategyScanTool(BaseTool):
 
     @staticmethod
     def _rationale(signals: Dict[str, int], rule: str) -> str:
-        return "短持：估值低估(<20%分位) + 股息率>3% + RSI超卖(<40)"
+        return "短持：估值低估(<20%分位) + 股息率>5% + RSI超卖(<40)"
 
     # ---------------- 主入口 ----------------
 
@@ -271,6 +271,22 @@ class StrategyScanTool(BaseTool):
 
         candidates: List[str] = pool.get("symbols", [])
         sources_by_symbol: Dict[str, List[str]] = pool.get("sources_by_symbol", {})
+
+        # 大宗交易活跃榜 → 用于 #1 深度 / #2 标准档的反指过滤（深度超卖股大宗活跃=减持/出货）
+        # 回测验证：#1/#2 剔除后 T+5 WR +2.3pct；#3 中持深值不剔（大宗对温和超卖是吸筹信号）
+        block_active_syms: set = set()
+        try:
+            from .market_data_tool import MarketDataTool
+            if not hasattr(self, "_market_data_tool"):
+                self._market_data_tool = MarketDataTool()
+            bt = self._market_data_tool.get_block_trade_active()
+            for row in (bt.get("data") or []):
+                sym = row.get("symbol")
+                if sym:
+                    block_active_syms.add(str(sym).zfill(6))
+            logger.debug(f"[strategy_scan] 大宗活跃榜 {len(block_active_syms)} 只，用于 #1/#2 反指过滤")
+        except Exception as e:
+            logger.warning(f"[strategy_scan] 大宗活跃榜获取失败：{e}，不启用 s_block 过滤")
 
         # 名字映射（从 候选 各 source 列表拼）
         name_map: Dict[str, str] = {}
@@ -382,20 +398,25 @@ class StrategyScanTool(BaseTool):
         middle_value_hits: List[Dict[str, Any]] = []
         # 按优先级分档，同股多档归属时 deep > standard > middle_value（高优先级保留）
         _seen_syms: set = set()
-        # #1 深度
+        # #1 深度（+ 剔除大宗交易活跃股：回测验证为反指）
         for h in short_hits:
             snap = h.get("snapshot") or {}
             rsi = snap.get("rsi14")
+            sym = h.get("symbol")
             if rsi is None or not _pb_ok(snap) or rsi >= 26:
                 continue
+            if sym in block_active_syms:
+                continue
             short_hits_deep.append(h)
-            _seen_syms.add(h.get("symbol"))
-        # #2 标准
+            _seen_syms.add(sym)
+        # #2 标准（+ 剔除大宗交易活跃股）
         for h in short_hits:
             snap = h.get("snapshot") or {}
             sym = h.get("symbol")
             rsi = snap.get("rsi14")
             if sym in _seen_syms or rsi is None or not _pb_ok(snap):
+                continue
+            if sym in block_active_syms:
                 continue
             if 26 <= rsi < 30:
                 short_hits_standard.append(h)

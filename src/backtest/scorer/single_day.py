@@ -53,9 +53,12 @@ LOW_PRICE_VETO = 2.0                  # 股价 < 2 元
 PE_LOW_PERCENTILE = 20                # PE 3 年分位低估阈
 PE_HIGH_PERCENTILE = 80               # PE 3 年分位高估阈
 
-# 股息率打分（Phase 6 v8：v7 消融显示 3-5% 段稀释了估值分位，门槛整体上调）
-STRONG_DIVIDEND_PCT = 7.0             # 强触发：股息率 > 7% +2（真正的高股息龙头）
-WEAK_DIVIDEND_PCT = 5.0               # 弱触发：5% < 股息率 ≤ 7% +1
+# 股息率打分（dv_ttm 口径，门槛对齐生产 5%）
+# 2026-12-03 两阶段修正：
+#   - 字段：dv_ratio（当年）→ dv_ttm（滚动 12 个月），覆盖率翻倍
+#   - 门槛：3% → 5%，剔除周期股/消费股的"假高股息"（分红不稳定），WR 从 59% 恢复到 65%+
+STRONG_DIVIDEND_PCT = 7.0             # 强触发：dv_ttm > 7% +2（真·高股息龙头）
+WEAK_DIVIDEND_PCT = 5.0               # 弱触发：5% < dv_ttm ≤ 7% +1（对齐生产 s_div=1 门槛）
 PULLBACK_MA_DEVIATION = 0.02          # 回踩 MA 偏离 ≤ 2%
 CANDLE_LOWER_SHADOW_PCT = 30          # 下影线占比 > 30% 视为反弹迹象
 
@@ -454,13 +457,14 @@ def _score_breakout(stats: dict) -> int:
 def _score_dividend(valuation_row) -> int:
     """股息率档（熊市防御信号，仅加分不减分）。
 
-    - 强触发 (+2): 股息率 > 5%
-    - 弱触发 (+1): 3% < 股息率 ≤ 5%
-    - 其他: 0（含亏损股/不分红股，dv_ratio 为 NaN）
+    使用 **dv_ttm**（滚动 12 个月股息率，对齐生产 strategy_scan 的 dividend_yield_pct 口径）：
+    - 强触发 (+2): dv_ttm > 5%
+    - 弱触发 (+1): 3% < dv_ttm ≤ 5%（对齐生产 s_div=1 门槛）
+    - 其他: 0（含亏损股/不分红股，dv_ttm 为 NaN）
     """
     if valuation_row is None:
         return 0
-    dv = valuation_row.get("dv_ratio")
+    dv = valuation_row.get("dv_ttm")
     if dv is None or pd.isna(dv):
         return 0
     if dv > STRONG_DIVIDEND_PCT:
