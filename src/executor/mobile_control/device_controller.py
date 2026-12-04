@@ -9,6 +9,9 @@ import numpy as np
 import io
 
 from .scrcpy_client import ScrcpyClient
+from src.monitor.logger import get_logger
+
+logger = get_logger("mobile_control")
 
 
 class DeviceController:
@@ -39,7 +42,7 @@ class DeviceController:
         self.device_size = self._get_device_size()
         self.connected = True
         
-        print(f"设备屏幕尺寸：{self.device_size[0]}x{self.device_size[1]}")
+        logger.info(f"设备屏幕尺寸：{self.device_size[0]}x{self.device_size[1]}")
         return True
     
     def _get_device_size(self) -> Tuple[int, int]:
@@ -55,7 +58,7 @@ class DeviceController:
                 width, height = map(int, size_str.split("x"))
                 return (width, height)
         except Exception as e:
-            print(f"获取设备尺寸失败：{e}")
+            logger.error(f"获取设备尺寸失败：{e}", exc_info=True)
         
         # 默认尺寸
         return (1080, 2400)
@@ -71,7 +74,7 @@ class DeviceController:
             # client.get_screenshot() 直接返回 PIL Image
             return self.client.get_screenshot()
         except Exception as e:
-            print(f"获取截图失败：{e}")
+            logger.error(f"获取截图失败：{e}", exc_info=True)
         
         return None
     
@@ -96,13 +99,13 @@ class DeviceController:
             y_percent: Y 轴百分比 (0.0-1.0)
         """
         if not self.connected:
-            print("设备未连接")
+            logger.warning(f"tap_by_percent 跳过：设备未连接 (percent=({x_percent}, {y_percent}))")
             return
-        
+
         x = int(self.device_size[0] * x_percent)
         y = int(self.device_size[1] * y_percent)
         self.client.tap(x, y)
-        print(f"点击位置：({x}, {y}) - 百分比：({x_percent}, {y_percent})")
+        logger.info(f"点击位置：({x}, {y}) - 百分比：({x_percent}, {y_percent})")
     
     def swipe_by_percent(self, x1_percent: float, y1_percent: float, 
                          x2_percent: float, y2_percent: float, 
@@ -116,16 +119,19 @@ class DeviceController:
             duration: 滑动持续时间（毫秒）
         """
         if not self.connected:
-            print("设备未连接")
+            logger.warning(
+                f"swipe_by_percent 跳过：设备未连接 "
+                f"(from=({x1_percent}, {y1_percent}) to=({x2_percent}, {y2_percent}))"
+            )
             return
-        
+
         x1 = int(self.device_size[0] * x1_percent)
         y1 = int(self.device_size[1] * y1_percent)
         x2 = int(self.device_size[0] * x2_percent)
         y2 = int(self.device_size[1] * y2_percent)
         
         self.client.swipe(x1, y1, x2, y2, duration)
-        print(f"滑动：({x1}, {y1}) -> ({x2}, {y2})")
+        logger.info(f"滑动：({x1}, {y1}) -> ({x2}, {y2})")
     
     def find_element_by_template(self, template_image: str, 
                                   threshold: float = 0.8) -> Optional[Tuple[int, int]]:
@@ -150,7 +156,7 @@ class DeviceController:
             # 读取模板图片
             template = cv2.imread(template_image)
             if template is None:
-                print(f"无法读取模板图片：{template_image}")
+                logger.warning(f"无法读取模板图片：{template_image}")
                 return None
             
             # 模板匹配
@@ -162,14 +168,14 @@ class DeviceController:
                 h, w = template.shape[:2]
                 center_x = max_loc[0] + w // 2
                 center_y = max_loc[1] + h // 2
-                print(f"找到匹配元素：({center_x}, {center_y}), 匹配度：{max_val:.2f}")
+                logger.info(f"找到匹配元素：({center_x}, {center_y}), 匹配度：{max_val:.2f}")
                 return (center_x, center_y)
             
-            print(f"未找到匹配元素，最高匹配度：{max_val:.2f}")
+            logger.warning(f"未找到匹配元素，最高匹配度：{max_val:.2f}")
             return None
             
         except Exception as e:
-            print(f"模板匹配失败：{e}")
+            logger.error(f"模板匹配失败：{e}", exc_info=True)
             return None
     
     def tap_element(self, element_pos: Tuple[int, int]):
@@ -267,7 +273,7 @@ if __name__ == "__main__":
         screenshot = controller.get_screenshot()
         if screenshot:
             screenshot.save("device_screenshot.png")
-            print("设备截图已保存")
+            logger.info("设备截图已保存")
         
         # 断开连接
         controller.disconnect()

@@ -18,6 +18,10 @@ Connection sequence (tunnel_forward=true, audio=false, control=false):
        [N]  raw H.264 data (Annex-B format)
 """
 
+from src.monitor.logger import get_logger
+
+logger = get_logger("mobile_control")
+
 import socket
 import struct
 import threading
@@ -50,6 +54,7 @@ class ScrcpyClient:
         self._server_drain: Optional[threading.Thread] = None
         self._video_thread: Optional[threading.Thread] = None
         self._shutdown = threading.Event()  # set to stop all threads
+        self._frame_cb_err_count: int = 0
 
     # ------------------------------------------------------------------
     # Public API
@@ -69,7 +74,7 @@ class ScrcpyClient:
             self._read_stream_header()
             return True
         except Exception as e:
-            print(f"[scrcpy] connect failed: {e}")
+            logger.error(f"[scrcpy] connect failed: {e}", exc_info=True)
             self._do_cleanup()
             return False
 
@@ -88,7 +93,7 @@ class ScrcpyClient:
         if self._video_thread:
             self._video_thread.join(timeout=3.0)
             self._video_thread = None
-        print("[scrcpy] disconnected")
+        logger.info("[scrcpy] disconnected")
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -110,7 +115,7 @@ class ScrcpyClient:
             self.device = devices[0]
         sdk = self.device.shell("getprop ro.build.version.sdk").strip()
         android = self.device.shell("getprop ro.build.version.release").strip()
-        print(f"[scrcpy] device {self.device.serial} — Android {android} (SDK {sdk})")
+        logger.info(f"[scrcpy] device {self.device.serial} — Android {android} (SDK {sdk})")
 
     def _push_and_start_server(self, max_size: int, max_fps: int,
                                 bit_rate: int) -> None:
@@ -125,7 +130,7 @@ class ScrcpyClient:
         except Exception:
             pass
 
-        print("[scrcpy] pushing scrcpy-server...")
+        logger.info("[scrcpy] pushing scrcpy-server...")
         self.device.sync.push(str(SCRCPY_SERVER_PATH),
                                "/data/local/tmp/scrcpy-server.jar")
 
@@ -146,7 +151,7 @@ class ScrcpyClient:
         ])
 
         self._server_conn = self.device.shell(cmd, stream=True)
-        print("[scrcpy] server started, waiting for init...")
+        logger.info("[scrcpy] server started, waiting for init...")
         time.sleep(1.0)
 
         # Drain thread: print server output; close video socket when server exits
@@ -182,25 +187,25 @@ class ScrcpyClient:
             except Exception as e:
                 if "timeout" in str(e).lower():
                     continue
-                print(f"[scrcpy] drain read error: {e}")
+                logger.error(f"[scrcpy] drain read error: {e}", exc_info=True)
                 break
             if not data:
-                print("[scrcpy] server connection closed")
+                logger.warning("[scrcpy] server connection closed")
                 break
             buf += data
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
                 decoded = line.decode("utf-8", errors="replace").strip()
                 if decoded:
-                    print(f"[scrcpy-server] {decoded}")
+                    logger.info(f"[scrcpy-server] {decoded}")
 
         if buf.strip():
-            print(f"[scrcpy-server] {buf.decode('utf-8', errors='replace').strip()}")
+            logger.info(f"[scrcpy-server] {buf.decode('utf-8', errors='replace').strip()}")
 
         # If the server exited while we're still supposed to be running,
         # close the video socket to unblock any pending recv in _video_loop.
         if not self._shutdown.is_set():
-            print("[scrcpy] server exited unexpectedly — closing video socket")
+            logger.warning("[scrcpy] server exited unexpectedly — closing video socket")
             if self._video_socket:
                 try:
                     self._video_socket.close()
@@ -211,13 +216,13 @@ class ScrcpyClient:
         assert self.device is not None
         socket_name = "localabstract:scrcpy_00000000"  # scid=0 → 00000000
         local_port = self.device.forward_port(socket_name)
-        print(f"[scrcpy] ADB forward: 127.0.0.1:{local_port} → {socket_name}")
+        logger.info(f"[scrcpy] ADB forward: 127.0.0.1:{local_port} → {socket_name}")
 
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(5.0)
         sock.connect(("127.0.0.1", local_port))
         self._video_socket = sock
-        print("[scrcpy] video socket connected")
+        logger.info("[scrcpy] video socket connected")
 
     def _read_stream_header(self) -> None:
         """Read the 77-byte stream header and populate video_width/height."""
@@ -230,13 +235,13 @@ class ScrcpyClient:
         # dummy byte (should be 0 for success)
         dummy = header[0]
         if dummy != 0:
-            print(f"[scrcpy] warning: unexpected dummy byte value 0x{dummy:02x}")
+            logger.warning(f"[scrcpy] warning: unexpected dummy byte value 0x{dummy:02x}")
 
         device_name = header[1:65].rstrip(b"\x00").decode("utf-8", errors="replace")
         codec_id = struct.unpack(">I", header[65:69])[0]
         self.video_width = struct.unpack(">I", header[69:73])[0]
         self.video_height = struct.unpack(">I", header[73:77])[0]
-        print(
+        logger.info(
             f"[scrcpy] device='{device_name}' codec=0x{codec_id:08x} "
             f"size={self.video_width}x{self.video_height}"
         )
@@ -256,7 +261,7 @@ class ScrcpyClient:
             if self._shutdown.is_set():
                 return None
             if time.monotonic() > deadline:
-                print(f"[scrcpy] _recv_exact timeout ({timeout}s), got {len(data)}/{n}")
+                logger.warning(f"[scrcpy] _recv_exact timeout ({timeout}s), got {len(data)}/{n}")
                 return None
             try:
                 chunk = self._video_socket.recv(n - len(data))
@@ -268,7 +273,7 @@ class ScrcpyClient:
             except OSError:
                 return None  # socket was closed (e.g. by drain thread or disconnect)
             except Exception as e:
-                print(f"[scrcpy] recv error: {e}")
+                logger.error(f"[scrcpy] recv error: {e}", exc_info=True)
                 return None
         return data
 
@@ -303,7 +308,15 @@ class ScrcpyClient:
                 try:
                     self._frame_callback(payload, pts, is_config, is_key)
                 except Exception as e:
-                    print(f"[scrcpy] frame callback error: {e}")
+                    # 热路径（约 25fps）：首次打完整 error+traceback，之后每 500 帧汇总一次 warning
+                    self._frame_cb_err_count += 1
+                    if self._frame_cb_err_count == 1:
+                        logger.error(f"[scrcpy] frame callback error: {e}", exc_info=True)
+                    elif self._frame_cb_err_count % 500 == 0:
+                        logger.warning(
+                            f"[scrcpy] frame callback 持续失败 累计={self._frame_cb_err_count} "
+                            f"最近: {type(e).__name__}: {e}"
+                        )
 
         # After the loop: distinguish clean stop from error
         if not self._shutdown.is_set() and self._on_stream_error:
@@ -339,7 +352,7 @@ class ScrcpyClient:
                 raise RuntimeError("device not connected")
             return self.device.screenshot()
         except Exception as e:
-            print(f"[scrcpy] screenshot error: {e}")
+            logger.error(f"[scrcpy] screenshot error: {e}", exc_info=True)
             return None
 
     def tap(self, x: int, y: int) -> None:
@@ -347,7 +360,7 @@ class ScrcpyClient:
             assert self.device
             self.device.shell(f"input tap {x} {y}")
         except Exception as e:
-            print(f"[scrcpy] tap error: {e}")
+            logger.error(f"[scrcpy] tap error: {e}", exc_info=True)
 
     def swipe(self, x1: int, y1: int, x2: int, y2: int,
               duration: int = 100) -> None:
@@ -355,18 +368,18 @@ class ScrcpyClient:
             assert self.device
             self.device.shell(f"input swipe {x1} {y1} {x2} {y2} {duration}")
         except Exception as e:
-            print(f"[scrcpy] swipe error: {e}")
+            logger.error(f"[scrcpy] swipe error: {e}", exc_info=True)
 
     def press_key(self, keycode: int) -> None:
         try:
             assert self.device
             self.device.shell(f"input keyevent {keycode}")
         except Exception as e:
-            print(f"[scrcpy] press_key error: {e}")
+            logger.error(f"[scrcpy] press_key error: {e}", exc_info=True)
 
     def input_text(self, text: str) -> None:
         try:
             assert self.device
             self.device.shell(f"input text \"{text}\"")
         except Exception as e:
-            print(f"[scrcpy] input_text error: {e}")
+            logger.error(f"[scrcpy] input_text error: {e}", exc_info=True)

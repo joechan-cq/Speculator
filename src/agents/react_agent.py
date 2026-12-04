@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Optional, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
+import time
+import traceback
 from abc import ABC
 
 import asyncio
@@ -603,6 +605,7 @@ class ReActAgent(ABC):
                                       iteration=iteration)
 
                     # 执行工具
+                    _tool_start = time.monotonic()
                     try:
                         if tool_name not in self._tools:
                             raise ValueError(f"未知工具：{tool_name}")
@@ -646,10 +649,25 @@ class ReActAgent(ABC):
                         )
 
                     except Exception as e:
-                        error_msg = f"工具 {tool_name} 执行失败：{str(e)}"
-                        logger.error(error_msg)
+                        _elapsed = time.monotonic() - _tool_start
+                        try:
+                            _args_str = json.dumps(arguments, ensure_ascii=False, default=repr)[:500]
+                        except Exception:
+                            _args_str = repr(arguments)[:500]
+                        _tb = traceback.format_exc()
+                        error_msg = f"工具 {tool_name} 执行失败：{type(e).__name__}: {str(e)}"
+                        logger.error(
+                            f"[SESSION {session_id}] [TOOL ERROR] {tool_name} | "
+                            f"耗时:{_elapsed:.2f}s | 入参:{_args_str} | "
+                            f"异常:{type(e).__name__}: {e}",
+                            exc_info=True,
+                        )
                         errors.append(error_msg)
-                        agent_logger.error(f"[SESSION {session_id}] [TOOL ERROR] 工具 {tool_name} 执行失败 | 错误：{str(e)}")
+                        agent_logger.error(
+                            f"[SESSION {session_id}] [TOOL ERROR] 工具 {tool_name} 执行失败 | "
+                            f"耗时:{_elapsed:.2f}s | 入参:{_args_str} | "
+                            f"异常类型:{type(e).__name__} | 错误:{str(e)}\n{_tb}"
+                        )
                         add_session_event(session_id, "tool_result",
                                           json.dumps({"tool": tool_name, "success": False, "error": error_msg}, ensure_ascii=False),
                                           iteration=iteration)
@@ -898,6 +916,7 @@ class ReActAgent(ABC):
                     }
 
                     # 执行工具调用
+                    _tool_start = time.monotonic()
                     try:
                         if tool_name not in self._tools:
                             raise ValueError(f"未知工具：{tool_name}")
@@ -942,9 +961,24 @@ class ReActAgent(ABC):
                         )
 
                     except Exception as e:
-                        error_msg = f"工具 {tool_name} 执行失败：{str(e)}"
-                        logger.error(error_msg)
-                        agent_logger.error(f"[SESSION {session_id}] [TOOL ERROR] 工具 {tool_name} 执行失败 | 错误：{str(e)}")
+                        _elapsed = time.monotonic() - _tool_start
+                        try:
+                            _args_str = json.dumps(arguments, ensure_ascii=False, default=repr)[:500]
+                        except Exception:
+                            _args_str = repr(arguments)[:500]
+                        _tb = traceback.format_exc()
+                        error_msg = f"工具 {tool_name} 执行失败：{type(e).__name__}: {str(e)}"
+                        logger.error(
+                            f"[SESSION {session_id}] [TOOL ERROR] {tool_name} | "
+                            f"耗时:{_elapsed:.2f}s | 入参:{_args_str} | "
+                            f"异常:{type(e).__name__}: {e}",
+                            exc_info=True,
+                        )
+                        agent_logger.error(
+                            f"[SESSION {session_id}] [TOOL ERROR] 工具 {tool_name} 执行失败 | "
+                            f"耗时:{_elapsed:.2f}s | 入参:{_args_str} | "
+                            f"异常类型:{type(e).__name__} | 错误:{str(e)}\n{_tb}"
+                        )
                         add_session_event(session_id, "tool_result",
                                           json.dumps({"tool": tool_name, "success": False, "error": error_msg}, ensure_ascii=False),
                                           iteration=iteration)

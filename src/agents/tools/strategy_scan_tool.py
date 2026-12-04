@@ -402,11 +402,11 @@ class StrategyScanTool(BaseTool):
             pe_p_val = None
             if pe_pct and pe_pct.get("percentile") is not None:
                 try: pe_p_val = float(pe_pct["percentile"])
-                except Exception: pass
+                except Exception as _e: logger.debug(f"[deep] {sym} PE 分位转换失败: {pe_pct.get('percentile')!r} ({_e})")
             rsi_val = None
             if rsi14 is not None:
                 try: rsi_val = float(rsi14)
-                except Exception: pass
+                except Exception as _e: logger.debug(f"[deep] {sym} RSI14 转换失败: {rsi14!r} ({_e})")
             maybe_deep = (rsi_val is not None and rsi_val <= 25
                           and pe_p_val is not None and pe_p_val <= 30
                           and sym not in block_active_syms)

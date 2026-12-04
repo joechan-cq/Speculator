@@ -5,8 +5,9 @@
 """
 import asyncio
 import json
+import time
 from datetime import datetime
-from typing import Optional, cast
+from typing import Optional, cast, Dict
 
 from croniter import croniter
 from sqlalchemy import update as sa_update
@@ -34,6 +35,7 @@ class SimpleTaskScheduler:
         self.check_interval = check_interval
         self.running = False
         self._task: Optional[asyncio.Task] = None
+        self._last_running_err: Dict[str, float] = {}
 
     async def start(self):
         self.running = True
@@ -134,8 +136,23 @@ class SimpleTaskScheduler:
                 data = redis_client.get(key)
                 if data and json.loads(str(data)).get('status') == 'running':
                     return True
-        except Exception:
-            pass
+        except Exception as e:
+            # Redis 抖动时每 tick 每任务都会命中，节流：同种异常类型 60s 内只打一次 warning（带堆栈）。
+            # key 只用 type(e).__name__，避免 str(e) 里混入 host/task_id 等导致节流失效和 dict 膨胀。
+            _sig = type(e).__name__
+            _now = time.monotonic()
+            _last = self._last_running_err.get(_sig, 0.0)
+            if _now - _last >= 60.0:
+                self._last_running_err[_sig] = _now
+                services_logger.warning(
+                    f"[scheduler] _is_task_running 查询失败 task_id={task_id} type={task_type!r}: "
+                    f"{_sig}: {e}",
+                    exc_info=True,
+                )
+            else:
+                services_logger.debug(
+                    f"[scheduler] _is_task_running 失败(节流) task_id={task_id}: {_sig}: {e}"
+                )
         return False
 
     async def _check_and_execute_tasks(self):
@@ -257,13 +274,19 @@ class SimpleTaskScheduler:
             if task.sectors:  # type: ignore[truthy-function]
                 try:
                     sectors = _json.loads(task.sectors) if isinstance(task.sectors, str) else task.sectors  # type: ignore[arg-type]
-                except Exception:
-                    pass
+                except Exception as e:
+                    services_logger.warning(
+                        f"[scheduler] DailyReport task_id={task.id} sectors JSON 解析失败，将按空列表处理: "
+                        f"{type(e).__name__}: {e} | 原值:{str(task.sectors)[:200]!r}"
+                    )
             if task.stocks:  # type: ignore[truthy-function]
                 try:
                     stocks = _json.loads(task.stocks) if isinstance(task.stocks, str) else task.stocks  # type: ignore[arg-type]
-                except Exception:
-                    pass
+                except Exception as e:
+                    services_logger.warning(
+                        f"[scheduler] DailyReport task_id={task.id} stocks JSON 解析失败，将按空列表处理: "
+                        f"{type(e).__name__}: {e} | 原值:{str(task.stocks)[:200]!r}"
+                    )
 
             config_data = {
                 'cron_expression': task.cron_expression,

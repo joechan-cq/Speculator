@@ -9,6 +9,10 @@ import pandas as pd
 from typing import Literal, Optional, List, Dict, Any
 from datetime import datetime, timedelta
 
+from ..monitor.logger import get_market_data_logger
+
+logger = get_market_data_logger()
+
 _SOURCE_COOLDOWN = 120  # 秒：某源失败后冷却时间
 
 DataSourceType = Literal["em", "sina", "eastmoney"]
@@ -37,7 +41,11 @@ class KlineDataSource:
         except Exception as e:
             self.last_error_time = datetime.now()
             self.error_count += 1
-            print(f"⚠️ 数据源 {self.name} 获取失败：{e}")
+            # debug 级别，避免与 KlineSourceManager 的 warning 双打；外部直接调用时可按需打开
+            logger.debug(
+                f"[kline] source={self.name} fetch 抛出 symbol={symbol} period={period} "
+                f"err_count={self.error_count} | {type(e).__name__}: {e}"
+            )
             raise
 
 
@@ -349,28 +357,33 @@ class KlineSourceManager:
                 )
             if in_cooldown:
                 elapsed = int((now - source.last_error_time).total_seconds()) if source.last_error_time else 0
-                print(f"⏭️ 数据源 {source.name} 冷却中（上次失败 {elapsed}s 前），跳过")
+                logger.info(f"[kline] 数据源 {source.name} 冷却中（上次失败 {elapsed}s 前），跳过 symbol={symbol}")
                 errors.append(f"{source.name}: 冷却中")
                 continue
 
             try:
                 kline_type = "分时" if self._is_minute_period(period) else "日频"
-                print(f"📊 使用数据源 {source.name} 获取 {symbol} 的 {period} {kline_type} K 线数据...")
+                logger.debug(f"[kline] 使用数据源 {source.name} 获取 {symbol} {period} {kline_type}")
+                _t0 = datetime.now()
                 df = source.fetch(symbol, period, start_date, end_date)
+                _elapsed = (datetime.now() - _t0).total_seconds()
                 if not df.empty:
-                    print(f"✅ 数据源 {source.name} 获取成功，共 {len(df)} 条数据")
+                    logger.info(f"[kline] {source.name} OK symbol={symbol} period={period} rows={len(df)} 耗时:{_elapsed:.2f}s")
                     df_reset = df.reset_index()
                     for col in df_reset.select_dtypes(include='datetime64').columns:
                         df_reset[col] = df_reset[col].dt.strftime('%Y-%m-%d')
                     return df_reset.to_dict(orient='records')
             except Exception as e:
-                errors.append(f"{source.name}: {str(e)}")
-                print(f"⚠️ 数据源 {source.name} 失败，尝试下一个...")
+                errors.append(f"{source.name}: {type(e).__name__}: {e}")
+                logger.warning(
+                    f"[kline] 数据源 {source.name} 失败，尝试下一个 symbol={symbol} period={period} "
+                    f"err_count={source.error_count} | {type(e).__name__}: {e}"
+                )
                 continue
-        
+
         # 所有数据源都失败
         error_msg = f"所有数据源都失败：{'; '.join(errors)}"
-        print(f"❌ {error_msg}")
+        logger.error(f"[kline] {error_msg} symbol={symbol} period={period} range={start_date}~{end_date}")
         return []
     
     def get_source_status(self) -> Dict[str, Any]:
