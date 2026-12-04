@@ -218,6 +218,8 @@ def _vetos(symbol: str, name: str, stats: dict, valuation_row, signal_date: str)
         return "st"
     if stats["pct_change"] >= LIMIT_UP_PCT:
         return "limit_up"
+    if stats["pct_change"] <= -LIMIT_UP_PCT:
+        return "limit_down"
     if stats["close"] < LOW_PRICE_VETO:
         return "low_price"
     if stats["cum_pct_5d"] > CUM_5D_STRONG_RALLY_PCT:

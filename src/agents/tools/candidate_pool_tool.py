@@ -1,12 +1,16 @@
 """Candidate Pool Tool
-候选池工具 - 生成 7.1 选股信号判定的每日候选股列表（≤ 140 只）
+候选池工具 - 生成每日候选股列表
 
-五源合并去重：
-- 中证红利成分股 top 40（000922）—— 高股息候选（s_div 主力源），短持策略核心
-- 红利低波 100 成分股 top 10（930955）—— 补充高股息候选，和 7.4 避险白名单同风格
-- 股票回购实施中金额 top 30 —— 管理层信心，跟价值风格一致
-- 连续下跌股 top 20（stock_rank_lxxd_ths）—— 近似 RSI 超卖，命中 7.1 `s_rsi` 信号
-- 量价齐跌 top 20（stock_rank_ljqd_ths）—— 恐慌抛售，补足 lxxd 没覆盖的"单日放量大跌"
+两个独立通道：
+1) 主池（#1/#2/#3 三档用，~85 只）：
+   - 中证红利 top 40 + 红利低波 top 10 + 回购 top 20 + 连跌 top 10 + 齐跌 top 10
+   - 覆盖"高股息+价值+温和超卖"类目标
+   - 2026-12-04 瘦身：深跌池接管超卖源后，lxxd/ljqd/回购各缩减一半
+
+2) 深跌池（#4/#5 深超卖策略专用，~50 只）：
+   - 全市场 20 日累计跌幅 top 50（合并 lxxd+ljqd，按累跌幅排序）
+   - 捕获 "RSI≤25 + 20日累跌≥15% + PE 低位" 的深超卖反弹机会
+   - 和主池重叠度低（主池偏价值蓝筹，深跌池偏小中盘周期/消费）
 """
 
 from __future__ import annotations
@@ -56,17 +60,22 @@ class CandidatePoolTool(BaseTool):
                 "repurchase_n": {
                     "type": "integer",
                     "description": "股票回购实施中取几只（按已回购金额降序）",
-                    "default": 30,
+                    "default": 20,
                 },
                 "lxxd_n": {
                     "type": "integer",
-                    "description": "连续下跌股取几只（近似 RSI 超卖，命中 7.1 s_rsi 信号）",
-                    "default": 20,
+                    "description": "连续下跌股取几只（近似 RSI 超卖，深度超卖股已由深跌池覆盖）",
+                    "default": 10,
                 },
                 "ljqd_n": {
                     "type": "integer",
-                    "description": "量价齐跌股取几只（恐慌抛售，补足 lxxd 没覆盖的单日放量大跌）",
-                    "default": 20,
+                    "description": "量价齐跌股取几只（恐慌抛售，深度超卖股已由深跌池覆盖）",
+                    "default": 10,
+                },
+                "deep_drop_n": {
+                    "type": "integer",
+                    "description": "深跌池取几只（lxxd+ljqd 合并按累跌幅排序 top，用于 #4/#5 深超卖策略）",
+                    "default": 50,
                 },
                 "date": {
                     "type": "string",
@@ -247,6 +256,72 @@ class CandidatePoolTool(BaseTool):
             return []
 
     # ------------------------------------------------------------
+    # 深跌池 top N：全市场按 20 日累计跌幅排序（#4/#5 专用）
+    # ------------------------------------------------------------
+
+    def _get_deep_drop_top(self, n: int = 50) -> List[Dict[str, Any]]:
+        """深跌池：合并 lxxd+ljqd，按累计跌幅深度排序，取 top n。
+
+        用于 #4 深超卖+累跌 和 #5 深超卖+主力 两档策略的候选源。
+        和主池（红利/回购）重叠度低（后者偏大盘价值，前者偏超跌小盘）。
+        """
+        if n <= 0:
+            return []
+        try:
+            import akshare as ak
+            rows = []
+            # lxxd 连续下跌（"连续涨跌幅" = 累计跌幅）
+            try:
+                df1 = ak.stock_rank_lxxd_ths()
+                if df1 is not None and not df1.empty:
+                    for _, r in df1.iterrows():
+                        sym = str(r.get("股票代码", "")).zfill(6)
+                        if not sym.startswith(("00", "60")):
+                            continue
+                        rows.append({
+                            "symbol": sym,
+                            "name": str(r.get("股票简称", "")),
+                            "cum_pct": pd.to_numeric(r.get("连续涨跌幅"), errors="coerce"),
+                            "source": "lxxd",
+                            "industry": str(r.get("所属行业", "")),
+                        })
+            except Exception as e:
+                logger.warning(f"[deep_drop] lxxd 获取失败: {e}")
+            # ljqd 量价齐跌（"阶段涨幅" = 阶段累计）
+            try:
+                df2 = ak.stock_rank_ljqd_ths()
+                if df2 is not None and not df2.empty:
+                    for _, r in df2.iterrows():
+                        sym = str(r.get("股票代码", "")).zfill(6)
+                        if not sym.startswith(("00", "60")):
+                            continue
+                        # 过滤 ST
+                        name = str(r.get("股票简称", ""))
+                        if "ST" in name.upper():
+                            continue
+                        rows.append({
+                            "symbol": sym,
+                            "name": name,
+                            "cum_pct": pd.to_numeric(r.get("阶段涨幅"), errors="coerce"),
+                            "source": "ljqd",
+                            "industry": str(r.get("所属行业", "")),
+                        })
+            except Exception as e:
+                logger.warning(f"[deep_drop] ljqd 获取失败: {e}")
+            if not rows:
+                return []
+            df = pd.DataFrame(rows)
+            df["cum_pct"] = pd.to_numeric(df["cum_pct"], errors="coerce").fillna(0)
+            # 同股保留累跌最深的那条
+            df = df.sort_values("cum_pct").drop_duplicates("symbol", keep="first")
+            # 取 top n (累跌最深)
+            df = df.head(n)
+            return df.to_dict(orient="records")
+        except Exception as e:
+            logger.error(f"[candidate_pool] 深跌池获取失败：{e}")
+            return []
+
+    # ------------------------------------------------------------
     # 量价齐跌 top N (stock_rank_ljqd_ths)
     # ------------------------------------------------------------
 
@@ -296,13 +371,17 @@ class CandidatePoolTool(BaseTool):
         self,
         dividend_n: int = 40,
         dividend_lowvol_n: int = 10,
-        repurchase_n: int = 30,
-        lxxd_n: int = 20,
-        ljqd_n: int = 20,
+        repurchase_n: int = 20,
+        lxxd_n: int = 10,
+        ljqd_n: int = 10,
+        deep_drop_n: int = 50,
         date: str = "",
         lookback_days: int = 10,  # 保留兼容性
     ) -> Dict[str, Any]:
-        """获取候选池：中证红利 + 红利低波100 + 回购 + 连跌 + 量价齐跌，合并去重。"""
+        """获取候选池：
+        - 主池 (#1/#2/#3 用): 红利 + 低波 + 回购 + 连跌 + 齐跌
+        - 深跌池 (#4/#5 用): 按累跌幅排序 top N
+        """
         try:
             end_date = date if date else datetime.now().strftime("%Y%m%d")
 
@@ -311,17 +390,21 @@ class CandidatePoolTool(BaseTool):
             rep_stocks = self._get_repurchase_top(n=repurchase_n)
             lxxd_stocks = self._get_lxxd_top(n=lxxd_n)
             ljqd_stocks = self._get_ljqd_top(n=ljqd_n)
+            deep_drop_stocks = self._get_deep_drop_top(n=deep_drop_n)
 
-            # 合并去重（顺序：高股息 → 红利低波 → 回购 → 连续下跌 → 量价齐跌）+ 记录来源
+            # 合并主池 + 深跌池 → 去重 + 记录来源
             seen = set()
             symbols: List[str] = []
+            main_pool_symbols: List[str] = []
+            deep_drop_symbols: List[str] = []
             sources_by_symbol: Dict[str, List[str]] = {}
-            for src_name, stocks in (
-                ("dividend", div_stocks),
-                ("dividend_lowvol", div_lowvol_stocks),
-                ("repurchase", rep_stocks),
-                ("lxxd", lxxd_stocks),
-                ("ljqd", ljqd_stocks),
+            for src_name, stocks, is_deep_drop in (
+                ("dividend", div_stocks, False),
+                ("dividend_lowvol", div_lowvol_stocks, False),
+                ("repurchase", rep_stocks, False),
+                ("lxxd", lxxd_stocks, False),
+                ("ljqd", ljqd_stocks, False),
+                ("deep_drop", deep_drop_stocks, True),
             ):
                 for r in stocks:
                     sym = r.get("symbol")
@@ -330,12 +413,15 @@ class CandidatePoolTool(BaseTool):
                     if sym not in seen:
                         seen.add(sym)
                         symbols.append(sym)
+                    if is_deep_drop and sym not in deep_drop_symbols:
+                        deep_drop_symbols.append(sym)
+                    elif not is_deep_drop and sym not in main_pool_symbols:
+                        main_pool_symbols.append(sym)
                     sources_by_symbol.setdefault(sym, []).append(src_name)
 
             logger.debug(
-                f"[candidate_pool] 红利 {len(div_stocks)} + 低波 {len(div_lowvol_stocks)}"
-                f" + 回购 {len(rep_stocks)} + 连跌 {len(lxxd_stocks)} + 齐跌 {len(ljqd_stocks)}"
-                f" → 去重 {len(symbols)}（截止 {end_date}）"
+                f"[candidate_pool] 主池 {len(main_pool_symbols)}（红利{len(div_stocks)}+低波{len(div_lowvol_stocks)}+回购{len(rep_stocks)}+连跌{len(lxxd_stocks)}+齐跌{len(ljqd_stocks)}）"
+                f" + 深跌池 {len(deep_drop_symbols)} → 并集 {len(symbols)}（截止 {end_date}）"
             )
             return {
                 "date": end_date,
@@ -345,7 +431,10 @@ class CandidatePoolTool(BaseTool):
                 "repurchase_stocks": rep_stocks,
                 "lxxd_stocks": lxxd_stocks,
                 "ljqd_stocks": ljqd_stocks,
+                "deep_drop_stocks": deep_drop_stocks,
                 "symbols": symbols,
+                "main_pool_symbols": main_pool_symbols,
+                "deep_drop_symbols": deep_drop_symbols,
                 "sources_by_symbol": sources_by_symbol,
             }
 
@@ -360,5 +449,8 @@ class CandidatePoolTool(BaseTool):
                 "repurchase_stocks": [],
                 "lxxd_stocks": [],
                 "ljqd_stocks": [],
+                "deep_drop_stocks": [],
                 "symbols": [],
+                "main_pool_symbols": [],
+                "deep_drop_symbols": [],
             }
