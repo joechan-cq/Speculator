@@ -172,24 +172,30 @@ class AndroidSubAgent:
     # 工具执行
     # ------------------------------------------------------------------
 
-    async def _call_tool(self, name: str, arguments_json: str) -> str:
+    async def _call_tool(self, name: str, arguments_json: str) -> Dict[str, Any]:
+        """执行工具。返回 {"content": <json 文本>, "image_b64": Optional[str]}。
+
+        tool 消息的 content 字段必须是字符串，不能塞图片 block；
+        所以截图 base64 从 tool result 里拆出来单独返回，
+        由调用方作为独立的 user 消息（含 image_url block）追加到对话里。
+        """
         try:
             args = json.loads(arguments_json)
             entry = self._tools.get(name)
             if not entry:
-                return json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False)
+                return {"content": json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False), "image_b64": None}
             func = entry["func"]
             if asyncio.iscoroutinefunction(func):
                 result = await func(**args)
             else:
                 result = await asyncio.to_thread(func, **args)
-            # 去掉截图 base64，只保留 OCR 文字和元数据
+            image_b64: Optional[str] = None
             if isinstance(result, dict):
-                result = {k: v for k, v in result.items() if k != "screenshot_base64"}
-            return json.dumps(result, ensure_ascii=False)
+                image_b64 = result.pop("screenshot_base64", None)
+            return {"content": json.dumps(result, ensure_ascii=False), "image_b64": image_b64}
         except Exception as e:
             logger.error(f"[AndroidSubAgent] 工具 {name} 执行失败：{e}")
-            return json.dumps({"error": str(e)}, ensure_ascii=False)
+            return {"content": json.dumps({"error": str(e)}, ensure_ascii=False), "image_b64": None}
 
     # ------------------------------------------------------------------
     # OCR 滑窗：只保留最近 N 次截图的 ocr_results，历史全部替换成占位符
@@ -220,6 +226,31 @@ class AndroidSubAgent:
                 continue
             obj["ocr_results"] = "[历史OCR已省略]"
             msg["content"] = json.dumps(obj, ensure_ascii=False)
+
+    @staticmethod
+    def _trim_image_history(messages: List[Dict], keep_latest: int = 3) -> None:
+        """就地修改 messages：只保留最近 keep_latest 条图片注入 user 消息里的截图 block。
+
+        历史图片替换为纯文字占位符，避免 base64 堆积撑爆 context。
+        识别方式：content 为 list 且包含 image_url block 的 user 消息。
+        """
+        seen = 0
+        for msg in reversed(messages):
+            if msg.get("role") != "user":
+                continue
+            content = msg.get("content")
+            if not isinstance(content, list):
+                continue
+            if not any(isinstance(b, dict) and b.get("type") == "image_url" for b in content):
+                continue
+            seen += 1
+            if seen <= keep_latest:
+                continue
+            text_label = next(
+                (b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"),
+                "历史截图",
+            )
+            msg["content"] = f"{text_label} [历史截图已省略]"
 
     # ------------------------------------------------------------------
     # 主入口
@@ -281,22 +312,31 @@ class AndroidSubAgent:
                     except Exception:
                         args_display = raw_args
                     logger.info(f"[AndroidSubAgent] 工具调用: {tool_name}  参数: {args_display}")
-                    result = await self._call_tool(tool_name, tc["function"]["arguments"])
-                    # 截图结果不打印 base64
-                    try:
-                        result_obj = json.loads(result)
-                        result_obj.pop("screenshot_base64", None)
-                        result_display = json.dumps(result_obj, ensure_ascii=False)
-                    except Exception:
-                        result_display = result
-                    logger.info(f"[AndroidSubAgent] 工具结果: {tool_name}  {result_display}")
+                    call_result = await self._call_tool(tool_name, tc["function"]["arguments"])
+                    result_content = call_result["content"]
+                    image_b64 = call_result["image_b64"]
+                    logger.info(f"[AndroidSubAgent] 工具结果: {tool_name}  {result_content}"
+                                + (f"  [附截图 {len(image_b64)} chars]" if image_b64 else ""))
                     messages.append({
                         "role": "tool",
                         "tool_call_id": tc["id"],
                         "name": tool_name,
-                        "content": result,
+                        "content": result_content,
                     })
+                    if image_b64:
+                        # 以独立 user 消息投喂图片给多模态模型（tool 消息的 content 不支持 image block）
+                        messages.append({
+                            "role": "user",
+                            "content": [
+                                {"type": "text", "text": f"[{tool_name} 截图]"},
+                                {
+                                    "type": "image_url",
+                                    "image_url": {"url": f"data:image/jpeg;base64,{image_b64}"},
+                                },
+                            ],
+                        })
                 self._trim_ocr_history(messages, keep_latest=3)
+                self._trim_image_history(messages, keep_latest=3)
             else:
                 # LLM 输出纯文字 → 任务完成
                 final = response.get("content", "") or "任务完成"
