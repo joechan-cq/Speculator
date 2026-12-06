@@ -96,3 +96,5 @@ package-lock.json
 .cache/
 
 backtest_data/
+# Backup files
+*.bak

@@ -91,19 +91,27 @@ def _load_scores() -> pd.DataFrame:
 
 
 def short_deep_hits(df: pd.DataFrame) -> pd.DataFrame:
-    """短持深度（优先级 #1）：s_val>=1 & s_div>=1 & s_rsi>=1 & rsi14<26 & pb_pct<=60 & !veto"""
+    """短持深度（优先级 #1）：s_val>=1 & s_div>=1 & s_rsi>=1 & rsi14<26 & pb_pct<=60 & s_block!=1 & !veto
+
+    2026-12-04：加 s_block!=1（大宗交易活跃为反指）。深度超卖股大宗活跃=减持/出货，剔后 T+5 WR +2.3pct。
+    """
     return df[
         (df['s_val'] >= 1) & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
         & (df['rsi14'] < 26) & (df['pb_percentile_36m'] <= 60)
+        & (df['s_block'] != 1)
         & df['veto'].isna()
     ].copy()
 
 
 def short_standard_hits(df: pd.DataFrame) -> pd.DataFrame:
-    """短持标准（优先级 #2）：s_val>=1 & s_div>=1 & s_rsi>=1 & 26<=rsi14<30 & pb_pct<=60 & !veto"""
+    """短持标准（优先级 #2）：s_val>=1 & s_div>=1 & s_rsi>=1 & 26<=rsi14<30 & pb_pct<=60 & s_block!=1 & !veto
+
+    2026-12-04：加 s_block!=1（大宗交易活跃为反指），剔后 T+3 WR +2.4pct。
+    """
     return df[
         (df['s_val'] >= 1) & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
         & (df['rsi14'] >= 26) & (df['rsi14'] < 30) & (df['pb_percentile_36m'] <= 60)
+        & (df['s_block'] != 1)
         & df['veto'].isna()
     ].copy()
 

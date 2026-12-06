@@ -282,7 +282,7 @@ def get_block_trade_window(symbol: str, end_date: str, lookback_days: int) -> pd
 @lru_cache(maxsize=1)
 def load_valuation_all(cols: tuple[str, ...] = (
     "trade_date", "symbol", "pe", "pe_ttm", "pb", "turnover_rate",
-    "total_mv", "circ_mv", "dv_ratio",
+    "total_mv", "circ_mv", "dv_ratio", "dv_ttm",
 )) -> pd.DataFrame:
     """全部 825 天全市场估值。只保留常用列压缩内存。"""
     df = _concat_daily(DIR_VALUATION, cols=list(cols))

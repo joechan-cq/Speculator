@@ -195,11 +195,11 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 | market_state | 走哪一节 |
 |---|---|
 | `bear`（熊市） | **7.2** 对冲选股 |
-| `trend` / `chop` 其他 | **7.1** 统一调 `strategy_scan`（三档优先级：短持深度 → 短持标准 → 中持深值，日上限 3 只）|
+| `trend` / `chop` 其他 | **7.1** 统一调 `strategy_scan`（五档优先级：短持深度 → 深超卖T+2 → 深超卖T+1 → 短持标准 → 中持深值，日上限 3 只）|
 
 **兜底策略触发顺序（主策略无标的时）：**
 
-主策略（7.1 / 7.2）**跑完后无入场标的**（三档均未命中 / 一票否决全被拦）**且**当前**持仓无加仓机会**时，按下列顺序触发兜底：
+主策略（7.1 / 7.2）**跑完后无入场标的**（五档均未命中 / 一票否决全被拦）**且**当前**持仓无加仓机会**时，按下列顺序触发兜底：
 
 1. **7.4 避险配置**（若大盘悲观：`rise_ratio < 20%` 或 沪指 5 日跌 > 3%）→ 优先配置黄金对冲
 2. **7.3 抄底策略**（若无避险触发或避险无标的）→ 扫描超跌反弹机会
@@ -221,23 +221,24 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 |------|---------|------|
 | **s_val**（估值低估）| `valuation_pe_percentile(symbol).data.percentile < 20` | 极度低估 |
 | **s_rsi**（RSI 超卖）| `kline_stats.rsi14 < 40` | 超卖反转 |
-| **s_div**（股息率）| `valuation_dividend_yield(symbol)` > 3 | 价值风格 |
+| **s_div**（股息率）| `valuation_dividend_yield(symbol)` > 5 | 价值风格 |
 | **s_macd**（MACD 金叉）| 近 3 日 DIF 上穿 DEA（`kline_stats.macd.golden_cross_in_last_3d`）| 动量 |
 | **s_pat**（K 线形态）| `kline_stats.candle_pattern` 命中 `hammer` 或 `bullish_engulfing` | 反转形态 |
 
 反向过滤 / 一票否决规则统一下移到「一票否决规则定义」小节，由 `strategy_scan` 内部自动执行。
 
-#### 7.1 入场规则：三档优先级（日上限 3 只）
+#### 7.1 入场规则：五档优先级（日上限 3 只）
 
-**三档策略按优先级填充 3 个仓位名额**。工具 `strategy_scan` 已内部筛好，LLM 直接读对应字段下单即可。
+**五档策略按优先级填充 3 个仓位名额**。工具 `strategy_scan` 已内部筛好，LLM 直接读对应字段下单即可。
 
 ##### 第一档：**短持深度**（T+3-T+5 窗口）🔥
 
 **触发条件：**
 - `s_val = 1`（估值低估）
-- `s_div = 1`（股息率 >3%）
+- `s_div = 1`（股息率 >5%）
 - `s_rsi = 1` 且 `rsi14 < 26`（深度超卖）
 - `pb_percentile_36m ≤ 60`（排除价值陷阱）
+- **不在大宗交易活跃榜**（深度超卖+大宗=减持/出货的反指）
 
 **工具字段**：`short_hits_deep`（按 rsi14 升序，最超卖优先）
 
@@ -255,15 +256,57 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
    - **T+5 无条件市价卖出**（第 6 个交易日开盘）
    - -8% 止损、+20% 止盈 硬线全程生效
 
-##### 第二档：**短持标准**（T+3-T+5 窗口）
+##### 第二档：**深超卖+累跌 T+2**（T+2 死持）
+
+**触发条件：**
+- `rsi14 ≤ 25`（极度超卖）
+- `cum_pct_20d ≤ -20%`（过去 20 日累跌 >20%）
+- `pe_percentile_36m ≤ 30`（估值护底）
+- `body_pct > 8`（实体占 K 线范围 >8%）
+- `vol_ratio_20d > 1.5`（放量）
+- `is_bullish = False`（当日收阴）
+- **不在大宗交易活跃榜**
+
+**工具字段**：`deep_drop_hits_t2`（按累跌深度排序，跌越深越优先）
+**候选源**：深跌池
+
+**操作规则：**
+1. 命中即建议入场
+2. **BUY 决策 `signals.entry_rule = "deep_drop_t2"`, `window_days = 2`**
+3. **持仓窗口 T+2 死持**：
+   - **T+2 无条件市价卖出**（第 3 个交易日开盘），不走阶梯
+   - -8% 止损、+20% 止盈 硬线全程生效
+
+##### 第三档：**深超卖+主力 T+1**（T+1 死持）
+
+**触发条件：**
+- `rsi14 ≤ 25`（极度超卖）
+- `cum_pct_20d ≤ -15%`（过去 20 日累跌 >15%）
+- `pe_percentile_36m ≤ 30`（估值护底）
+- `main_fund_cum5d_yuan > 0`（主力近 5 日净流入 >0）
+- **不在大宗交易活跃榜**
+
+**工具字段**：`deep_drop_hits_t1`（按主力 5 日净流入降序）
+**候选源**：深跌池
+
+**操作规则：**
+1. 命中即建议入场
+2. **BUY 决策 `signals.entry_rule = "deep_drop_t1"`, `window_days = 1`**
+3. **持仓窗口 T+1 死持**：
+   - **T+1 无条件市价卖出**（第 2 个交易日开盘），不走阶梯
+   - -8% 止损、+20% 止盈 硬线全程生效
+
+##### 第四档：**短持标准**（T+3-T+5 窗口）
 
 **触发条件：**
 - `s_val = 1`（估值低估）
-- `s_div = 1`（股息率 >3%）
+- `s_div = 1`（股息率 >5%）
 - `s_rsi = 1` 且 `26 ≤ rsi14 < 30`（中度超卖，深度档之外）
 - `pb_percentile_36m ≤ 60`（排除价值陷阱）
+- **不在大宗交易活跃榜**
 
 **工具字段**：`short_hits_standard`（按 **PE 分位升序**，最低估优先）
+**候选源**：主池
 
 **操作规则：**
 1. 命中即建议入场
@@ -273,15 +316,17 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
    ```
 3. 持仓窗口与 T+3 阶梯规则**与第一档完全相同**
 
-##### 第三档：**中持深值**（T+10 窗口）
+##### 第五档：**中持深值**（T+10 窗口）
 
 **触发条件：**
-- `s_val = 1` 且 `pe_percentile_36m < 10`（深度低估，PE 3 年分位极端 10% 以内）
-- `s_div = 1`（股息率 >3%）
+- `s_val = 1` 且 `pe_percentile_36m < 10`（深度低估，PE 3 年分位 10% 以内）
+- `s_div = 1`（股息率 >5%）
 - `s_rsi = 1` 且 `26 ≤ rsi14 < 35`（中度超卖）
-- **不要求 PB 过滤**（回测验证加 PB 过滤反而略降效果）
+- **不要求 PB 过滤**
+- **不剔 s_block**（温和超卖+大宗活跃=机构吸筹信号）
 
 **工具字段**：`middle_value_hits`（按 **PE 分位升序**，最深价值优先）
+**候选源**：主池
 
 **操作规则：**
 1. 命中即建议入场
@@ -294,48 +339,58 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
    - **T+10 无条件市价卖出**（第 11 个交易日开盘）
    - -8% 止损、+20% 止盈 硬线全程生效
 
-##### 三档同时命中：**按优先级填充 3 只名额**（见下方「命中处理」）
+##### 五档同时命中：**按优先级填充 3 只名额**
 
-**同股多档归属**：工具已内部按 **深度 > 标准 > 中持深值** 优先级去重，LLM 读到的三档命中列表无重复 symbol。
+**同股多档归属**：工具内部按 **#1 深度 → #2 深超卖T+2 → #3 深超卖T+1 → #4 标准 → #5 中持深值** 优先级去重，LLM 读到的五档命中列表无重复 symbol。
 
 #### 候选池
 
 **首选调用 `strategy_scan`（一键选股，省大量 token）**：
 
 ```
-strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=30, lxxd_n=20, ljqd_n=20, lookback_days=10)
+strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=20, lxxd_n=10, ljqd_n=10, deep_drop_n=50, lookback_days=10)
 # 返回 {
 #   short_hits_deep:     [...],  # ⭐ 优先级 #1 短持深度（RSI<26 & PB≤60，T+5 窗口）
 #   short_hits_standard: [...],  # ⭐ 优先级 #2 短持标准（26≤RSI<30 & PB≤60，T+5 窗口）
 #   middle_value_hits:   [...],  # ⭐ 优先级 #3 中持深值（PE<10 & 26≤RSI<35，T+10 窗口）
+#   deep_drop_hits_t2:   [...],  # ⭐ 优先级 #4 深超卖+累跌（RSI≤25 & 20日累跌≤-20%，T+2 死持）
+#   deep_drop_hits_t1:   [...],  # ⭐ 优先级 #5 深超卖+主力（RSI≤25 & 20日累跌≤-15% & 主力5日净流入>0，T+1 死持）
 #   short_hits:          [...],  # 短持全集（调试用，不参与建仓）
 #   vetoed:              [...],
 #   no_signal:           [...],
-#   stats:               {candidate_total, short_deep, short_standard, middle_value, short, vetoed, elapsed_sec}
+#   stats:               {candidate_total, short_deep, short_standard, middle_value, deep_drop_t2, deep_drop_t1, short, vetoed, elapsed_sec}
 # }
 ```
 
 **脚本内部已完成**：
-- ~110 候选抓取（40 中证红利 + 10 红利低波 + 30 回购 + 20 连跌 + 20 量价齐跌）+ 5 信号判定（s_val/s_rsi/s_div/s_macd/s_pat）
-- 一票否决检查（ST / 低流动性 / 当日涨停 / 5 日累涨 >20 / 换手率 >20 / 低价股）
-- 按 7.1 三档入场规则分类 + 排序（深度→标准→中持深值）
+- 主池 ~85 候选（40 中证红利 + 10 红利低波 + 20 回购 + 10 连跌 + 10 量价齐跌）+ 深跌池 ~50 候选（lxxd+ljqd 按累跌幅排序 top 50）
+- 一票否决检查（ST / 低流动性 / 当日涨停 / **当日跌停**/ 5 日累涨 >20 / 换手率 >20 / 低价股）
+- 按 7.1 五档入场规则分类 + 排序：#1 深度 → #2 深超卖T+2 → #3 深超卖T+1 → #4 标准 → #5 中持深值（同股多档归属时保留高优先级）
 
 **LLM 直接读三个 hits 字段下单**，无需再查任何工具。每条 hit 已带 snapshot（close/rsi14/macd/pe_ttm/pe_percentile_36m/pb_percentile_36m/dividend_yield_pct 等）。
 
 **fallback（调试场景，LLM 不主动使用）**：仅当 `strategy_scan` 异常或需调试信号阈值时才降级调 `candidate_pool_get`，拿到候选池 symbols 后 LLM 需自行按本节信号定义表逐条判定。
 
-**候选源（多源合并去重）**：
+**候选源（两个独立通道）**：
+
+**主池（#1 / #4 / #5 用）**：
 
 | 来源 | 数量 | 逻辑 | 数据接口 |
 |---|---|---|---|
 | **中证红利成分股** | **40 只** | 高股息候选（s_div ≥ 1 的主力源），短持策略核心 | akshare `index_stock_cons(symbol="000922")`，按纳入日期降序 |
-| **红利低波 100 成分股** | 10 只 | 补充高股息候选，和 7.4 避险白名单（大行+长电）同风格，与中证红利重叠极低（~1 只） | akshare `index_stock_cons(symbol="930955")`，按纳入日期降序 |
-| **股票回购实施中/已完成 top** | 30 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
-| **连续下跌股 top** | 20 只 | 近似 RSI 超卖，命中 7.1 `s_rsi` 信号（与量价齐跌有 ~4 只重叠） | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
-| **量价齐跌 top** | 20 只 | 恐慌抛售源，补足 lxxd 没覆盖的"单日放量大跌"（排除 ST） | akshare 同花顺 `stock_rank_ljqd_ths`，按齐跌天数+阶段跌幅排序 |
+| **红利低波 100 成分股** | 10 只 | 补充高股息候选，和 7.4 避险白名单（大行+长电）同风格 | akshare `index_stock_cons(symbol="930955")`，按纳入日期降序 |
+| **股票回购实施中/已完成 top** | 20 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
+| **连续下跌股 top** | 10 只 | 轻度超卖补充（深度超卖已由深跌池覆盖） | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
+| **量价齐跌 top** | 10 只 | 恐慌抛售源（深度超卖已由深跌池覆盖） | akshare 同花顺 `stock_rank_ljqd_ths`，按齐跌天数+阶段跌幅排序 |
 
-**LLM 使用节奏**：**调一次 `strategy_scan` 拿到三档 hits → 按优先级填充 3 只名额下单**。
-- 三档都没命中（`short_hits_deep + short_hits_standard + middle_value_hits` 均为空）→ 走 7.3 / 7.4 兜底
+**深跌池（#2 / #3 用）**：
+
+| 来源 | 数量 | 逻辑 | 数据接口 |
+|---|---|---|---|
+| **深跌池 top** | **50 只** | 全市场按 20 日累计跌幅排序，为 RSI≤25 + PE 低位的深超卖反弹策略提供候选。和主池重叠度低（主池偏银行电力大盘，深跌池偏小中盘周期/消费） | akshare 合并 `stock_rank_lxxd_ths` + `stock_rank_ljqd_ths`，按累跌幅排序去重 |
+
+**LLM 使用节奏**：**调一次 `strategy_scan` 拿到五档 hits → 按优先级填充 3 只名额下单**。
+- 五档都没命中（五档 hits 列表均为空）→ 走 7.3 / 7.4 兜底
 - 命中处理规则见下方「命中处理」
 
 **每日选股时机：主扫 11:00（±15 min），仅当主扫完全无命中时补扫 15:05（盘后固定价格时段开始）**
@@ -343,7 +398,7 @@ strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=30, lxxd_n=20, l
 - 开盘后至 10:30 情绪波动大，假信号多
 - 11:00 已过早盘情绪高峰，日线数据（RSI、MACD、换手率等）趋于稳定，为主扫窗口
 - **补扫触发条件（**全部**满足才扫）**：
-  1. 11:00 `strategy_scan` 的 `short_hits_deep + short_hits_standard + middle_value_hits` **均为空**
+  1. 11:00 `strategy_scan` 的 `short_hits_deep + deep_drop_hits_t2 + deep_drop_hits_t1 + short_hits_standard + middle_value_hits` **均为空**
   2. 兜底扫描（7.3 抄底 / 7.4 避险）也完全无标的
   3. 当日 11:00 未执行任何 BUY 决策（上午即便命中但未成交也**算已命中**，不再补扫）
 - **补扫规则与 11:00 完全相同**（同一套 `strategy_scan`，同一套命中处理）
@@ -357,33 +412,35 @@ strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=30, lxxd_n=20, l
 
 **命中处理：**
 
-**建仓优先级（三档叠加填充，日总上限 3 只）：**
+**建仓优先级（五档叠加填充，日总上限 3 只）：**
 
 | 优先级 | 字段 | 口径 | 窗口 | 排序 |
 |---|---|---|---|---|
-| **#1** | `short_hits_deep` | RSI14<26 & PB≤60 | T+5 阶梯 | RSI 升序（最超卖优先）|
-| **#2** | `short_hits_standard` | 26≤RSI14<30 & PB≤60 | T+5 阶梯 | **PE 分位升序**（最低估优先）|
-| **#3** | `middle_value_hits` | PE<10 & 26≤RSI14<35 | **T+10 死持** | **PE 分位升序**（最深价值优先）|
+| **#1** | `short_hits_deep` | RSI14<26 & PB≤60 & 非大宗 | T+5 阶梯 | RSI 升序（最超卖优先）|
+| **#2** | `deep_drop_hits_t2` | RSI≤25 & 20日累跌≤-20% & PE分位≤30 & 阴线放量 & 非大宗 | **T+2 死持** | 累跌深度升序（跌越深越优先）|
+| **#3** | `deep_drop_hits_t1` | RSI≤25 & 20日累跌≤-15% & PE分位≤30 & 主力5日净流入>0 & 非大宗 | **T+1 死持** | 主力 5 日净流入降序 |
+| **#4** | `short_hits_standard` | 26≤RSI14<30 & PB≤60 & 非大宗 | T+5 阶梯 | **PE 分位升序**（最低估优先）|
+| **#5** | `middle_value_hits` | PE<10 & 26≤RSI14<35 | **T+10 死持** | **PE 分位升序**（最深价值优先）|
 
 **填充规则：**
 
 ```
 剩余额度 = 3
-从 #1 到 #3 依次：
+从 #1 到 #5 依次：
   本档前 min(命中数, 剩余额度) 只建仓
   剩余额度 -= 本档已建数
   剩余额度 == 0 → 停止
 ```
 
-**`strategy_scan` 的三个 hits 字段已在工具内部做了归档去重**（同股多档命中时优先级高的保留），LLM 直接按顺序填充即可，无需手动去重。
+**`strategy_scan` 的五个 hits 字段已在工具内部按 #1→#2→#3→#4→#5 优先级去重**（同股多档归属时保留高优先级），LLM 直接按顺序填充即可，无需手动去重。
 
 **示例（以下数字均为 `strategy_scan` 返回的已去重后数量）：**
-- `short_hits_deep=2`, `short_hits_standard=1`, `middle_value_hits=5` → 建深度 2 + 标准 1 = 3 只（中持深值不填）
-- `short_hits_deep=0`, `short_hits_standard=1`, `middle_value_hits=5` → 建标准 1 + 中持深值 2 = 3 只
-- `short_hits_deep=0`, `short_hits_standard=0`, `middle_value_hits=3` → 建中持深值 3
-- 三档都空 → 走兜底（7.3/7.4）
+- `short_hits_deep=2`, `deep_drop_hits_t2=1`, 其他=任意 → 建深度 2 + 深超卖T+2 1 只 = 3 只
+- `short_hits_deep=0`, `deep_drop_hits_t2=0`, `deep_drop_hits_t1=4`, `short_hits_standard=2` → 建深超卖T+1 3 只（T+1 填满 3 只名额）
+- `short_hits_deep=0`, 其他新档空, `short_hits_standard=1`, `middle_value_hits=5` → 建标准 1 + 中持深值 2 = 3 只
+- 五档都空 → 走兜底（7.3/7.4）
 
-**禁用降级**：三档均空时直接走 7.3/7.4 兜底，**禁止用 `short_hits` 全集降级**（WR 55% / PL 1.17 稀释 alpha）。
+**禁用降级**：五档均空时直接走 7.3/7.4 兜底，**禁止用 `short_hits` 全集降级**（WR 55% / PL 1.17 稀释 alpha）。
 
 - **分批执行**：首次会话建完后，剩余待执行标的 `daily_memo_write_memo(validity='today_and_tomorrow', content='待执行建仓队列：<symbol1>,<symbol2>,...')` → `submit_decision(action="WAKEUP", next_check_time="5 分钟后")`；下一会话读 memo → 直接下单，不重新验证信号
 - **截止 14:00**：之后未执行完的放弃，次日重新 11:00 扫描即可
@@ -424,7 +481,7 @@ strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=30, lxxd_n=20, l
 
 #### 触发前置（同时满足才启用本节）
 
-- 主策略（7.1 / 7.2）已跑完，**两档（深度/标准）均无入场标的**
+- 主策略（7.1 / 7.2）已跑完，**五档（深度/标准/中持/深超卖T+2/深超卖T+1）均无入场标的**
 - 当前持仓也**无满足 7.1 入场规则加仓条件的股**（如果有加仓机会，优先加仓）
 - **非连跌熊市**（硬规则）：
   - `market_data_market_overview.rise_ratio_5d` ≥ 30%
@@ -567,7 +624,7 @@ strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=30, lxxd_n=20, l
 
 - 两批合计不超过总资产的 30%（单股上限）
 - 若首批买入后出现止损信号（浮亏触达第十章止损阈值），直接止损，不再加仓
-- 亏损状态下的加仓判定统一按 7.1 入场规则（两档优先级）重新评估（命中任一档且未触发 10.2 止损条件才可加）；本章不额外规定
+- 亏损状态下的加仓判定统一按 7.1 入场规则（五档优先级）重新评估（命中任一档且未触发 10.2 止损条件才可加）；本章不额外规定
 
 ### 最优入场时段
 
@@ -622,7 +679,7 @@ strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=30, lxxd_n=20, l
 | 单行业 | 总仓位的 40% | 避免行业集中风险 |
 
 - 初始建仓阶段（首次建仓头 1–2 日）建议总仓位不超过 50%，待信号确认后再逐步加仓
-- 亏损状态下加仓判定统一按 7.1 入场规则（两档优先级）重新评估（详见 7.1），本章不额外规定
+- 亏损状态下加仓判定统一按 7.1 入场规则（五档优先级）重新评估（详见 7.1），本章不额外规定
 
 **资金管理：**
 - **默认单笔仓位：15-20%**（短持命中后首批）

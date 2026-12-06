@@ -39,8 +39,12 @@ def _load_context_tokens() -> dict:
     try:
         if _TOKEN_PATH.exists():
             return json.loads(_TOKEN_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning(
+            f"[WeChatBot] 加载 context tokens 失败，将按空字典处理（已有 token 本轮会丢失）: "
+            f"{type(e).__name__}: {e} | path={_TOKEN_PATH}",
+            exc_info=True,
+        )
     return {}
 
 
@@ -169,8 +173,13 @@ async def shutdown() -> None:
             task.cancel()
             try:
                 await task
-            except (asyncio.CancelledError, Exception):
+            except asyncio.CancelledError:
                 pass
+            except Exception as e:
+                logger.warning(
+                    f"[WeChatBot] 关闭后台任务 {task!r} 时异常：{type(e).__name__}: {e}",
+                    exc_info=True,
+                )
 
     _bot = None
     _polling_task = None
@@ -187,7 +196,7 @@ async def _run_polling(bot):
         # task 被取消时确保底层线程也退出
         try:
             bot.stop()
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning(f"[WeChatBot] 取消时 bot.stop() 异常：{type(e).__name__}: {e}")
     except Exception as e:
         logger.warning(f"[WeChatBot] 接收循环异常：{e}")
