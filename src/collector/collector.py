@@ -277,6 +277,64 @@ class NewsCollector:
             )
             raise
     
+    def collect_announcements(self, date: str, source: str = 'eastmoney') -> dict:
+        """
+        采集 date 当日沪深京 A 股交易所公告（全市场扫一遍）。
+
+        Args:
+            date: 公告日期，格式 'YYYYMMDD'（如 '20261208'）
+            source: 数据源，当前只支持 'eastmoney' (ak.stock_notice_report)
+
+        Returns:
+            dict: {source, date, total, inserted, duplicate, by_importance, ...}
+
+        Notes:
+            - 一次调用返回全市场当日公告（约 1500-2000 条），内部走 akshare 20 批次，耗时约 10-15 秒
+            - 重要性由 NewsItem.rule_importance 按关键词子串打档（1/2/3），不走 LLM
+            - 单日只需调 1 次（盘后 17:00 后数据最全），不要分钟级轮询
+        """
+        logger.debug(f"开始采集交易所公告，date={date}, source={source}")
+        try:
+            if source == 'eastmoney':
+                df = ak.stock_notice_report(symbol='全部', date=date)
+            else:
+                raise ValueError(f"不支持的公告数据源：{source}，目前只支持 eastmoney")
+
+            if df is None or df.empty:
+                logger.warning(f"公告采集返回为空：date={date}")
+                return {
+                    'source': source, 'date': date,
+                    'total': 0, 'inserted': 0, 'duplicate': 0,
+                    'by_importance': {1: 0, 2: 0, 3: 0},
+                    'status': 'empty',
+                }
+
+            news_list: List[NewsItem] = []
+            by_importance = {1: 0, 2: 0, 3: 0}
+            for row in df.to_dict('records'):
+                try:
+                    item = NewsItem.from_announcement_em(row)
+                    news_list.append(item)
+                    by_importance[item.importance_level] = by_importance.get(item.importance_level, 0) + 1
+                except Exception as parse_err:
+                    logger.warning(f"公告解析失败：{parse_err} | row={row}")
+                    continue
+
+            result = self.storage.insert_news(news_list)
+            logger.debug(
+                f"公告采集完成：date={date}，总计 {result['total']}，新增 {result['inserted']}，"
+                f"重复 {result['duplicate']}，重要性分布 {by_importance}"
+            )
+            return {
+                'source': source, 'date': date,
+                'total': result['total'], 'inserted': result['inserted'], 'duplicate': result['duplicate'],
+                'by_importance': by_importance,
+                'status': 'success',
+            }
+        except Exception as e:
+            logger.error(f"公告采集失败：date={date}，{e}")
+            raise
+
     def batch_collect_stocks(self, stock_list: List[tuple]) -> dict:
         """
         批量采集股票新闻

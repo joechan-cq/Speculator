@@ -38,9 +38,14 @@ class News(Base):
     # 预留字段
     summary = Column(Text, comment='新闻摘要')
     tags = Column(Text, comment='标签')
-    sentiment_score = Column(Float, comment='情感得分（-1 到 1）')
-    sentiment_label = Column(String(20), comment='情感标签')
-    importance_score = Column(Float, default=0, comment='重要性评分（0-5）')
+    sentiment_score = Column(Float, comment='情感得分（-1 到 1，LLM 打）')
+    sentiment_label = Column(String(20), comment='情感标签（LLM 打）')
+    importance_score = Column(Float, default=0, comment='重要性评分 0-5（LLM 打，浮点）')
+
+    # 公告专用字段（news_category='announcement' 时使用）
+    announcement_type = Column(String(50), comment='公告细分类型（如"业绩预告"/"回购进展情况"）')
+    importance_level = Column(Integer, default=1, comment='规则重要性档位：1=低/2=中/3=高（与 importance_score 物理分开）')
+    news_category = Column(String(20), default='regular', comment='大类：regular(新闻)/announcement(公告)')
     
     # 系统字段
     created_at = Column(DateTime, server_default=func.now(), comment='入库时间')
@@ -66,6 +71,9 @@ class News(Base):
             'sentiment_score': self.sentiment_score,
             'sentiment_label': self.sentiment_label,
             'importance_score': self.importance_score,
+            'announcement_type': self.announcement_type,
+            'importance_level': self.importance_level,
+            'news_category': self.news_category,
             'created_at': self.created_at.isoformat() if self.created_at is not None else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at is not None else None,
             'raw_data': self.raw_data,

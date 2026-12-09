@@ -83,6 +83,9 @@ class NewsStorage:
                             sentiment_score=news.sentiment_score,
                             sentiment_label=news.sentiment_label,
                             importance_score=news.importance_score,
+                            announcement_type=news.announcement_type or None,
+                            importance_level=news.importance_level,
+                            news_category=news.news_category,
                             raw_data=json.dumps(news.raw_data, ensure_ascii=False) if news.raw_data else None,
                             checksum=news.checksum
                         )

@@ -53,6 +53,23 @@ def _format_news(orm_items: list) -> List[Dict[str, Any]]:
     return result
 
 
+def _format_announcements(orm_items: list) -> List[Dict[str, Any]]:
+    """公告专用格式化：突出 announcement_type / importance_level / url，不走情绪字段。"""
+    result = []
+    for n in orm_items:
+        pub = n.publish_time
+        result.append({
+            "title": n.title,
+            "publish_time": pub.strftime('%Y-%m-%d %H:%M:%S') if pub else None,
+            "announcement_type": n.announcement_type,
+            "importance_level": n.importance_level,
+            "target_code": n.target_code,
+            "target_name": n.target_name,
+            "url": n.url,
+        })
+    return result
+
+
 class SmartNewsTool(BaseTool):
     """
     新闻查询工具
@@ -110,6 +127,22 @@ class SmartNewsTool(BaseTool):
                 "has_sentiment": "是否含情绪分析",
                 "count": "新闻数量",
                 "news": "新闻列表，每条含 title/publish_time/content；本地数据还含 sentiment_label/sentiment_score",
+            },
+        ),
+        (
+            "stock_announcements",
+            "查询个股交易所公告（业绩预告/异动/增减持/重组/回购/监管函等）。只查本地库，按规则重要性档位过滤（1=低/2=中/3=高）",
+            "get_stock_announcements",
+            {
+                "symbol": {"type": "string", "description": "股票代码（如 '600519'）"},
+                "days": {"type": "integer", "description": "查询最近 N 天的公告", "default": 7},
+                "min_importance_level": {"type": "integer", "description": "最低重要性档位（1=含全部 / 2=含中高 / 3=仅高）", "default": 2},
+                "limit": {"type": "integer", "description": "返回数量上限", "default": 20},
+            },
+            {
+                "symbol": "股票代码",
+                "count": "公告数量",
+                "announcements": "公告列表，每条含 title/publish_time/announcement_type/importance_level/target_name/url",
             },
         ),
     ]
@@ -250,3 +283,49 @@ class SmartNewsTool(BaseTool):
             for it in items
         ]
         return {"has_sentiment": False, "count": len(news), "news": news}
+
+    def get_stock_announcements(
+        self,
+        symbol: str,
+        days: int = 7,
+        min_importance_level: int = 2,
+        limit: int = 20,
+    ) -> Dict[str, Any]:
+        """
+        查询个股交易所公告（本地库）。
+
+        数据源：ak.stock_notice_report 盘后采集，news_category='announcement'。
+        重要性档位（规则打，非 LLM）：
+          3 = 高（业绩预告/异动/增减持/重组/回购/监管函等直接影响股价）
+          2 = 中（关联交易/担保/定期报告/高管变动等）
+          1 = 低（流程性公告）
+        """
+        days = int(days) if isinstance(days, str) else days
+        limit = int(limit) if isinstance(limit, str) else limit
+        min_importance_level = int(min_importance_level) if isinstance(min_importance_level, str) else min_importance_level
+
+        db = get_database(self._db_path)
+        cutoff = datetime.now() - timedelta(days=days)
+        with db.session_scope() as session:
+            items = (
+                session.query(News)
+                .filter(
+                    News.news_category == 'announcement',
+                    News.target_code == symbol,
+                    News.importance_level >= min_importance_level,
+                    or_(
+                        News.publish_time >= cutoff,
+                        and_(News.publish_time.is_(None), News.created_at >= cutoff),
+                    ),
+                )
+                .order_by(News.importance_level.desc(), News.publish_time.desc())
+                .limit(limit)
+                .all()
+            )
+            announcements = _format_announcements(items)
+
+        return {
+            "symbol": symbol,
+            "count": len(announcements),
+            "announcements": announcements,
+        }
