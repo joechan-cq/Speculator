@@ -510,7 +510,13 @@ def _score_kronos(symbol: str, signal_date: str) -> int:
 
 
 def _forward_returns(symbol: str, signal_date: str, ns: list[int]) -> dict:
-    """T 日收盘价为基准，T+N 日收盘价对比。close→close 口径。"""
+    """T+N 前瞻收益。
+
+    买入价：**signal_date (D) 的 OPEN**（production 10:45 scan 决策后立刻下市价 ≈ D open）
+    卖出价：**D+N 的 OPEN**（production 盘中卖出 ≈ D+N open）
+    r_N = (D+N open - D open) / D open
+    口径：open→open（T+N = N 个隔夜 holding）
+    """
     df = loaders.load_kline(symbol)
     if df.empty:
         return {f"r_{n}d": None for n in ns}
@@ -518,14 +524,14 @@ def _forward_returns(symbol: str, signal_date: str, ns: list[int]) -> dict:
     if signal_date not in all_dates:
         return {f"r_{n}d": None for n in ns}
     idx = all_dates.index(signal_date)
-    buy = df.iloc[idx]["close"]
+    buy = df.iloc[idx]["open"]
     out = {}
     for n in ns:
         sell_idx = idx + n
-        if sell_idx >= len(df) or sell_idx == idx:
+        if sell_idx >= len(df) or sell_idx == idx or buy <= 0:
             out[f"r_{n}d"] = None
         else:
-            sell = df.iloc[sell_idx]["close"]
+            sell = df.iloc[sell_idx]["open"]
             out[f"r_{n}d"] = (sell - buy) / buy * 100
     return out
 
@@ -536,24 +542,44 @@ def _forward_returns(symbol: str, signal_date: str, ns: list[int]) -> dict:
 
 
 def run_single_day(signal_date: str) -> pd.DataFrame:
-    """对某一信号日跑完整回测流程，返回大宽表。"""
+    """对某一信号日跑完整回测流程，返回大宽表。
+
+    ⚠️ 信号/买入时间的关键约定（避免 lookahead bias）：
+    - signal_date 代表"决策日 + 买入日"（production 的"今天 D"）
+    - 所有信号、veto、估值、资金流、板块、大宗 都使用 **D-1（prev_date）** 及更早数据
+      （因为 production 10:45 scan 时，D 日的 close/成交/资金流 都还没出来）
+    - 买入价：**D 日 OPEN**（production 10:45 scan 决策后立刻下市价 ≈ D open）
+    - 卖出价：**D+N 日 OPEN**（production 盘中卖出 ≈ D+N open）
+    - 前瞻收益 r_N = (D+N open - D open) / D open（open→open 口径）
+    """
     stock_list = loaders.load_stock_list()
     stock_list = stock_list[stock_list["symbol"].str.startswith(("00", "60"))]
-    sector_today = loaders.get_sector_flow_on(signal_date)
+
+    # 计算 prev_date（D-1）：所有信号/veto/估值/资金流/板块 都用它
+    calendar = loaders.load_trade_cal()
+    try:
+        d_idx = calendar.index(signal_date)
+    except ValueError:
+        return pd.DataFrame()
+    if d_idx < 1:
+        # 没有前一日，跳过
+        return pd.DataFrame()
+    prev_date = calendar[d_idx - 1]
+    sector_prev = loaders.get_sector_flow_on(prev_date)
 
     rows = []
     for _, row in tqdm(stock_list.iterrows(), total=len(stock_list),
-                       desc=f"scoring {signal_date}"):
+                       desc=f"scoring {signal_date} (signals from {prev_date})"):
         symbol, name = row["symbol"], row["name"]
 
-        # 60 日窗口：MACD EMA26 需要至少 30 日历史才稳定
-        kw = loaders.get_kline_window(symbol, signal_date, 60)
+        # 60 日窗口（截止 D-1）：MACD EMA26 需要至少 30 日历史才稳定
+        kw = loaders.get_kline_window(symbol, prev_date, 60)
         stats = _kline_stats(kw)
 
-        val_row = loaders.get_valuation_at(symbol, signal_date)
+        val_row = loaders.get_valuation_at(symbol, prev_date)
         val_dict = None if val_row is None else val_row.to_dict()
 
-        veto = _vetos(symbol, name, stats, val_dict, signal_date)
+        veto = _vetos(symbol, name, stats, val_dict, prev_date)
         if veto is not None:
             rows.append({
                 "date": signal_date, "symbol": symbol, "name": name,
@@ -571,9 +597,9 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         s_ma = 0
         s_brk = 0
         s_pb = 0
-        s_lhb = _score_lhb(symbol, signal_date)
-        s_blk = _score_block_trade(symbol, signal_date)  # 保留列用于消融研究，不计入 total
-        s_val, pe_pct_36m, pb_pct_36m = _score_valuation(symbol, signal_date)
+        s_lhb = _score_lhb(symbol, prev_date)
+        s_blk = _score_block_trade(symbol, prev_date)  # 保留列用于消融研究，不计入 total
+        s_val, pe_pct_36m, pb_pct_36m = _score_valuation(symbol, prev_date)
         s_tov = _score_turnover_hot(stats)
         s_div = _score_dividend(val_dict)
         s_macd = _score_macd_gc(stats)
@@ -582,12 +608,12 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         # 对齐 a_share_strategy.md 7.1：大宗交易活跃信号已从打分表移除（回测验证轻微有害）
         total = s_lhb + s_val + s_tov + s_div + s_macd + s_rsi + s_pat
 
-        # T+N 收益
+        # T+N 收益：从 signal_date (D) close 到 D+N close
         fr = _forward_returns(symbol, signal_date, [1, 2, 3, 5, 10])
 
-        # 主力/板块资金原值（score 仍 = 0，不计 total，只供下游探索）
+        # 主力资金近 5 日累计（截止 D-1）
         try:
-            ff_window = loaders.get_fund_flow_window(symbol, signal_date, 5)
+            ff_window = loaders.get_fund_flow_window(symbol, prev_date, 5)
             main_cum5d_yuan = float(ff_window["net_mf_amount"].sum() * 1e4) if not ff_window.empty else None
         except Exception:
             main_cum5d_yuan = None
@@ -595,8 +621,8 @@ def run_single_day(signal_date: str) -> pd.DataFrame:
         sector_inflow_yuan = None
         try:
             industry = loaders.get_industry_of(symbol)
-            if industry is not None and sector_today is not None and not sector_today.empty:
-                row_sec = sector_today[sector_today["industry"] == industry]
+            if industry is not None and sector_prev is not None and not sector_prev.empty:
+                row_sec = sector_prev[sector_prev["industry"] == industry]
                 if not row_sec.empty:
                     sector_rank = int(row_sec.iloc[0]["rank_desc"])
                     sector_inflow_yuan = float(row_sec.iloc[0]["net_inflow_yuan"])
