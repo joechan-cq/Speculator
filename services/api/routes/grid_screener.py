@@ -24,7 +24,7 @@ class GridParamsRequest(BaseModel):
 
 @router.get("/candidates")
 async def get_candidates(
-    capital: float = Query(30_000, description="资金规模(元)"),
+    capital: float = Query(30_000, ge=1000, le=10_000_000, description="资金规模(元)"),
     exclude_bear: bool = Query(True, description="排除熊市期"),
     max_range_ratio: float = Query(1.30, ge=1.05, le=2.0, description="年内 high/low 比值上限"),
     max_30d_move: float = Query(20.0, ge=10.0, le=40.0, description="30 日累计涨跌上限 %"),
@@ -33,6 +33,7 @@ async def get_candidates(
     fetch_prices: bool = Query(True),
 ):
     """返回网格交易候选股列表"""
+    import asyncio
     try:
         svc = get_grid_screener_service()
         result = await svc.get_candidates(
@@ -45,6 +46,9 @@ async def get_candidates(
             fetch_prices=fetch_prices,
         )
         return {"code": 200, "data": result}
+    except asyncio.TimeoutError:
+        logger.warning("网格候选筛选超时")
+        return {"code": 504, "message": "筛选超时（>180s），请稍后重试", "data": None}
     except Exception as e:
         logger.error(f"网格候选筛选失败：{e}", exc_info=True)
         return {"code": 500, "message": str(e), "data": None}

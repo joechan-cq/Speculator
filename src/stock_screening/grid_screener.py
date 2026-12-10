@@ -47,6 +47,28 @@ DEFAULT_MAX_30D_MOVE_PCT = 20.0
 DEFAULT_MAX_RANGE_RATIO = 1.30
 
 LOT_SIZE = 100
+STAR_LOT_SIZE = 200    # 科创板（68 开头）起买 200 股
+
+
+def lot_size_for(symbol: str) -> int:
+    """科创板 (688xxx) 起买 200 股，其他 100 股"""
+    return STAR_LOT_SIZE if symbol.startswith('688') else LOT_SIZE
+
+
+def is_tradable_name(name: str) -> bool:
+    """排除 ST / 退市 / 新股首日(N) / 新股次日(C) / *号股"""
+    if not name:
+        return False
+    first = name[0].upper()
+    if first in ('N', 'C'):
+        return False
+    if 'ST' in name:
+        return False
+    if '退' in name:
+        return False
+    if '*' in name:
+        return False
+    return True
 
 
 @dataclass
@@ -105,39 +127,39 @@ class Candidate:
 # ============================================================
 # 单股分析
 # ============================================================
-def analyze_symbol(
+def compute_metrics(
     symbol: str,
     name: str,
     industry: str,
-    params: ScreenParams,
+    start_date: str,
+    end_date: str,
+    exclude_bear: bool,
+    bear_start: str,
+    bear_end: str,
 ) -> Optional[Candidate]:
-    """
-    排除熊市期的处理（Review C1/C2 修复）：
-    - 日期锚定的累计指标 (cum_2y/cum_1y/cum_60d) 走 **k_all** 原始数据
-      → 这些是"过去 N 个日历日的真实涨跌"，用户直觉的含义
-    - 统计量 (ann_vol/daily_amp/range_ratio/30d_rolling) 走 **k_stat**（排除熊市）
-      → 这些评估"股票本身的震荡特性"，不受熊市大跌污染
-    - 30d_rolling 额外防护：跨越熊市的窗口（前端在熊前，后端在熊后）会被 skip，
-      否则把 6 个月的大涨跌误算成 30 日差
+    """只计算各档指标，不应用阈值过滤。可缓存复用（Review M2 修复）。
+
+    Review C1/C2 修复：
+    - 日期锚定指标 (cum_2y/cum_1y/cum_60d) 走 k_all
+    - 统计量 (ann_vol/range/30d rolling) 走 k_stat（排除熊市）
+    - 30d 滚动跳过跨熊窗口
     """
     kline = loaders.load_kline(symbol)
     if kline.empty:
         return None
 
-    k_all = kline[(kline['trade_date'] >= params.start_date)
-                  & (kline['trade_date'] <= params.end_date)].reset_index(drop=True)
+    k_all = kline[(kline['trade_date'] >= start_date)
+                  & (kline['trade_date'] <= end_date)].reset_index(drop=True)
     if len(k_all) < 100:
         return None
 
-    # 熊市 mask
-    if params.exclude_bear:
-        is_bear = ((k_all['trade_date'] >= params.bear_start)
-                   & (k_all['trade_date'] <= params.bear_end)).values
+    if exclude_bear:
+        is_bear = ((k_all['trade_date'] >= bear_start)
+                   & (k_all['trade_date'] <= bear_end)).values
         k_stat = k_all[~is_bear].reset_index(drop=True)
         if len(k_stat) < 100:
             return None
     else:
-        is_bear = np.zeros(len(k_all), dtype=bool)
         k_stat = k_all
 
     close_all = k_all['close'].values
@@ -146,66 +168,46 @@ def analyze_symbol(
     low_stat = k_stat['low'].values
     open_stat = k_stat['open'].values
     amount_stat = k_stat['amount'].values if 'amount' in k_stat.columns else None
-
-    # 价格 / 流动性 过滤（用 k_stat 排除熊市的均值更贴合常态）
-    if close_stat.mean() < params.min_price:
-        return None
-    if amount_stat is None or amount_stat.mean() < params.min_liquidity_yi * 1e8:
+    if amount_stat is None:
         return None
 
-    # ===== 日期锚定累计指标：走 k_all =====
+    # 日期锚定
     cum_2y = (close_all[-1] / close_all[0] - 1) * 100
-    if cum_2y < params.min_cum_2y_pct or cum_2y > params.max_cum_2y_pct:
-        return None
-
     n_1y_all = min(252, len(close_all))
     cum_1y = (close_all[-1] / close_all[-n_1y_all] - 1) * 100
-    if cum_1y < params.min_cum_1y_pct or cum_1y > params.max_cum_1y_pct:
-        return None
-
     n_60d_all = min(60, len(close_all))
     cum_60d = (close_all[-1] / close_all[-n_60d_all] - 1) * 100
-    if cum_60d < params.min_cum_60d_pct or cum_60d > params.max_cum_60d_pct:
-        return None
 
-    # ===== 30 日滚动：走 k_all，跳过跨熊窗口 =====
+    # 30 日滚动（跳过跨熊窗口）
     close_1y_all = close_all[-n_1y_all:]
     dates_1y_all = k_all['trade_date'].values[-n_1y_all:]
     max_30d_up = 0.0
     max_30d_down = 0.0
     for i in range(30, len(close_1y_all)):
-        if params.exclude_bear:
+        if exclude_bear:
             d_start = dates_1y_all[i - 30]
             d_end = dates_1y_all[i]
-            # 任一端在熊市内 → skip
-            if params.bear_start <= d_start <= params.bear_end:
+            if bear_start <= d_start <= bear_end:
                 continue
-            if params.bear_start <= d_end <= params.bear_end:
+            if bear_start <= d_end <= bear_end:
                 continue
-            # 跨越熊市（前在熊前、后在熊后）→ skip，否则是 6 个月差被算成 30 日
-            if d_start < params.bear_start and d_end > params.bear_end:
+            if d_start < bear_start and d_end > bear_end:
                 continue
         w = (close_1y_all[i] / close_1y_all[i - 30] - 1) * 100
         if w > max_30d_up:
             max_30d_up = w
         if w < max_30d_down:
             max_30d_down = w
-    if max_30d_up > params.max_30d_move_pct or max_30d_down < -params.max_30d_move_pct:
-        return None
 
-    # ===== range_ratio: 走 k_stat（排除熊市的 1 年高低点）=====
+    # range_ratio
     n_1y_stat = min(252, len(k_stat))
     high_1y = high_stat[-n_1y_stat:].max()
     low_1y = low_stat[-n_1y_stat:].min()
     range_ratio = float(high_1y / low_1y)
-    if range_ratio > params.max_range_ratio:
-        return None
 
-    # ===== 波动率/振幅: 走 k_stat =====
+    # 波动率
     daily_ret = np.diff(close_stat) / close_stat[:-1]
     ann_vol = float(np.std(daily_ret) * np.sqrt(243) * 100)
-    if ann_vol < params.min_volatility_pct:
-        return None
 
     amplitude = (high_stat.max() / low_stat.min() - 1) * 100
     daily_amp = float(((high_stat - low_stat) / open_stat).mean() * 100)
@@ -228,6 +230,39 @@ def analyze_symbol(
         avg_price_hfq=round(float(close_stat.mean()), 2),
         osc_score=round(float(osc_score), 3),
     )
+
+
+def passes_filters(c: Candidate, params: ScreenParams) -> bool:
+    """阈值过滤（可快速应用在缓存的 Candidate 列表上）"""
+    if c.avg_price_hfq < params.min_price:
+        return False
+    if c.avg_amount_yi < params.min_liquidity_yi:
+        return False
+    if not (params.min_cum_2y_pct <= c.cum_2y_pct <= params.max_cum_2y_pct):
+        return False
+    if not (params.min_cum_1y_pct <= c.cum_1y_pct <= params.max_cum_1y_pct):
+        return False
+    if not (params.min_cum_60d_pct <= c.cum_60d_pct <= params.max_cum_60d_pct):
+        return False
+    if c.max_30d_up > params.max_30d_move_pct:
+        return False
+    if c.max_30d_down < -params.max_30d_move_pct:
+        return False
+    if c.range_ratio_1y > params.max_range_ratio:
+        return False
+    if c.ann_vol_pct < params.min_volatility_pct:
+        return False
+    return True
+
+
+# 兼容旧 API（stage 老代码）
+def analyze_symbol(symbol: str, name: str, industry: str, params: ScreenParams) -> Optional[Candidate]:
+    c = compute_metrics(symbol, name, industry,
+                        params.start_date, params.end_date,
+                        params.exclude_bear, params.bear_start, params.bear_end)
+    if c is None:
+        return None
+    return c if passes_filters(c, params) else None
 
 
 # ============================================================
@@ -286,40 +321,58 @@ def fetch_real_price(symbol: str, retries: int = 2, sleep: float = 1.0) -> Optio
 
 
 def fetch_real_prices_batch(symbols: list[str]) -> dict[str, Optional[float]]:
-    """批量拉实时价：一次 stock_zh_a_spot_em 调用拿全市场，内存查表。"""
+    """批量拉实时价：直接用底层 _get_em_df/_get_sina_df 获取全市场 df，
+    一次 .set_index 后 O(1) 查表（Review M4 修复：避免 N 次 pandas filter）。"""
     import logging
     logger = logging.getLogger(__name__)
     out: dict[str, Optional[float]] = {s: None for s in symbols}
     if not symbols:
         return out
+
     try:
-        from src.market_data.fundamental_data import FundamentalDataService
-        svc = FundamentalDataService()
-        # 预热一次（首次 N 秒拉全市场）
-        _ = svc.get_stock_quote(symbol=symbols[0])
-        for sym in symbols:
-            try:
-                quote_list = svc.get_stock_quote(symbol=sym)
-                if quote_list:
-                    price = _extract_price(quote_list[0])
-                    if price:
+        from src.market_data.fundamental_data import _get_em_df, _get_sina_df
+        df = _get_em_df()
+        if df is None or df.empty:
+            df = _get_sina_df()
+        if df is None or df.empty:
+            logger.warning("[grid_screener] 全市场行情拉取失败")
+            return out
+
+        # 建立 symbol → 最新价 的 dict。
+        # 新浪代码带前缀 (sh/sz/bj)，东财是纯 6 位 → 两边都去前缀后匹配
+        if '代码' in df.columns and '最新价' in df.columns:
+            def _strip_prefix(s: str) -> str:
+                s = str(s)
+                return s[2:] if len(s) > 6 and s[:2].lower() in ('sh', 'sz', 'bj') else s
+
+            codes = df['代码'].astype(str).map(_strip_prefix)
+            price_map = dict(zip(codes, df['最新价']))
+            for sym in symbols:
+                v = price_map.get(sym)
+                if v is None:
+                    continue
+                try:
+                    price = float(v)
+                    if price > 0:
                         out[sym] = price
-            except Exception as e:
-                logger.warning(f"[grid_screener] 批量查 {sym} 失败: {e}")
+                except (ValueError, TypeError):
+                    pass
     except Exception as e:
         logger.warning(f"[grid_screener] 批量实时价获取失败: {e}")
     return out
 
 
 def feasibility_for(price: Optional[float], capital: float,
-                    base_hold_pct: float, share_pct: float) -> dict:
+                    base_hold_pct: float, share_pct: float,
+                    symbol: str = '') -> dict:
     if price is None or price <= 0:
         return {'lot_yuan': None, 'base_lots': None, 'ammo_grids': None, 'feasibility': 'price_unknown'}
-    lot_yuan = price * LOT_SIZE
+    unit = lot_size_for(symbol)
+    lot_yuan = price * unit
     base_lots = int((capital * base_hold_pct) // lot_yuan)
     ammo = capital * (1 - base_hold_pct)
     avg_grid_price = price * 0.90
-    grids = int(ammo // (avg_grid_price * LOT_SIZE))
+    grids = int(ammo // (avg_grid_price * unit))
     if base_lots >= 3 and grids >= 5:
         fe = 'good'
     elif grids >= 2:
@@ -337,17 +390,15 @@ def feasibility_for(price: Optional[float], capital: float,
 # ============================================================
 # 全市场筛选
 # ============================================================
-def screen_candidates(
-    params: Optional[ScreenParams] = None,
-    top_n: int = 30,
-    fetch_prices: bool = True,
+def compute_all_metrics(
+    start_date: str,
+    end_date: str,
+    exclude_bear: bool,
+    bear_start: str,
+    bear_end: str,
     progress_callback=None,
 ) -> list[Candidate]:
-    """
-    全市场扫一遍，返回按 osc_score 降序的 top_n 候选。
-    fetch_prices=True 时为 top_n 候选现拉不复权实时价（约 1-5 分钟）。
-    """
-    p = params or ScreenParams()
+    """全市场扫一遍，计算每股指标（不应用阈值）。可被不同参数组合复用（Review M2）。"""
     stocks = loaders.load_stock_list()
     industry_df = loaders.load_stock_industry()
     industry_map = dict(zip(
@@ -355,20 +406,48 @@ def screen_candidates(
         industry_df['industry'].fillna('').astype(str),
     ))
 
-    candidates: list[Candidate] = []
+    out: list[Candidate] = []
     total = len(stocks)
     for i, row in enumerate(stocks.itertuples(index=False)):
         sym = str(row.symbol)
-        name = row.name
-        if 'ST' in name or '*' in name:
+        name = row.name or ''
+        if not is_tradable_name(name):
             continue
         industry = industry_map.get(sym, '')
-        c = analyze_symbol(sym, name, industry, p)
+        c = compute_metrics(sym, name, industry,
+                            start_date, end_date,
+                            exclude_bear, bear_start, bear_end)
         if c is not None:
-            candidates.append(c)
+            out.append(c)
         if progress_callback and (i + 1) % 500 == 0:
-            progress_callback(i + 1, total, len(candidates))
+            progress_callback(i + 1, total, len(out))
+    return out
 
+
+def screen_candidates(
+    params: Optional[ScreenParams] = None,
+    top_n: int = 30,
+    fetch_prices: bool = True,
+    progress_callback=None,
+    precomputed_metrics: Optional[list[Candidate]] = None,
+) -> list[Candidate]:
+    """
+    全市场扫一遍，返回按 osc_score 降序的 top_n 候选。
+    precomputed_metrics 传入时直接复用（避免重扫 5000 股，Review M2）。
+    fetch_prices=True 时为 top_n 候选批量拉实时价（秒级）。
+    """
+    p = params or ScreenParams()
+
+    if precomputed_metrics is not None:
+        all_metrics = precomputed_metrics
+    else:
+        all_metrics = compute_all_metrics(
+            p.start_date, p.end_date,
+            p.exclude_bear, p.bear_start, p.bear_end,
+            progress_callback=progress_callback,
+        )
+
+    candidates = [c for c in all_metrics if passes_filters(c, p)]
     candidates.sort(key=lambda c: c.osc_score, reverse=True)
     top = candidates[:top_n]
 
@@ -378,7 +457,7 @@ def screen_candidates(
         for c in top:
             price = prices.get(c.symbol)
             c.real_price = price
-            fe = feasibility_for(price, p.capital, p.base_hold_pct, p.share_pct)
+            fe = feasibility_for(price, p.capital, p.base_hold_pct, p.share_pct, symbol=c.symbol)
             c.lot_yuan = fe['lot_yuan']
             c.base_lots = fe['base_lots']
             c.ammo_grids = fe['ammo_grids']
@@ -440,15 +519,18 @@ def generate_grid_params(
     lower_price = base_price * (1 - lower_pct)
     upper_price = base_price * (1 + upper_pct)
 
+    # 科创板起买 200 股
+    unit = lot_size_for(symbol)
+
     # 每笔建议股数：低价股必须大笔否则佣金吃掉利润
     # 规则：单笔金额 >= 1000 元确保覆盖最低佣金
     min_amount = 1000.0
-    lots = max(1, int(np.ceil(min_amount / (base_price * LOT_SIZE))))
-    shares_per_order = lots * LOT_SIZE
+    lots = max(1, int(np.ceil(min_amount / (base_price * unit))))
+    shares_per_order = lots * unit
 
     # 底仓
     base_hold_cash = capital * base_hold_pct
-    base_shares = int(base_hold_cash // (base_price * LOT_SIZE)) * LOT_SIZE
+    base_shares = int(base_hold_cash // (base_price * unit)) * unit
 
     # 最大持仓（底仓 + 弹药能买的）
     ammo_cash = capital - base_shares * base_price

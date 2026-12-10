@@ -54,7 +54,8 @@
           </div>
           <div class="flex items-end gap-2">
             <Button @click="handleSearch(false)" :disabled="loading" class="flex-1" size="lg">
-              <Search class="w-4 h-4 mr-1" />
+              <Loader2 v-if="loading" class="w-4 h-4 mr-1 animate-spin" />
+              <Search v-else class="w-4 h-4 mr-1" />
               {{ loading ? '筛选中...' : '开始筛选' }}
             </Button>
             <Button
@@ -64,7 +65,7 @@
               size="lg"
               title="强制重算（不用缓存）"
             >
-              <RefreshCw class="w-4 h-4" />
+              <RefreshCw class="w-4 h-4" :class="loading && 'animate-spin'" />
             </Button>
           </div>
         </div>
@@ -253,7 +254,7 @@
 
 <script setup>
 import { ref, reactive, computed, watch } from 'vue'
-import { Search, RefreshCw, Clock, AlertTriangle } from 'lucide-vue-next'
+import { Search, RefreshCw, Clock, AlertTriangle, Loader2 } from 'lucide-vue-next'
 import Card from '@/components/ui/card.vue'
 import Button from '@/components/ui/button.vue'
 import Label from '@/components/ui/label.vue'

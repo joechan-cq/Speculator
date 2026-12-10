@@ -16,7 +16,7 @@ export function getCandidates(params) {
     url: '/grid-screener/candidates',
     method: 'get',
     params,
-    timeout: 300000, // 5 分钟（筛选 + 拉价可能很慢）
+    timeout: 200000, // 200s，后端 180s 超时 + 20s buffer
   })
 }
 
