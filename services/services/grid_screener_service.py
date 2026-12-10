@@ -42,11 +42,12 @@ class GridScreenerService:
 
     def _metrics_key(self, params: ScreenParams) -> str:
         """原始指标 key：只用"影响指标计算"的参数
-        （排除熊市 + daily_amp_threshold_pct 会影响指标值）"""
+        （排除熊市 + daily_amp_threshold + 公告过滤 会影响候选集）"""
         return (
             f"{params.start_date}:{params.end_date}:{int(params.exclude_bear)}:"
             f"{params.bear_start}:{params.bear_end}:"
-            f"{float(params.daily_amp_threshold_pct):.2f}"
+            f"{float(params.daily_amp_threshold_pct):.2f}:"
+            f"{int(params.exclude_announcement_risk)}"
         )
 
     def _result_key(self, params: ScreenParams, top_n: int, fetch_prices: bool) -> str:
@@ -85,6 +86,7 @@ class GridScreenerService:
                     params.start_date, params.end_date,
                     params.exclude_bear, params.bear_start, params.bear_end,
                     daily_amp_threshold_pct=params.daily_amp_threshold_pct,
+                    exclude_announcement_risk=params.exclude_announcement_risk,
                 )
 
             metrics = await asyncio.wait_for(
@@ -103,6 +105,7 @@ class GridScreenerService:
         max_30d_move: float = 20.0,
         daily_amp_threshold_pct: float = 2.0,
         min_daily_amp_hit_ratio: float = 0.40,
+        exclude_announcement_risk: bool = True,
         top_n: int = 30,
         force_refresh: bool = False,
         fetch_prices: bool = True,
@@ -114,6 +117,7 @@ class GridScreenerService:
             max_30d_move_pct=max_30d_move,
             daily_amp_threshold_pct=daily_amp_threshold_pct,
             min_daily_amp_hit_ratio=min_daily_amp_hit_ratio,
+            exclude_announcement_risk=exclude_announcement_risk,
         )
         rkey = self._result_key(params, top_n, fetch_prices)
 

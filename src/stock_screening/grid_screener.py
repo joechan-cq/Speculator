@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 
 from src.backtest import loaders
+from src.stock_screening.announcement_filter import build_risk_map, is_blocked
 
 # ============================================================
 # 默认参数（可被调用者覆盖）
@@ -97,6 +98,7 @@ class ScreenParams:
     max_range_ratio: float = DEFAULT_MAX_RANGE_RATIO
     daily_amp_threshold_pct: float = DEFAULT_DAILY_AMP_THRESHOLD_PCT
     min_daily_amp_hit_ratio: float = DEFAULT_MIN_DAILY_AMP_HIT_RATIO
+    exclude_announcement_risk: bool = True       # 公告反向过滤：剔除近期有重大事件的股票
 
     capital: float = 30_000.0
     base_hold_pct: float = 0.40
@@ -425,12 +427,16 @@ def compute_all_metrics(
     bear_start: str,
     bear_end: str,
     daily_amp_threshold_pct: float = DEFAULT_DAILY_AMP_THRESHOLD_PCT,
+    exclude_announcement_risk: bool = True,
     progress_callback=None,
 ) -> list[Candidate]:
     """全市场扫一遍，计算每股指标（不应用阈值）。可被不同参数组合复用（Review M2）。
 
     daily_amp_threshold_pct 影响 hit_ratio 计算，所以是 compute 时的参数。
     改这个参数需要重算 metrics；改 min_daily_amp_hit_ratio 只需 filter（秒级）。
+
+    exclude_announcement_risk=True 时，一次性构建公告风险 map（~0.5s），
+    匹配到 S/A/B/C 级任一条命中则跳过该股。
     """
     stocks = loaders.load_stock_list()
     industry_df = loaders.load_stock_industry()
@@ -439,12 +445,23 @@ def compute_all_metrics(
         industry_df['industry'].fillna('').astype(str),
     ))
 
+    # 公告风险 map（一次性构建，O(近30天公告数) 关键词匹配）
+    risk_map: dict[str, set[str]] = {}
+    if exclude_announcement_risk:
+        try:
+            risk_map = build_risk_map()
+        except Exception:
+            risk_map = {}
+
     out: list[Candidate] = []
     total = len(stocks)
     for i, row in enumerate(stocks.itertuples(index=False)):
         sym = str(row.symbol)
         name = row.name or ''
         if not is_tradable_name(name):
+            continue
+        # 公告反向过滤
+        if exclude_announcement_risk and is_blocked(risk_map, sym):
             continue
         industry = industry_map.get(sym, '')
         c = compute_metrics(sym, name, industry,

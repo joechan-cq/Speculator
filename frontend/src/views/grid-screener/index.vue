@@ -62,14 +62,25 @@
           </div>
           <div class="space-y-1.5">
             <Label>过滤选项</Label>
-            <div class="flex items-center gap-2 h-9">
-              <input
-                type="checkbox"
-                id="exclude_bear"
-                v-model="form.exclude_bear"
-                class="w-4 h-4 rounded border-input"
-              />
-              <label for="exclude_bear" class="text-sm cursor-pointer select-none">排除熊市期</label>
+            <div class="flex flex-col gap-1.5">
+              <div class="flex items-center gap-2 h-6">
+                <input
+                  type="checkbox"
+                  id="exclude_bear"
+                  v-model="form.exclude_bear"
+                  class="w-4 h-4 rounded border-input"
+                />
+                <label for="exclude_bear" class="text-xs cursor-pointer select-none">排除熊市期</label>
+              </div>
+              <div class="flex items-center gap-2 h-6">
+                <input
+                  type="checkbox"
+                  id="exclude_ann"
+                  v-model="form.exclude_announcement_risk"
+                  class="w-4 h-4 rounded border-input"
+                />
+                <label for="exclude_ann" class="text-xs cursor-pointer select-none" title="剔除近期有减持/业绩预减/立案等重大事件的股票">公告反向过滤</label>
+              </div>
             </div>
           </div>
           <div class="flex items-end gap-2">
@@ -301,6 +312,7 @@ const form = reactive({
   daily_amp_threshold_pct: 2.0,
   min_daily_amp_hit_ratio: 0.40,
   exclude_bear: true,
+  exclude_announcement_risk: true,
 })
 
 const loading = ref(false)
@@ -343,6 +355,7 @@ async function handleSearch(forceRefresh) {
       daily_amp_threshold_pct: form.daily_amp_threshold_pct,
       min_daily_amp_hit_ratio: form.min_daily_amp_hit_ratio,
       exclude_bear: form.exclude_bear,
+      exclude_announcement_risk: form.exclude_announcement_risk,
       force_refresh: forceRefresh,
       fetch_prices: true,
       top_n: 30,
