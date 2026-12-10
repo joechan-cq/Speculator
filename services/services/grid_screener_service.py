@@ -51,9 +51,10 @@ class GridScreenerService:
         )
 
     def _result_key(self, params: ScreenParams, top_n: int, fetch_prices: bool) -> str:
-        """最终结果 key：包含所有阈值 + top_n + 是否拉价"""
+        """最终结果 key：包含所有阈值 + top_n + 是否拉价 + 公告过滤开关"""
         return (
             f"{params.start_date}:{params.end_date}:{int(params.exclude_bear)}:"
+            f"{params.bear_start}:{params.bear_end}:"
             f"{float(params.capital):.1f}:"
             f"{float(params.max_range_ratio):.4f}:"
             f"{float(params.max_30d_move_pct):.2f}:"
@@ -61,6 +62,7 @@ class GridScreenerService:
             f"{float(params.min_cum_60d_pct):.2f}:{float(params.max_cum_60d_pct):.2f}:"
             f"{float(params.daily_amp_threshold_pct):.2f}:"
             f"{float(params.min_daily_amp_hit_ratio):.3f}:"
+            f"{int(params.exclude_announcement_risk)}:"
             f"{int(top_n)}:{int(fetch_prices)}"
         )
 

@@ -445,12 +445,21 @@ def compute_all_metrics(
         industry_df['industry'].fillna('').astype(str),
     ))
 
-    # 公告风险 map（一次性构建，O(近30天公告数) 关键词匹配）
+    # 公告风险 map（一次性构建，O(公告数) 关键词匹配）
     risk_map: dict[str, set[str]] = {}
     if exclude_announcement_risk:
         try:
             risk_map = build_risk_map()
-        except Exception:
+            if not risk_map:
+                import logging
+                logging.getLogger(__name__).warning(
+                    "[grid] 公告 risk_map 为空（DB 缺失或无命中），公告过滤实际未生效"
+                )
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).warning(
+                f"[grid] 构建公告 risk_map 失败: {e}", exc_info=True
+            )
             risk_map = {}
 
     out: list[Candidate] = []
