@@ -22,6 +22,7 @@ from services.api.routes.llm_debug import router as llm_debug_router
 from services.api.routes.daily_reports import router as daily_reports_router
 from services.api.routes.trading import router as trading_router
 from services.api.routes.stock_recommend import router as stock_recommend_router
+from services.api.routes.grid_screener import router as grid_screener_router
 from services.api.routes.notification import router as notification_router
 from services.api.routes.kline import router as kline_router
 from services.api.routes.scheduler import router as scheduler_router
@@ -61,6 +62,7 @@ app.include_router(llm_debug_router, prefix="/api")
 app.include_router(daily_reports_router, prefix="/api")
 app.include_router(trading_router, prefix="/api")
 app.include_router(stock_recommend_router, prefix="/api")
+app.include_router(grid_screener_router, prefix="/api")
 app.include_router(notification_router, prefix="/api")
 app.include_router(kline_router, prefix="/api")
 app.include_router(scheduler_router, prefix="/api")

@@ -44,6 +44,12 @@ const routes = [
         meta: { title: '推荐选股', icon: 'StarFilled' }
       },
       {
+        path: '/grid-screener',
+        name: 'GridScreener',
+        component: () => import('@/views/grid-screener/index.vue'),
+        meta: { title: '网格选股', icon: 'Grid' }
+      },
+      {
         path: '/trading-agent-test',
         name: 'TradingAgentTest',
         component: () => import('@/views/trading-agent-test/index.vue'),

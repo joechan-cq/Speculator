@@ -99,7 +99,9 @@ import {
   Newspaper,
   BarChart3,
   Activity,
-  PlayCircle
+  PlayCircle,
+  Star,
+  Grid3x3
 } from 'lucide-vue-next'
 import axios from 'axios'
 
@@ -134,6 +136,8 @@ const iconMap = {
   DataLine: Database,
   DocumentCopy: ScrollText,
   Newspaper: Newspaper,
+  StarFilled: Star,
+  Grid: Grid3x3,
 }
 
 const getRouteIcon = (iconName) => {
