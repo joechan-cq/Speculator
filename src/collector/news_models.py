@@ -1,7 +1,7 @@
 """
 新闻数据模型
 """
-from datetime import datetime
+from datetime import datetime, date
 from typing import List, Optional, Dict, Any
 import hashlib
 import json
@@ -188,6 +188,8 @@ class NewsItem:
         url = str(row.get('网址', '')).strip()
 
         pub = row.get('公告日期')
+        # akshare 的"公告日期"可能是 str / pandas.Timestamp / datetime.date / datetime.datetime
+        # date 不是 datetime 的子类，isinstance(x, datetime) 对 date 返回 False，必须单独处理
         if isinstance(pub, str):
             try:
                 publish_time = datetime.fromisoformat(pub)
@@ -198,6 +200,13 @@ class NewsItem:
                     publish_time = datetime.now()
         elif isinstance(pub, datetime):
             publish_time = pub
+        elif isinstance(pub, date):
+            publish_time = datetime(pub.year, pub.month, pub.day)
+        elif hasattr(pub, 'to_pydatetime'):  # pandas.Timestamp
+            try:
+                publish_time = pub.to_pydatetime()
+            except Exception:
+                publish_time = datetime.now()
         else:
             publish_time = datetime.now()
 
