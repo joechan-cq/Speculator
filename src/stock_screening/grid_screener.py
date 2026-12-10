@@ -46,6 +46,11 @@ DEFAULT_MIN_VOLATILITY_PCT = 20.0
 DEFAULT_MAX_30D_MOVE_PCT = 20.0
 DEFAULT_MAX_RANGE_RATIO = 1.30
 
+# 日内振幅天数占比：近 30 日中 (high-low)/open >= DAILY_AMP_THRESHOLD 的天数 / 30 >= MIN_HIT_RATIO
+# 这是网格触发频率的真实指标——比均值更严格，排除"几天爆发 + 大量平静日"的股票
+DEFAULT_DAILY_AMP_THRESHOLD_PCT = 2.0    # 日内振幅阈值 2%（匹配常用 grid_pct）
+DEFAULT_MIN_DAILY_AMP_HIT_RATIO = 0.40   # 近 30 日 ≥ 40% 的天数满足（实证可达）
+
 LOT_SIZE = 100
 STAR_LOT_SIZE = 200    # 科创板（68 开头）起买 200 股
 
@@ -90,6 +95,8 @@ class ScreenParams:
     min_volatility_pct: float = DEFAULT_MIN_VOLATILITY_PCT
     max_30d_move_pct: float = DEFAULT_MAX_30D_MOVE_PCT
     max_range_ratio: float = DEFAULT_MAX_RANGE_RATIO
+    daily_amp_threshold_pct: float = DEFAULT_DAILY_AMP_THRESHOLD_PCT
+    min_daily_amp_hit_ratio: float = DEFAULT_MIN_DAILY_AMP_HIT_RATIO
 
     capital: float = 30_000.0
     base_hold_pct: float = 0.40
@@ -113,6 +120,11 @@ class Candidate:
     avg_amount_yi: float
     avg_price_hfq: float
     osc_score: float
+    # 近 30 日有多少比例的交易日满足 (high-low)/open >= threshold
+    # 这是网格触发频率的核心指标（比日均振幅均值更严格）
+    daily_amp_hit_ratio_30d: float = 0.0
+    # 近 30 日日均振幅（均值，供参考）
+    daily_amp_mean_30d: float = 0.0
     # 实时价字段（可能为空）
     real_price: Optional[float] = None
     lot_yuan: Optional[float] = None
@@ -136,6 +148,7 @@ def compute_metrics(
     exclude_bear: bool,
     bear_start: str,
     bear_end: str,
+    daily_amp_threshold_pct: float = DEFAULT_DAILY_AMP_THRESHOLD_PCT,
 ) -> Optional[Candidate]:
     """只计算各档指标，不应用阈值过滤。可缓存复用（Review M2 修复）。
 
@@ -211,6 +224,15 @@ def compute_metrics(
 
     amplitude = (high_stat.max() / low_stat.min() - 1) * 100
     daily_amp = float(((high_stat - low_stat) / open_stat).mean() * 100)
+
+    # 近 30 日日内振幅 hit_ratio：评估"每天都能触发"的能力
+    # 用 k_all 最近 30 日（含熊市后），反映"当前可执行性"
+    n_30d_recent = min(30, len(k_all))
+    recent = k_all.tail(n_30d_recent)
+    recent_amp_pct = ((recent['high'].values - recent['low'].values) / recent['open'].values) * 100
+    daily_amp_mean_30d = float(recent_amp_pct.mean())
+    daily_amp_hit_ratio_30d = float((recent_amp_pct >= daily_amp_threshold_pct).mean())
+
     osc_score = ann_vol / (1 + abs(cum_2y))
 
     return Candidate(
@@ -229,6 +251,8 @@ def compute_metrics(
         avg_amount_yi=round(float(amount_stat.mean() / 1e8), 2),
         avg_price_hfq=round(float(close_stat.mean()), 2),
         osc_score=round(float(osc_score), 3),
+        daily_amp_hit_ratio_30d=round(daily_amp_hit_ratio_30d, 3),
+        daily_amp_mean_30d=round(daily_amp_mean_30d, 2),
     )
 
 
@@ -251,6 +275,10 @@ def passes_filters(c: Candidate, params: ScreenParams) -> bool:
     if c.range_ratio_1y > params.max_range_ratio:
         return False
     if c.ann_vol_pct < params.min_volatility_pct:
+        return False
+    # 新增：日内振幅命中率 ≥ 最低要求
+    # （hit_ratio 已基于 params.daily_amp_threshold_pct 在 compute_metrics 阶段算好）
+    if c.daily_amp_hit_ratio_30d < params.min_daily_amp_hit_ratio:
         return False
     return True
 
@@ -396,9 +424,14 @@ def compute_all_metrics(
     exclude_bear: bool,
     bear_start: str,
     bear_end: str,
+    daily_amp_threshold_pct: float = DEFAULT_DAILY_AMP_THRESHOLD_PCT,
     progress_callback=None,
 ) -> list[Candidate]:
-    """全市场扫一遍，计算每股指标（不应用阈值）。可被不同参数组合复用（Review M2）。"""
+    """全市场扫一遍，计算每股指标（不应用阈值）。可被不同参数组合复用（Review M2）。
+
+    daily_amp_threshold_pct 影响 hit_ratio 计算，所以是 compute 时的参数。
+    改这个参数需要重算 metrics；改 min_daily_amp_hit_ratio 只需 filter（秒级）。
+    """
     stocks = loaders.load_stock_list()
     industry_df = loaders.load_stock_industry()
     industry_map = dict(zip(
@@ -416,7 +449,8 @@ def compute_all_metrics(
         industry = industry_map.get(sym, '')
         c = compute_metrics(sym, name, industry,
                             start_date, end_date,
-                            exclude_bear, bear_start, bear_end)
+                            exclude_bear, bear_start, bear_end,
+                            daily_amp_threshold_pct=daily_amp_threshold_pct)
         if c is not None:
             out.append(c)
         if progress_callback and (i + 1) % 500 == 0:

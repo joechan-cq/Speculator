@@ -9,7 +9,7 @@
     <!-- Input form -->
     <Card>
       <div class="p-4">
-        <div class="grid grid-cols-1 sm:grid-cols-5 gap-4 items-end">
+        <div class="grid grid-cols-1 sm:grid-cols-4 lg:grid-cols-7 gap-4 items-end">
           <div class="space-y-1.5">
             <Label>资金规模（元）</Label>
             <input
@@ -41,6 +41,26 @@
             <div class="text-xs text-muted-foreground">任何 30 日窗口不得超出此幅度</div>
           </div>
           <div class="space-y-1.5">
+            <Label>日内振幅阈值（%）</Label>
+            <input
+              type="number"
+              v-model.number="form.daily_amp_threshold_pct"
+              min="1" max="10" step="0.5"
+              class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+            <div class="text-xs text-muted-foreground">每日 (高-低)/开盘 ≥ 此值视为"够波动"</div>
+          </div>
+          <div class="space-y-1.5">
+            <Label>振幅命中率下限</Label>
+            <input
+              type="number"
+              v-model.number="form.min_daily_amp_hit_ratio"
+              min="0" max="1" step="0.05"
+              class="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+            <div class="text-xs text-muted-foreground">近 30 日有多少比例的日子满足阈值</div>
+          </div>
+          <div class="space-y-1.5">
             <Label>过滤选项</Label>
             <div class="flex items-center gap-2 h-9">
               <input
@@ -49,7 +69,7 @@
                 v-model="form.exclude_bear"
                 class="w-4 h-4 rounded border-input"
               />
-              <label for="exclude_bear" class="text-sm cursor-pointer select-none">排除熊市期（2026-06~10）</label>
+              <label for="exclude_bear" class="text-sm cursor-pointer select-none">排除熊市期</label>
             </div>
           </div>
           <div class="flex items-end gap-2">
@@ -97,7 +117,8 @@
               <th class="px-3 py-2 text-right">60D</th>
               <th class="px-3 py-2 text-right">30D ±</th>
               <th class="px-3 py-2 text-right">range</th>
-              <th class="px-3 py-2 text-right">日均振幅</th>
+              <th class="px-3 py-2 text-right" title="近30日日均振幅">振幅均值</th>
+              <th class="px-3 py-2 text-right" title="近30日有多少比例的日子满足阈值">命中率</th>
               <th class="px-3 py-2 text-right">成交(亿)</th>
               <th class="px-3 py-2 text-right">得分</th>
               <th class="px-3 py-2 text-center">操作</th>
@@ -139,7 +160,10 @@
                 +{{ c.max_30d_up.toFixed(1) }}/{{ c.max_30d_down.toFixed(1) }}
               </td>
               <td class="px-3 py-2 text-right font-mono text-xs">{{ c.range_ratio_1y.toFixed(3) }}</td>
-              <td class="px-3 py-2 text-right font-mono text-xs">{{ c.daily_amp_pct.toFixed(2) }}%</td>
+              <td class="px-3 py-2 text-right font-mono text-xs">{{ (c.daily_amp_mean_30d ?? 0).toFixed(2) }}%</td>
+              <td class="px-3 py-2 text-right font-mono text-xs" :class="hitRatioClass(c.daily_amp_hit_ratio_30d)">
+                {{ ((c.daily_amp_hit_ratio_30d ?? 0) * 100).toFixed(0) }}%
+              </td>
               <td class="px-3 py-2 text-right font-mono text-xs">{{ c.avg_amount_yi.toFixed(2) }}</td>
               <td class="px-3 py-2 text-right font-mono text-xs">{{ c.osc_score.toFixed(2) }}</td>
               <td class="px-3 py-2 text-center">
@@ -274,6 +298,8 @@ const form = reactive({
   capital: 30000,
   max_range_ratio: 1.30,
   max_30d_move: 20,
+  daily_amp_threshold_pct: 2.0,
+  min_daily_amp_hit_ratio: 0.40,
   exclude_bear: true,
 })
 
@@ -314,6 +340,8 @@ async function handleSearch(forceRefresh) {
       capital: form.capital,
       max_range_ratio: form.max_range_ratio,
       max_30d_move: form.max_30d_move,
+      daily_amp_threshold_pct: form.daily_amp_threshold_pct,
+      min_daily_amp_hit_ratio: form.min_daily_amp_hit_ratio,
       exclude_bear: form.exclude_bear,
       force_refresh: forceRefresh,
       fetch_prices: true,
@@ -372,6 +400,14 @@ function pctClass(v) {
   if (v > 0) return 'text-green-600'
   if (v < 0) return 'text-red-500'
   return ''
+}
+
+function hitRatioClass(r) {
+  if (r === null || r === undefined) return ''
+  if (r >= 0.7) return 'text-green-600 font-medium'
+  if (r >= 0.5) return 'text-green-500'
+  if (r >= 0.3) return 'text-yellow-500'
+  return 'text-muted-foreground'
 }
 
 function feasibilityVariant(f) {

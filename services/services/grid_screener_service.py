@@ -41,10 +41,12 @@ class GridScreenerService:
         self._result_lock = asyncio.Lock()
 
     def _metrics_key(self, params: ScreenParams) -> str:
-        """原始指标 key：只用"影响数据计算"的参数（排除熊市会影响指标值）"""
+        """原始指标 key：只用"影响指标计算"的参数
+        （排除熊市 + daily_amp_threshold_pct 会影响指标值）"""
         return (
             f"{params.start_date}:{params.end_date}:{int(params.exclude_bear)}:"
-            f"{params.bear_start}:{params.bear_end}"
+            f"{params.bear_start}:{params.bear_end}:"
+            f"{float(params.daily_amp_threshold_pct):.2f}"
         )
 
     def _result_key(self, params: ScreenParams, top_n: int, fetch_prices: bool) -> str:
@@ -56,6 +58,8 @@ class GridScreenerService:
             f"{float(params.max_30d_move_pct):.2f}:"
             f"{float(params.min_cum_1y_pct):.2f}:{float(params.max_cum_1y_pct):.2f}:"
             f"{float(params.min_cum_60d_pct):.2f}:{float(params.max_cum_60d_pct):.2f}:"
+            f"{float(params.daily_amp_threshold_pct):.2f}:"
+            f"{float(params.min_daily_amp_hit_ratio):.3f}:"
             f"{int(top_n)}:{int(fetch_prices)}"
         )
 
@@ -80,6 +84,7 @@ class GridScreenerService:
                 return compute_all_metrics(
                     params.start_date, params.end_date,
                     params.exclude_bear, params.bear_start, params.bear_end,
+                    daily_amp_threshold_pct=params.daily_amp_threshold_pct,
                 )
 
             metrics = await asyncio.wait_for(
@@ -96,6 +101,8 @@ class GridScreenerService:
         exclude_bear: bool = True,
         max_range_ratio: float = 1.30,
         max_30d_move: float = 20.0,
+        daily_amp_threshold_pct: float = 2.0,
+        min_daily_amp_hit_ratio: float = 0.40,
         top_n: int = 30,
         force_refresh: bool = False,
         fetch_prices: bool = True,
@@ -105,6 +112,8 @@ class GridScreenerService:
             exclude_bear=exclude_bear,
             max_range_ratio=max_range_ratio,
             max_30d_move_pct=max_30d_move,
+            daily_amp_threshold_pct=daily_amp_threshold_pct,
+            min_daily_amp_hit_ratio=min_daily_amp_hit_ratio,
         )
         rkey = self._result_key(params, top_n, fetch_prices)
 
