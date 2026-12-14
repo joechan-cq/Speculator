@@ -8,8 +8,8 @@
 
     <!-- Input form -->
     <Card>
-      <div class="p-4">
-        <div class="grid grid-cols-1 sm:grid-cols-4 lg:grid-cols-7 gap-4 items-end">
+      <div class="p-4 space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 items-end">
           <div class="space-y-1.5">
             <Label>资金规模（元）</Label>
             <input
@@ -83,22 +83,23 @@
               </div>
             </div>
           </div>
-          <div class="flex items-end gap-2">
-            <Button @click="handleSearch(false)" :disabled="loading" class="flex-1" size="lg">
-              <Loader2 v-if="loading" class="w-4 h-4 mr-1 animate-spin" />
-              <Search v-else class="w-4 h-4 mr-1" />
-              {{ loading ? '筛选中...' : '开始筛选' }}
-            </Button>
-            <Button
-              @click="handleSearch(true)"
-              :disabled="loading"
-              variant="outline"
-              size="lg"
-              title="强制重算（不用缓存）"
-            >
-              <RefreshCw class="w-4 h-4" :class="loading && 'animate-spin'" />
-            </Button>
-          </div>
+        </div>
+        <!-- Buttons in their own row, right aligned -->
+        <div class="flex justify-end gap-2 border-t pt-3">
+          <Button
+            @click="handleSearch(true)"
+            :disabled="loading"
+            variant="outline"
+            size="lg"
+            title="强制重算（不用缓存）"
+          >
+            <RefreshCw class="w-4 h-4" :class="loading && 'animate-spin'" />
+          </Button>
+          <Button @click="handleSearch(false)" :disabled="loading" size="lg" class="min-w-[160px]">
+            <Loader2 v-if="loading" class="w-4 h-4 mr-1 animate-spin" />
+            <Search v-else class="w-4 h-4 mr-1" />
+            {{ loading ? '筛选中...' : '开始筛选' }}
+          </Button>
         </div>
       </div>
     </Card>

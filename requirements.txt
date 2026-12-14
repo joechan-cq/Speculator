@@ -30,6 +30,7 @@ pyarrow>=15.0.0  # parquet 读写（回测数据仓）
 # 后续模块依赖（预留）
 # requests 不指定版本，让 pip 自动解析兼容版本
 sqlalchemy>=2.0.0 # 数据库 ORM
+alembic>=1.13 # 数据库 schema 迁移
 
 # 配置管理
 PyYAML>=6.0

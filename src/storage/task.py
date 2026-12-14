@@ -10,7 +10,7 @@
 6. DailyReportLog - 日报执行日志
 7. News - 新闻数据表
 """
-from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Float, JSON, ForeignKey
+from sqlalchemy import Column, Integer, String, Boolean, DateTime, Text, Float, JSON, ForeignKey, Index
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 from src.storage.base import Base
@@ -19,7 +19,14 @@ from src.storage.base import Base
 class News(Base):
     """新闻数据表"""
     __tablename__ = 'news'
-    
+    __table_args__ = (
+        Index('idx_news_type', 'news_type'),
+        Index('idx_target_code', 'target_code'),
+        Index('idx_publish_time', 'publish_time'),
+        Index('idx_news_category_importance_publish', 'news_category', 'importance_level', 'publish_time'),
+        Index('idx_news_announcement_type', 'announcement_type'),
+    )
+
     id = Column(Integer, primary_key=True, autoincrement=True)
     
     # 新闻基本信息
@@ -44,8 +51,8 @@ class News(Base):
 
     # 公告专用字段（news_category='announcement' 时使用）
     announcement_type = Column(String(50), comment='公告细分类型（如"业绩预告"/"回购进展情况"）')
-    importance_level = Column(Integer, default=1, comment='规则重要性档位：1=低/2=中/3=高（与 importance_score 物理分开）')
-    news_category = Column(String(20), default='regular', comment='大类：regular(新闻)/announcement(公告)')
+    importance_level = Column(Integer, default=1, server_default='1', comment='规则重要性档位：1=低/2=中/3=高（与 importance_score 物理分开）')
+    news_category = Column(String(20), default='regular', server_default='regular', comment='大类：regular(新闻)/announcement(公告)')
     
     # 系统字段
     created_at = Column(DateTime, server_default=func.now(), comment='入库时间')

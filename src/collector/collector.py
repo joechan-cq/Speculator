@@ -37,8 +37,7 @@ class NewsCollector:
         logger.debug(f"初始化新闻采集器，数据库路径：{db_path}")
         self.db = Database(db_path)
         self.storage = NewsStorage(self.db)
-        self.storage.init()  # 初始化表结构
-        logger.debug("数据库表结构初始化完成")
+        # 表结构由启动时的 SystemInitializer.init_database() 建表 + Alembic 迁移统一管理
     
     def collect_stock_news(self, stock_code: str, stock_name: str = '') -> dict:
         """

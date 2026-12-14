@@ -25,13 +25,6 @@ class NewsStorage:
         logger.debug("初始化 NewsStorage")
         self.db = db
     
-    def init(self):
-        """初始化数据库表"""
-        from src.storage import get_schema
-        logger.debug("初始化数据库表结构")
-        self.db.init_schema(get_schema())
-        logger.debug("数据库表结构初始化完成")
-    
     def insert_news(self, news_list: List[NewsItem]) -> dict:
         """
         插入新闻数据（使用 SQLAlchemy ORM）

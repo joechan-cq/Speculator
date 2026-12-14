@@ -11,11 +11,76 @@
 
 这个模块属于 src 层，负责对底层资源进行初始化
 """
+import os
+from pathlib import Path
+
+from sqlalchemy import inspect
+
 from src.storage.sqlalchemy_db import get_database
 from src.monitor.logger import services_logger
 from config import get_config
 
 config = get_config()
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent
+_ALEMBIC_INI = _PROJECT_ROOT / "alembic.ini"
+# 项目的基线 revision id——既有 DB 首次引入 Alembic 时 stamp 到这里，
+# 再 upgrade head，所有 post-baseline 的 revision 都会跑一遍（migration 需幂等）。
+_BASELINE_REVISION = "70bd8532560f"
+
+
+def _run_alembic_upgrade(db, db_label: str = "") -> None:
+    """
+    自动管理 schema 版本：
+    - DB 没有 alembic_version 表、但已有业务表 → 视为"引入 Alembic 之前的既有库"，
+      stamp 到 baseline 然后 upgrade head，补齐 baseline 后的所有迁移。
+      要求：所有 revision 的 upgrade 都是幂等的（列已存在则跳过），这样对
+      "已跟上 head"的 DB 和"仍落后"的 DB 都能安全运行。
+    - DB 有 alembic_version 表 → upgrade head。
+    - 全新 DB（没有任何业务表）→ create_all 已建完表，stamp head。
+
+    项目里 speculator.db 和 app.db 共用同一套 ORM metadata（历史遗留），
+    两个库都需要跑一次迁移。通过 attributes["db_url_override"] 切换目标库。
+
+    失败行为：
+    - 默认记录 ERROR + traceback，不中断启动（避免 schema 问题让整个服务起不来）
+    - 设环境变量 ALEMBIC_FAIL_FAST=1 时，迁移失败 raise 出去让 systemd/docker 感知
+    """
+    prefix = f"[alembic:{db_label or db.db_path.name}]"
+    try:
+        from alembic import command
+        from alembic.config import Config as AlembicConfig
+
+        alembic_cfg = AlembicConfig(str(_ALEMBIC_INI))
+        alembic_cfg.attributes["db_url_override"] = f"sqlite:///{db.db_path}"
+
+        inspector = inspect(db.engine)
+        existing_tables = set(inspector.get_table_names())
+        has_version_table = 'alembic_version' in existing_tables
+        has_business_tables = any(t != 'alembic_version' for t in existing_tables)
+
+        if not has_version_table:
+            if has_business_tables:
+                services_logger.info(f"{prefix} 既有 DB 无版本标记，stamp baseline → upgrade head")
+                command.stamp(alembic_cfg, _BASELINE_REVISION)
+                command.upgrade(alembic_cfg, "head")
+            else:
+                services_logger.info(f"{prefix} 全新 DB，stamp 到 head")
+                command.stamp(alembic_cfg, "head")
+        else:
+            services_logger.info(f"{prefix} 执行 upgrade head")
+            command.upgrade(alembic_cfg, "head")
+
+        services_logger.info(f"✓ {prefix} 迁移检查完成")
+    except Exception as e:
+        services_logger.error(
+            f"{prefix} !!! SCHEMA MIGRATION FAILED !!! service may hit column-not-found "
+            f"errors at runtime. error: {e}"
+        )
+        import traceback
+        traceback.print_exc()
+        if os.getenv("ALEMBIC_FAIL_FAST") == "1":
+            raise
 
 
 class SystemInitializer:
@@ -38,11 +103,13 @@ class SystemInitializer:
             # 初始化主数据库（speculator.db）
             db = get_database(config.database.path)
             db.init_tables()
+            _run_alembic_upgrade(db, "speculator")
 
             # 初始化 app.db（agent session log 使用的数据库）
             app_db = get_database()
             app_db.init_tables()
-            
+            _run_alembic_upgrade(app_db, "app")
+
             services_logger.info("✓ 数据库表初始化完成")
             services_logger.debug(f"数据库路径：{config.database.path}")
             
@@ -72,15 +139,17 @@ class SystemInitializer:
             from src.storage.task import SentimentTaskConfig, SentimentTaskLog, CollectorTaskConfig, DailyReportConfig, DailyReport, DailyReportLog
             from src.storage.agent_session import AgentSessionLog, AgentSessionEvent  # noqa: F401
             
-            # 初始化表结构
+            # 初始化表结构 + 跑 Alembic
             task_db.init_tables()
-            
+            _run_alembic_upgrade(task_db, "speculator(task)")
+
             # 初始化默认日报配置（如果不存在）
             SystemInitializer.init_daily_report_config(task_db)
-            
+
             services_logger.info("✓ 任务数据库表初始化完成")
-            
-            task_db.close()
+
+            # 注意：get_database 是按 path 缓存的单例，不能 close
+            # （close 后同 path 的下次获取还是拿到这个被 close 的实例）
             return True
             
         except Exception as e:
