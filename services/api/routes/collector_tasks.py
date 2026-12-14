@@ -19,7 +19,7 @@ router = APIRouter(prefix="/collector-tasks", tags=["采集任务管理"])
 class TaskCreateRequest(BaseModel):
     """创建任务请求"""
     name: str = Field(..., description="任务名称", min_length=1, max_length=100)
-    task_type: str = Field(..., description="任务类型：stock/sector/market")
+    task_type: str = Field(..., description="任务类型：stock/sector/market/announcement")
     description: Optional[str] = Field(None, description="任务描述", max_length=500)
     target_code: Optional[str] = Field(None, description="目标代码（股票代码/板块名称）")
     target_name: Optional[str] = Field(None, description="目标名称")
@@ -109,6 +109,10 @@ async def create_task(request: TaskCreateRequest):
         # 市场任务不需要额外参数
         request.target_code = 'all'
         request.target_name = '市场'
+    elif request.task_type == 'announcement':
+        # 交易所公告任务：全市场扫一遍当日公告，不需要额外参数
+        request.target_code = 'all'
+        request.target_name = '交易所公告'
     
     # 计算下次执行时间
     next_run = None

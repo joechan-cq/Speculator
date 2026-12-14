@@ -112,7 +112,6 @@ class CollectorTask(BaseTask):
                     raise ValueError("个股采集需要指定目标代码")
                 result = collector.collect_stock_news(stock_code=self.target_code)
                 results['eastmoney'] = result
-            
             # 更新统计信息
             self._update_stats(results)
             

@@ -184,6 +184,7 @@
                 <option value="stock">个股新闻</option>
                 <option value="sector">板块新闻</option>
                 <option value="market">市场新闻</option>
+                <option value="announcement">交易所公告</option>
               </Select>
             </div>
           </div>
@@ -472,8 +473,8 @@ const deleteTask = async (row) => {
   }
 }
 
-const getTypeLabel = (type) => ({ stock: '个股', sector: '板块', market: '市场' }[type] || type)
-const getTypeVariant = (type) => ({ stock: 'default', sector: 'success', market: 'warning' }[type] || 'secondary')
+const getTypeLabel = (type) => ({ stock: '个股', sector: '板块', market: '市场', announcement: '公告' }[type] || type)
+const getTypeVariant = (type) => ({ stock: 'default', sector: 'success', market: 'warning', announcement: 'destructive' }[type] || 'secondary')
 const getStatusVariant = (row) => { if (!row.enabled) return 'secondary'; if (row.is_running) return 'success'; return 'warning' }
 const getStatusLabel = (row) => { if (!row.enabled) return '已禁用'; if (row.is_running) return '运行中'; return '等待中' }
 const formatDateTime = (isoString) => { if (!isoString) return '从未'; const d = new Date(isoString); return d.toLocaleString('zh-CN') }

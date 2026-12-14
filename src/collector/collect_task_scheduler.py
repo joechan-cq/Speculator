@@ -152,6 +152,73 @@ def execute_sector_task(self, task_id: int, sector_name: str):
 
 
 @shared_task(bind=True, max_retries=3)
+def execute_announcement_task(self, task_id: int, date: str = ''):
+    """
+    执行交易所公告采集任务（全市场扫一遍当日公告）
+
+    Args:
+        task_id: 任务配置 ID
+        date: 公告日期 YYYYMMDD，空则取今天
+    """
+    try:
+        if not date:
+            date = datetime.now().strftime('%Y%m%d')
+
+        logger.debug(f"开始执行公告采集任务：{task_id} - date={date}")
+
+        with TaskConfigService() as service:
+            task_config = service.get_task(task_id)
+            data_sources_val = getattr(task_config, 'data_sources', None) if task_config is not None else None
+            source = (list(data_sources_val)[0] if data_sources_val else 'eastmoney')
+
+        update_task_status(task_id, 'running', celery_task_id=self.request.id)
+
+        collector = NewsCollector(db_path=config.database.path)
+        result = collector.collect_announcements(date=date, source=source)
+
+        with TaskConfigService() as service:
+            service.update_task_stats(task_id, success=True, news_count=result.get('inserted', 0))
+
+        update_task_status(
+            task_id,
+            'success',
+            news_count=result.get('inserted', 0),
+            total=result.get('total', 0)
+        )
+
+        logger.debug(f"公告采集任务完成：{task_id} - 新增 {result.get('inserted', 0)} 条")
+
+        return {
+            'status': 'success',
+            'task_id': task_id,
+            'news_count': result.get('inserted', 0),
+            'timestamp': datetime.now().isoformat()
+        }
+
+    except Exception as e:
+        logger.error(f"公告采集任务失败：{task_id} - {str(e)}")
+
+        with TaskConfigService() as service:
+            service.update_task_stats(task_id, success=False)
+
+        update_task_status(task_id, 'failed', error=str(e))
+
+        retry_count = self.request.retries
+        if retry_count < self.max_retries:
+            countdown = 60 * (retry_count + 1)
+            raise self.retry(exc=e, countdown=countdown)
+        else:
+            with TaskConfigService() as service:
+                service.disable_task(task_id)
+            return {
+                'status': 'failed',
+                'task_id': task_id,
+                'error': str(e),
+                'timestamp': datetime.now().isoformat(),
+            }
+
+
+@shared_task(bind=True, max_retries=3)
 def execute_market_task(self, task_id: int):
     """
     执行市场新闻采集任务
@@ -263,6 +330,9 @@ def run_task_by_config(task_config):
         elif task_type == 'market':
             logger.debug(f"提交市场采集任务：{task_id}")
             _submit_market_task(task_id)
+        elif task_type == 'announcement':
+            logger.debug(f"提交公告采集任务：{task_id}")
+            _submit_announcement_task(task_id)
         else:
             logger.error(f"未知的任务类型：{task_type}")
             return
@@ -402,6 +472,15 @@ def _submit_sector_task(task_id: int, target_name: str):
 def _submit_market_task(task_id: int):
     """提交市场采集任务"""
     task_cls = cast(type, execute_market_task)
+    task_cls.apply_async(
+        args=[task_id],
+        queue='collector'
+    )
+
+
+def _submit_announcement_task(task_id: int):
+    """提交交易所公告采集任务"""
+    task_cls = cast(type, execute_announcement_task)
     task_cls.apply_async(
         args=[task_id],
         queue='collector'
