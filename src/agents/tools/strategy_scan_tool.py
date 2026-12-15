@@ -337,7 +337,6 @@ class StrategyScanTool(BaseTool):
 
         short_hits: List[Dict[str, Any]] = []
         deep_candidates: List[Dict[str, Any]] = []  # #4/#5 候选暂存（RSI≤25 且 PE 低位的所有股）
-        mid_value_candidates: List[Dict[str, Any]] = []  # #3 候选暂存（PE 分位 <10 & 26≤RSI<35，不要求 s_div）
         vetoed: List[Dict[str, Any]] = []
         no_signal: List[str] = []
         deep_drop_syms_set = set(pool.get("deep_drop_symbols", []))
@@ -431,21 +430,7 @@ class StrategyScanTool(BaseTool):
                         "_vol_ratio": deep_snap.get("vol_ratio_20d"),
                     })
 
-            # #3 中持深值预判（PE 分位<10 & 26≤RSI<35，不要求 s_div）
-            # 独立旁路，不走 _classify 的 s_div 壁垒：价值陷阱已由 PE 分位本身控制
-            maybe_mid = (rsi_val is not None and 26 <= rsi_val < 35
-                         and pe_p_val is not None and pe_p_val < 10)
-            if maybe_mid:
-                mid_snap = self._build_snapshot(kline_data, kline_stats, pe_pct)
-                mid_value_candidates.append({
-                    "symbol": sym,
-                    "name": name,
-                    "sources": sources_by_symbol.get(sym, []),
-                    "signals": signals,
-                    "snapshot": mid_snap,
-                })
-
-            # 分类（只保留短持 - #1/#2 用；#3 走独立旁路 mid_value_candidates）
+            # 分类（只保留短持 - #1/#2/#3 用）
             rule = self._classify(signals)
             if rule is None:
                 no_signal.append(sym)
@@ -560,21 +545,17 @@ class StrategyScanTool(BaseTool):
                 short_hits_standard.append(h)
                 _seen_syms.add(sym)
 
-        # #3 中持深值（PE 分位<10 & 26≤RSI<35，不要求 PB，不要求 s_div）
-        # 走独立 mid_value_candidates 旁路，避开 _classify 的 s_div 壁垒
-        # 回测验证：档3 中值股大多数不是高股息（珀莱雅/中国铝业/云铝 s_div=0），
-        # 卡 s_div 会把真正低估值股全漏掉；PE 分位<10 本身就是价值陷阱护栏。
-        for mc in mid_value_candidates:
-            sym = mc["symbol"]
-            if sym in _seen_syms:
+        # #3 中持深值（PE 分位<10 & 26≤RSI<35，不要求 PB）
+        for h in short_hits:
+            snap = h.get("snapshot") or {}
+            sym = h.get("symbol")
+            rsi = snap.get("rsi14")
+            pe_p = snap.get("pe_percentile_36m")
+            if sym in _seen_syms or rsi is None or pe_p is None:
                 continue
-            middle_value_hits.append({
-                "symbol": sym, "name": mc["name"],
-                "sources": mc["sources"], "signals": mc["signals"],
-                "snapshot": mc["snapshot"],
-                "rationale": f"#3 中持深值 T+10: RSI={mc['snapshot'].get('rsi14')}, PE分位={mc['snapshot'].get('pe_percentile_36m')}%",
-            })
-            _seen_syms.add(sym)
+            if pe_p < 10 and 26 <= rsi < 35:
+                middle_value_hits.append(h)
+                _seen_syms.add(sym)
 
         short_hits_deep.sort(key=lambda h: h["snapshot"]["rsi14"])
         short_hits_standard.sort(key=lambda h: h["snapshot"].get("pe_percentile_36m") or 100.0)
