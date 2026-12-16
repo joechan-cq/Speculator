@@ -2,7 +2,7 @@
 策略扫描工具 — **脚本内直接返回短持命中标的**，无需 LLM 对每只候选逐一判定。
 
 内部编排：
-    candidate_pool_get → ~120 候选（红利 40 + 低波 10 + 回购 30 + 连跌 20 + 齐跌 20）
+    candidate_pool_get → ~250 候选（红利 80 + 低波 20 + 回购 40 + 连跌 20 + 齐跌 20 + 低估值 100 + 深跌 100，去重后）
     → 对每只：读本地 kline + 本地 valuation
                 → 算 6 个信号（s_val/s_rsi/s_div/s_macd/s_pat/s_tov）
                 → 查一票否决（低流动性/亏损/涨停/5日累涨>20/换手率>20/ST）
@@ -48,13 +48,13 @@ class StrategyScanTool(BaseTool):
             "一键扫描：候选池 + 信号判定 + 一票否决 + 分类命中。LLM 直接看结果下单。",
             "scan",
             {
-                "dividend_n": {"type": "integer", "description": "中证红利高股息 top（短持主力源）", "default": 40},
-                "dividend_lowvol_n": {"type": "integer", "description": "红利低波 100 top（补充高股息源）", "default": 10},
-                "repurchase_n": {"type": "integer", "description": "回购 top", "default": 20},
-                "lxxd_n": {"type": "integer", "description": "连跌 top（深度超卖已由深跌池覆盖）", "default": 10},
-                "ljqd_n": {"type": "integer", "description": "量价齐跌 top（深度超卖已由深跌池覆盖）", "default": 10},
-                "deep_drop_n": {"type": "integer", "description": "深跌池 top（#4/#5 深超卖策略专用候选，按累跌幅排序）", "default": 50},
-                "low_pe_n": {"type": "integer", "description": "低估值池 top（#3 中持深值主力源：本地估值 36 月 PE 分位 <10 top n）", "default": 50},
+                "dividend_n": {"type": "integer", "description": "中证红利高股息 top（短持主力源）", "default": 80},
+                "dividend_lowvol_n": {"type": "integer", "description": "红利低波 100 top（补充高股息源）", "default": 20},
+                "repurchase_n": {"type": "integer", "description": "回购 top", "default": 40},
+                "lxxd_n": {"type": "integer", "description": "连跌 top（深度超卖已由深跌池覆盖）", "default": 20},
+                "ljqd_n": {"type": "integer", "description": "量价齐跌 top（深度超卖已由深跌池覆盖）", "default": 20},
+                "deep_drop_n": {"type": "integer", "description": "深跌池 top（#4/#5 深超卖策略专用候选，按累跌幅排序）", "default": 100},
+                "low_pe_n": {"type": "integer", "description": "低估值池 top（#3 中持深值主力源：本地估值 36 月 PE 分位 <10 top n）", "default": 100},
                 "lookback_days": {"type": "integer", "description": "龙虎榜回溯天数", "default": 10},
             },
             {
@@ -274,13 +274,13 @@ class StrategyScanTool(BaseTool):
 
     def scan(
         self,
-        dividend_n: int = 40,
-        dividend_lowvol_n: int = 10,
-        repurchase_n: int = 20,
-        lxxd_n: int = 10,
-        ljqd_n: int = 10,
-        deep_drop_n: int = 50,
-        low_pe_n: int = 50,
+        dividend_n: int = 80,
+        dividend_lowvol_n: int = 20,
+        repurchase_n: int = 40,
+        lxxd_n: int = 20,
+        ljqd_n: int = 20,
+        deep_drop_n: int = 100,
+        low_pe_n: int = 100,
         lookback_days: int = 10,
     ) -> Dict[str, Any]:
         """

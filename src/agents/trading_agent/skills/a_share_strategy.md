@@ -356,7 +356,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 **首选调用 `strategy_scan`（一键选股，省大量 token）**：
 
 ```
-strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=20, lxxd_n=10, ljqd_n=10, deep_drop_n=50, lookback_days=10)
+strategy_scan(dividend_n=80, dividend_lowvol_n=20, repurchase_n=40, lxxd_n=20, ljqd_n=20, deep_drop_n=100, low_pe_n=100, lookback_days=10)
 # 返回 {
 #   short_hits_deep:     [...],  # ⭐ 优先级 #1 短持深度（RSI<26 & PB≤60，T+5 窗口）
 #   short_hits_standard: [...],  # ⭐ 优先级 #2 短持标准（26≤RSI<30 & PB≤60，T+5 窗口）
@@ -371,7 +371,7 @@ strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=20, lxxd_n=10, l
 ```
 
 **脚本内部已完成**：
-- 主池 ~85 候选（40 中证红利 + 10 红利低波 + 20 回购 + 10 连跌 + 10 量价齐跌）+ 深跌池 ~50 候选（lxxd+ljqd 按累跌幅排序 top 50）
+- 主池 ~170 候选（80 中证红利 + 20 红利低波 + 40 回购 + 20 连跌 + 20 量价齐跌 + 100 低估值 PE36 月分位<10）+ 深跌池 100 候选（lxxd+ljqd 按累跌幅排序 top 100），去重合并约 250 只
 - 一票否决检查（ST / 低流动性 / 当日涨停 / **当日跌停**/ 5 日累涨 >20 / 换手率 >20 / 低价股）
 - 按 7.1 五档入场规则分类 + 排序：#1 深度 → #4 深超卖T+2 → #5 深超卖T+1 → #2 标准 → #3 中持深值（按 PL 降序填充，同股多档归属时保留高优先级）
 
@@ -385,17 +385,18 @@ strategy_scan(dividend_n=40, dividend_lowvol_n=10, repurchase_n=20, lxxd_n=10, l
 
 | 来源 | 数量 | 逻辑 | 数据接口 |
 |---|---|---|---|
-| **中证红利成分股** | **40 只** | 高股息候选（s_div ≥ 1 的主力源），短持策略核心 | akshare `index_stock_cons(symbol="000922")`，按纳入日期降序 |
-| **红利低波 100 成分股** | 10 只 | 补充高股息候选，和 7.4 避险白名单（大行+长电）同风格 | akshare `index_stock_cons(symbol="930955")`，按纳入日期降序 |
-| **股票回购实施中/已完成 top** | 20 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
-| **连续下跌股 top** | 10 只 | 轻度超卖补充（深度超卖已由深跌池覆盖） | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
-| **量价齐跌 top** | 10 只 | 恐慌抛售源（深度超卖已由深跌池覆盖） | akshare 同花顺 `stock_rank_ljqd_ths`，按齐跌天数+阶段跌幅排序 |
+| **中证红利成分股** | **80 只** | 高股息候选（s_div ≥ 1 的主力源），短持策略核心（接口上限 ~97） | akshare `index_stock_cons(symbol="000922")`，按纳入日期降序 |
+| **红利低波 100 成分股** | 20 只 | 补充高股息候选，和 7.4 避险白名单（大行+长电）同风格（接口上限 ~98） | akshare `index_stock_cons(symbol="930955")`，按纳入日期降序 |
+| **股票回购实施中/已完成 top** | 40 只 | 管理层信心信号，跟价值风格一致 | akshare 东财 `stock_repurchase_em`，按已回购金额降序 |
+| **连续下跌股 top** | 20 只 | 轻度超卖补充（深度超卖已由深跌池覆盖） | akshare 同花顺 `stock_rank_lxxd_ths`，按连跌天数+跌幅深度排序 |
+| **量价齐跌 top** | 20 只 | 恐慌抛售源（深度超卖已由深跌池覆盖） | akshare 同花顺 `stock_rank_ljqd_ths`，按齐跌天数+阶段跌幅排序 |
+| **低估值 PE 36 月分位<10 top** | **100 只** | 深度低估候选（#3 中持深值主力源），本地估值 parquet 扫全市场 | 本地 `data/market_data/valuation/*.parquet`，按 36 月 PE 分位升序 |
 
 **深跌池（#2 / #3 用）**：
 
 | 来源 | 数量 | 逻辑 | 数据接口 |
 |---|---|---|---|
-| **深跌池 top** | **50 只** | 全市场按 20 日累计跌幅排序，为 RSI≤25 + PE 低位的深超卖反弹策略提供候选。和主池重叠度低（主池偏银行电力大盘，深跌池偏小中盘周期/消费） | akshare 合并 `stock_rank_lxxd_ths` + `stock_rank_ljqd_ths`，按累跌幅排序去重 |
+| **深跌池 top** | **100 只** | 全市场按 20 日累计跌幅排序，为 RSI≤25 + PE 低位的深超卖反弹策略提供候选。和主池重叠度低（主池偏银行电力大盘，深跌池偏小中盘周期/消费） | akshare 合并 `stock_rank_lxxd_ths` + `stock_rank_ljqd_ths`，按累跌幅排序去重 |
 
 **LLM 使用节奏**：**调一次 `strategy_scan` 拿到五档 hits → 按优先级填充 3 只名额下单**。
 - 五档都没命中（五档 hits 列表均为空）→ 走 7.3 / 7.4 兜底
