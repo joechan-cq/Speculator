@@ -57,6 +57,31 @@ def _latest_trading_day_le(today: str, cal: list[str]) -> Optional[str]:
     return None
 
 
+# kline_updater 当日跑完的 cutoff 小时（配 config.yaml scheduler.market_data_update.hour=19，
+# kline 阶段约 3 小时完成）。此刻之前，本地期望只覆盖到"上一个交易日"。
+_LOCAL_SYNC_CUTOFF_HOUR = 22
+
+
+def _expected_local_latest(today: str, cal: list[str], now: Optional[datetime] = None) -> Optional[str]:
+    """本地 kline 应当覆盖到的最新交易日。
+
+    - today 非交易日（周末/节假日）→ 最近一个交易日
+    - today 是交易日 + 当前时间 ≥ 22:00 → today（kline_updater 应已跑完）
+    - today 是交易日 + 当前时间 < 22:00 → today 之前的最近交易日
+      (盘中 10:45 / 盘后 15:00 / updater 进行中 的 scan，期望本地覆盖到昨天即可)
+    """
+    if not cal:
+        return None
+    now = now or datetime.now()
+    if today in cal and now.hour < _LOCAL_SYNC_CUTOFF_HOUR:
+        # 盘中/updater 未完成：期望"today 之前"的最新交易日
+        for d in reversed(cal):
+            if d < today:
+                return d
+        return None
+    return _latest_trading_day_le(today, cal)
+
+
 def _load_kline_from_local(code: str, days: int) -> Optional[List[Dict[str, Any]]]:
     """
     从本地 parquet 读 kline 数据并转换为与 akshare 源相同的字典格式。
@@ -84,16 +109,18 @@ def _load_kline_from_local(code: str, days: int) -> Optional[List[Dict[str, Any]
     if len(df) < max(5, days - 2):
         return None
 
-    # 新鲜度：本地最新日期必须 == 最新交易日（通过交易日历判定；无日历则 fallback 到 akshare）
+    # 新鲜度：本地最新日期必须 >= 当前时间点应当覆盖的最新交易日
+    # 关键：盘中/updater 跑完前（22:00 之前），期望本地只到"上一个交易日"即可
+    # 否则 10:45 scan 时 today 本身被当成 latest_td，本地永远卡"过旧"→ 全部降级 akshare
     try:
         local_max = str(df["trade_date"].iloc[-1])
         today = datetime.now().strftime("%Y%m%d")
         cal = _load_trade_cal()
-        latest_td = _latest_trading_day_le(today, cal)
+        latest_td = _expected_local_latest(today, cal)
         if latest_td is None:
             return None  # 没日历，保守 fallback
         if local_max < latest_td:
-            return None  # 本地没拉到最新交易日，可能 updater 没跑
+            return None  # 本地没拉到期望的最新交易日，updater 可能失败
     except Exception:
         return None
 

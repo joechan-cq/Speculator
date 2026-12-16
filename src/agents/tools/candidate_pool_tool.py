@@ -29,6 +29,7 @@ from src.monitor.logger import agent_logger as logger
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _LOCAL_VAL_DIR = _PROJECT_ROOT / "data" / "market_data" / "valuation"
+_LOCAL_KLINE_DIR = _PROJECT_ROOT / "data" / "market_data" / "kline"
 
 
 class CandidatePoolTool(BaseTool):
@@ -302,6 +303,10 @@ class CandidatePoolTool(BaseTool):
                     continue
                 name = name_map.get(sym, "")
                 if name and ("ST" in name.upper() or name.startswith(("N", "C", "*")) or "退" in name):
+                    continue
+                # 跳过本地无 kline parquet 的股：进了 strategy_scan 也会降级 akshare，
+                # 盘中 170 只补数极易触发限频 → 大批 vetoed as "kline 数据为空"
+                if not (_LOCAL_KLINE_DIR / f"{sym}.parquet").exists():
                     continue
                 df = _load_local_valuation(sym)
                 if df is None or "pe_ttm" not in df.columns or len(df) < 60:
