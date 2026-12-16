@@ -118,10 +118,29 @@ def _fetch_trade_cal() -> list[str]:
     return sorted(cal)
 
 
+# 盘中触发 updater 的保护 cutoff：15:00 收盘 + 15 分钟同步窗 = 15:15
+# 此刻之前，today 的 K 线还没收盘（akshare 返回盘中实时 bar），不能作为 target_date
+# 否则会把未收盘 K 线落盘，污染后续信号计算
+_WRITER_SAFE_CUTOFF_HOUR = 15
+_WRITER_SAFE_CUTOFF_MINUTE = 15
+
+
 def _latest_trading_day_le_today(trade_cal_sorted: list[str], today: Optional[str] = None) -> str:
-    """返回 ≤ today 的最新交易日。"""
+    """返回 ≤ today 的最新交易日。
+
+    盘中触发（≤ 15:15）时，若 today 本身是交易日，target 退回到上一个交易日，
+    避免拉到未收盘的 today bar 落盘污染本地。
+    """
     if today is None:
         today = datetime.now().strftime("%Y%m%d")
+    now = datetime.now()
+    before_cutoff = (now.hour, now.minute) < (_WRITER_SAFE_CUTOFF_HOUR, _WRITER_SAFE_CUTOFF_MINUTE)
+    if before_cutoff and today in trade_cal_sorted:
+        # 盘中触发：target 退到上一个交易日
+        for d in reversed(trade_cal_sorted):
+            if d < today:
+                return d
+        return trade_cal_sorted[0]
     for d in reversed(trade_cal_sorted):
         if d <= today:
             return d
