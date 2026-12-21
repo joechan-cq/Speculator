@@ -601,7 +601,7 @@ def plot_equity(equity: pd.DataFrame, trades: pd.DataFrame, stats: dict, out_pat
 # ========== 每日操作数折线图 ==========
 
 def plot_daily_ops(trades: pd.DataFrame, equity: pd.DataFrame, out_path: Path):
-    """每日买入/卖出次数折线图（含 7 日移动平均）。"""
+    """每日买入/卖出次数堆叠柱状图。"""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -621,18 +621,15 @@ def plot_daily_ops(trades: pd.DataFrame, equity: pd.DataFrame, out_path: Path):
 
     buy_s = _to_daily(buys)
     sell_s = _to_daily(sells)
-    total_s = buy_s + sell_s
-    ma7 = total_s.rolling(7, min_periods=1).mean()
 
     fig, ax = plt.subplots(figsize=(12, 4))
-    ax.plot(dt_index, buy_s.values, color='#2ca02c', linewidth=0.9, alpha=0.6, label='买入')
-    ax.plot(dt_index, sell_s.values, color='#d62728', linewidth=0.9, alpha=0.6, label='卖出')
-    ax.plot(dt_index, ma7.values, color='#1f77b4', linewidth=1.6, label='总操作 7 日均线')
+    ax.bar(dt_index, buy_s.values, color='#2ca02c', width=1.0, label='买入', align='center')
+    ax.bar(dt_index, sell_s.values, bottom=buy_s.values, color='#d62728', width=1.0, label='卖出', align='center')
     ax.set_ylabel('每日操作数', fontsize=11)
     ax.set_xlabel('日期', fontsize=10)
-    ax.grid(True, alpha=0.3)
+    ax.grid(True, axis='y', alpha=0.3)
     ax.legend(loc='upper left', fontsize=9)
-    ax.set_title(f'每日操作数折线（{equity["date"].iloc[0]} → {equity["date"].iloc[-1]}，共 {len(trades)} 笔往返）',
+    ax.set_title(f'每日操作数（{equity["date"].iloc[0]} → {equity["date"].iloc[-1]}，共 {len(trades)} 笔往返）',
                  fontsize=12, pad=10)
 
     plt.rcParams['font.sans-serif'] = ['PingFang SC', 'Heiti SC', 'Hiragino Sans GB',
