@@ -162,7 +162,7 @@ class StrategyScanTool(BaseTool):
             except Exception:
                 s_rsi = 0
 
-        # s_div: 股息率 > 5%（对齐回测 WEAK_DIVIDEND_PCT；3% 门槛纳入周期股/消费股的"假高股息"，WR 从 65% 降至 59%）
+        # s_div: 股息率 > 5%（3% 门槛会纳入周期股/消费股的"假高股息"，拉低胜率）
         s_div = 0
         if dividend and dividend.get("dividend_yield_pct") is not None:
             try:
@@ -315,7 +315,7 @@ class StrategyScanTool(BaseTool):
             logger.warning(f"[strategy_scan] MarketDataTool 初始化失败：{e}")
 
         # 大宗交易活跃榜 → 用于 #1 深度 / #2 标准档的反指过滤（深度超卖股大宗活跃=减持/出货）
-        # 回测验证：#1/#2 剔除后 T+5 WR +2.3pct；#3 中持深值不剔（大宗对温和超卖是吸筹信号）
+        # #3 中持深值不剔（温和超卖股大宗活跃更像机构吸筹信号）
         block_active_syms: set = set()
         try:
             bt = self._market_data_tool.get_block_trade_active() if hasattr(self, "_market_data_tool") else {}
@@ -473,7 +473,7 @@ class StrategyScanTool(BaseTool):
         # 新优先级（按 PL 降序 + 兑现速度）：#1 深度 > #4 T+2 > #5 T+1 > #2 标准 > #3 中持
         _seen_syms: set = set()
 
-        # #1 深度（+ 剔除大宗交易活跃股：回测验证为反指）
+        # #1 深度（+ 剔除大宗交易活跃股：对深度超卖股是减持/出货反指）
         for h in short_hits:
             snap = h.get("snapshot") or {}
             rsi = snap.get("rsi14")

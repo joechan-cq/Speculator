@@ -176,7 +176,7 @@ def _compute_kline_stats(kline_data: List[Dict[str, Any]]) -> Dict[str, Any]:
             stats["latest_candle"] = latest_candle
 
     # K 线组合形态（锤子线 / 看涨吞没，命中其一对应 7.1 的 s_pat = 1）
-    # 严格形态定义，回测验证：锤子线 ≥4 组 T+10 +5.14%、胜率 72.5%
+    # 严格形态定义（锤子线：下影长 ≥2×实体 且 实体位于 K 线上半区）
     pattern = None
     if latest_candle and n >= 6:
         bp = latest_candle["body_pct"]
