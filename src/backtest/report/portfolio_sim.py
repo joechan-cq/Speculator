@@ -598,6 +598,52 @@ def plot_equity(equity: pd.DataFrame, trades: pd.DataFrame, stats: dict, out_pat
     plt.close(fig)
 
 
+# ========== 每日操作数折线图 ==========
+
+def plot_daily_ops(trades: pd.DataFrame, equity: pd.DataFrame, out_path: Path):
+    """每日买入/卖出次数折线图（含 7 日移动平均）。"""
+    import matplotlib
+    matplotlib.use('Agg')
+    import matplotlib.pyplot as plt
+
+    if trades.empty or equity.empty:
+        return
+
+    dates = pd.to_datetime(equity['date'].astype(str).sort_values(), format='%Y%m%d').reset_index(drop=True)
+    dt_index = pd.DatetimeIndex(dates)
+
+    buys = trades['entry_date'].astype(str).value_counts().sort_index()
+    sells = trades['exit_date'].astype(str).value_counts().sort_index()
+
+    def _to_daily(series):
+        s = pd.Series(series.values, index=pd.to_datetime(series.index, format='%Y%m%d'))
+        return s.reindex(dt_index, fill_value=0)
+
+    buy_s = _to_daily(buys)
+    sell_s = _to_daily(sells)
+    total_s = buy_s + sell_s
+    ma7 = total_s.rolling(7, min_periods=1).mean()
+
+    fig, ax = plt.subplots(figsize=(12, 4))
+    ax.plot(dt_index, buy_s.values, color='#2ca02c', linewidth=0.9, alpha=0.6, label='买入')
+    ax.plot(dt_index, sell_s.values, color='#d62728', linewidth=0.9, alpha=0.6, label='卖出')
+    ax.plot(dt_index, ma7.values, color='#1f77b4', linewidth=1.6, label='总操作 7 日均线')
+    ax.set_ylabel('每日操作数', fontsize=11)
+    ax.set_xlabel('日期', fontsize=10)
+    ax.grid(True, alpha=0.3)
+    ax.legend(loc='upper left', fontsize=9)
+    ax.set_title(f'每日操作数折线（{equity["date"].iloc[0]} → {equity["date"].iloc[-1]}，共 {len(trades)} 笔往返）',
+                 fontsize=12, pad=10)
+
+    plt.rcParams['font.sans-serif'] = ['PingFang SC', 'Heiti SC', 'Hiragino Sans GB',
+                                       'WenQuanYi Zen Hei', 'Microsoft YaHei', 'Arial Unicode MS', 'DejaVu Sans']
+    plt.rcParams['axes.unicode_minus'] = False
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out_path, dpi=120, bbox_inches='tight')
+    plt.close(fig)
+
+
 # ========== CLI ==========
 
 def main():
@@ -642,6 +688,10 @@ def main():
     chart_path = CHART_DIR / 'portfolio_equity.png'
     plot_equity(result['equity'], result['trades'], stats, chart_path)
     print(f'资金曲线图 → {chart_path}')
+
+    ops_path = CHART_DIR / 'portfolio_daily_ops.png'
+    plot_daily_ops(result['trades'], result['equity'], ops_path)
+    print(f'每日操作数图 → {ops_path}')
 
 
 if __name__ == '__main__':
