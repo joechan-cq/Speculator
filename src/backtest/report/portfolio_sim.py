@@ -510,13 +510,13 @@ def plot_equity(equity: pd.DataFrame, trades: pd.DataFrame, stats: dict, out_pat
     )
 
     # 顶部：资金曲线
-    ax1.plot(eq['dt'], eq['total'], color='#1f77b4', linewidth=1.6, label='总权益')
+    ax1.plot(eq['dt'], eq['total'], color='#1f77b4', linewidth=1.6, label='总资金')
     ax1.axhline(INIT_CAPITAL, color='gray', linestyle='--', linewidth=0.8, alpha=0.6, label=f'起始资金 ¥{INIT_CAPITAL:,.0f}')
     ax1.fill_between(eq['dt'], INIT_CAPITAL, eq['total'],
                       where=(eq['total'] >= INIT_CAPITAL), color='#2ca02c', alpha=0.08)
     ax1.fill_between(eq['dt'], INIT_CAPITAL, eq['total'],
                       where=(eq['total'] < INIT_CAPITAL), color='#d62728', alpha=0.08)
-    ax1.set_ylabel('权益 (¥)', fontsize=11)
+    ax1.set_ylabel('资金 (¥)', fontsize=11)
     ax1.yaxis.set_major_formatter(FuncFormatter(lambda x, _: f'{x/1000:.0f}K'))
     ax1.grid(True, alpha=0.3)
     ax1.legend(loc='upper left', fontsize=9)

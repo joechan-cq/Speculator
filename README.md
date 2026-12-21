@@ -138,7 +138,7 @@ Top 30 → 批量拉实时价（东财 spot + 新浪 fallback）→ 算资金可
 | 指标 | 数值 |
 |---|---|
 | 初始资金 | ¥100,000 |
-| 期末权益 | **¥123,487** |
+| 期末资金 | **¥123,487** |
 | 总收益 | **+23.49%** |
 | 年化收益 | **+11.92%** |
 | 夏普 | 1.13 |
@@ -156,7 +156,7 @@ Top 30 → 批量拉实时价（东财 spot + 新浪 fallback）→ 算资金可
 | #4 深超卖 T+2 | 26 | 53.9% | +0.77% |
 | #5 深超卖 T+1 | 30 | 46.7% | -0.40% |
 
-> 复跑：`python -m src.backtest.report.portfolio_sim --start 20250101 --end 20261214` 。每日 cash/持仓市值/总权益明细 → `backtest_data/results/portfolio_sim/run_equity.csv`；交易明细 → `run_trades.csv`。
+> 复跑：`python -m src.backtest.report.portfolio_sim --start 20250101 --end 20261214` 。每日 cash/持仓市值/总资金明细 → `backtest_data/results/portfolio_sim/run_equity.csv`；交易明细 → `run_trades.csv`。
 
 ### 策略体系（五档优先级 + 兜底）
 
