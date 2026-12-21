@@ -14,7 +14,7 @@
 命中口径（严格对齐 strategy_scan_tool.py + rolling_report.py）：
 - #1 短持深度：s_val≥1 & s_div≥1 & s_rsi≥1 & rsi14<26 & pb_pct≤60 & s_block≠1 & !veto，rsi14 升序
 - #2 短持标准：s_val≥1 & s_div≥1 & s_rsi≥1 & 26≤rsi14<30 & pb_pct≤60 & s_block≠1 & !veto，pe_pct 升序
-- #3 中持深值：pe_pct<10 & s_div≥1 & s_rsi≥1 & 26≤rsi14<35 & !veto（不限 PB，不剔 s_block），pe_pct 升序
+- #3 中持深值：1≤pe_pct<10 & s_div≥1 & s_rsi≥1 & 26≤rsi14<35 & !veto（不限 PB，不剔 s_block），pe_pct 升序
 - #4 深超卖+累跌：rsi14≤25 & cum20≤-20 & body_pct>8 & vol_ratio_20d>1.5 & is_bullish=False
                    & pe_pct≤30 & s_block≠1 & !veto，cum20 升序
 - #5 深超卖+主力：rsi14≤25 & cum20≤-15 & pe_pct≤30 & main_fund_cum5d>0 & s_block≠1 & !veto，
@@ -95,7 +95,8 @@ def tier2_hits(df: pd.DataFrame) -> pd.DataFrame:
 
 def tier3_hits(df: pd.DataFrame) -> pd.DataFrame:
     return df[
-        (df['pe_percentile_36m'] < 10) & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
+        (df['pe_percentile_36m'] >= 1) & (df['pe_percentile_36m'] < 10)
+        & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
         & (df['rsi14'] >= 26) & (df['rsi14'] < 35)
         & df['veto'].isna()
     ]

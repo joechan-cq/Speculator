@@ -117,9 +117,14 @@ def short_standard_hits(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def middle_value_hits(df: pd.DataFrame) -> pd.DataFrame:
-    """中持深值（优先级 #3）：PE 分位<10 & 股息>3% & 26<=rsi14<35 & !veto（不要求 PB）"""
+    """中持深值（优先级 #3）：1≤PE 分位<10 & s_div≥1 & 26<=rsi14<35 & !veto（不要求 PB）
+
+    2026-12-21 加 PE≥1 下限：信号回测 PE<1 占 53% 样本，T+5 WR 拖低；剔后 n 1540→718、
+    T+5 WR 54.9%→57.6%（+2.7pct），T+10 PL 1.80→1.99。
+    """
     return df[
-        (df['pe_percentile_36m'] < 10) & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
+        (df['pe_percentile_36m'] >= 1) & (df['pe_percentile_36m'] < 10)
+        & (df['s_div'] >= 1) & (df['s_rsi'] >= 1)
         & (df['rsi14'] >= 26) & (df['rsi14'] < 35)
         & df['veto'].isna()
     ].copy()
@@ -272,7 +277,7 @@ def run():
     strategies = [
         ('#1 短持深度 (RSI<26 & PB≤60)', short_deep_hits(df)),
         ('#2 短持标准 (26≤RSI<30 & PB≤60)', short_standard_hits(df)),
-        ('#3 中持深值 (PE<10 & 26≤RSI<35)', middle_value_hits(df)),
+        ('#3 中持深值 (1≤PE<10 & 26≤RSI<35)', middle_value_hits(df)),
         ('组合 Top-3 每日填充 (深度→标准→中持深值)', combined_top3(df, limit=3)),
         ('抄底 B (T-1 cum20d<-15 & 大阳线 & PE<30)', dipbuy_hits(df)),
     ]

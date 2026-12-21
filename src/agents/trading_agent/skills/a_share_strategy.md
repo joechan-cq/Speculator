@@ -319,7 +319,7 @@ market_sentiment.split_signals         → hs300/zz1000 5 日累计涨跌 + diff
 ##### 第五档：**中持深值**（T+10 窗口）
 
 **触发条件：**
-- `s_val = 1` 且 `pe_percentile_36m < 10`（深度低估，PE 3 年分位 10% 以内）
+- `s_val = 1` 且 `1 ≤ pe_percentile_36m < 10`（深度低估，PE 3 年分位 1%~10%；排除 PE<1 的深度绝望股 — 信号回测显示 WR 偏低拖后腿）
 - `s_div = 1`（股息率 >5%）
 - `s_rsi = 1` 且 `26 ≤ rsi14 < 35`（中度超卖）
 - **不要求 PB 过滤**
