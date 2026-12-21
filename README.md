@@ -335,3 +335,9 @@ python -m src.backtest.report.rolling_report
 **AI/ML**：OpenAI-compatible LLM API · Kronos 时序模型 · AKShare
 
 **数据**：AKShare · Tushare（历史资金流）· 东财 `stock_value_em`（估值）
+
+---
+
+## 许可证
+
+[MIT](LICENSE) © 2026 Joe Chan
