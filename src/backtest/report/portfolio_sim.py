@@ -43,6 +43,8 @@ SCORES_DIR = Path('backtest_data/results/scores')
 KLINE_DIR = Path('backtest_data/kline')
 OUT_DIR = Path('backtest_data/results/portfolio_sim')
 CHART_DIR = Path('docs/img')
+BENCHMARK_CACHE = Path('backtest_data/benchmark_sh000300.parquet')
+BENCHMARK_SYMBOL = 'sh000300'   # 沪深 300
 
 # ========== 参数 ==========
 INIT_CAPITAL = 100_000.0
@@ -493,6 +495,30 @@ def summarize(equity: pd.DataFrame, trades: pd.DataFrame) -> dict:
     }
 
 
+# ========== 基准（沪深 300）==========
+
+def load_benchmark(start: str, end: str) -> pd.DataFrame:
+    """加载沪深 300 日线，带本地缓存。返回 columns=[date, close]。"""
+    df = None
+    if BENCHMARK_CACHE.exists():
+        df = pd.read_parquet(BENCHMARK_CACHE)
+        df['date'] = df['date'].astype(str)
+        if df['date'].max() >= end and df['date'].min() <= start:
+            return df[(df['date'] >= start) & (df['date'] <= end)].copy()
+    # 缓存缺或过旧 → 从 akshare 拉取
+    try:
+        import akshare as ak
+        raw = ak.stock_zh_index_daily(symbol=BENCHMARK_SYMBOL)
+        raw['date'] = pd.to_datetime(raw['date']).dt.strftime('%Y%m%d')
+        raw = raw[['date', 'close']].copy()
+        BENCHMARK_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        raw.to_parquet(BENCHMARK_CACHE)
+        return raw[(raw['date'] >= start) & (raw['date'] <= end)].copy()
+    except Exception as e:
+        print(f'  [warn] 基准拉取失败：{e}；跳过基准叠加')
+        return pd.DataFrame(columns=['date', 'close'])
+
+
 # ========== 绘图 ==========
 
 def plot_equity(equity: pd.DataFrame, trades: pd.DataFrame, stats: dict, out_path: Path, title: str = None):
@@ -515,24 +541,42 @@ def plot_equity(equity: pd.DataFrame, trades: pd.DataFrame, stats: dict, out_pat
     )
 
     # 顶部：资金曲线
-    ax1.plot(eq['dt'], eq['total'], color='#1f77b4', linewidth=1.6, label='总资金')
+    ax1.plot(eq['dt'], eq['total'], color='#1f77b4', linewidth=1.6, label='策略总资金', zorder=3)
     ax1.axhline(INIT_CAPITAL, color='gray', linestyle='--', linewidth=0.8, alpha=0.6, label=f'起始资金 ¥{INIT_CAPITAL:,.0f}')
     ax1.fill_between(eq['dt'], INIT_CAPITAL, eq['total'],
                       where=(eq['total'] >= INIT_CAPITAL), color='#2ca02c', alpha=0.08)
     ax1.fill_between(eq['dt'], INIT_CAPITAL, eq['total'],
                       where=(eq['total'] < INIT_CAPITAL), color='#d62728', alpha=0.08)
+
+    # 叠加沪深 300（归一化到起始资金）
+    bench_ret_pct = None
+    bm = load_benchmark(eq['date'].iloc[0], eq['date'].iloc[-1])
+    if not bm.empty:
+        bm = bm.sort_values('date').reset_index(drop=True)
+        base_close = float(bm['close'].iloc[0])
+        bm['dt'] = pd.to_datetime(bm['date'], format='%Y%m%d')
+        bm['value'] = INIT_CAPITAL * bm['close'] / base_close
+        ax1.plot(bm['dt'], bm['value'], color='#ff7f0e', linewidth=1.2,
+                 linestyle='-', alpha=0.85, label='沪深 300（基准）', zorder=2)
+        bench_end = float(bm['value'].iloc[-1])
+        bench_ret_pct = (bench_end / INIT_CAPITAL - 1) * 100
     ax1.set_ylabel('资金 (¥)', fontsize=11)
     ax1.yaxis.set_major_formatter(FuncFormatter(lambda x, _: f'{x/1000:.0f}K'))
     ax1.grid(True, alpha=0.3)
     ax1.legend(loc='upper left', fontsize=9)
 
     ttl = title or f"五档组合策略 · {eq['date'].iloc[0]} → {eq['date'].iloc[-1]}"
+    alpha_str = ''
+    if bench_ret_pct is not None:
+        alpha = stats['total_return_pct'] - bench_ret_pct
+        alpha_str = f" · 沪深300 {bench_ret_pct:+.2f}% · 超额 {alpha:+.2f}%"
     subtitle = (
         f"总收益 {stats['total_return_pct']:+.2f}% · "
         f"年化 {stats['annual_return_pct']:+.2f}% · "
         f"夏普 {stats['sharpe']:.2f} · "
         f"回撤 {stats['max_drawdown_pct']:.2f}% · "
         f"胜率 {stats['win_rate_pct']:.1f}% ({stats['n_trades']} 笔)"
+        f"{alpha_str}"
     )
     ax1.set_title(f'{ttl}\n{subtitle}', fontsize=12, pad=12)
 
