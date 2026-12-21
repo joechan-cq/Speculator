@@ -61,7 +61,7 @@ class StrategyScanTool(BaseTool):
                 "date": "扫描基准日期",
                 "short_hits_deep": "⭐ 优先级 #1：短持深度（RSI14<26 & PB≤60，按 RSI 升序，T+5 窗口）",
                 "short_hits_standard": "⭐ 优先级 #2：短持标准（26≤RSI14<30 & PB≤60，按 PE 分位升序，T+5 窗口）",
-                "middle_value_hits": "⭐ 优先级 #3：中持深值（1≤PE 分位<10 & 26≤RSI14<35，按 PE 分位升序，T+10 窗口）。排除 PE 分位<1 的深度绝望股（信号回测 822 笔样本 WR 偏低拖后腿）",
+                "middle_value_hits": "⭐ 优先级 #3：中持深值（1≤PE 分位<10 & 26≤RSI14<35，按 PE 分位升序，T+10 窗口）",
                 "deep_drop_hits_t2": "⭐ 优先级 #4：深超卖+累跌 T+2 死持（RSI≤25 + 20日累跌≤-20% + PE分位≤30 + 阴线放量，按累跌深度排序）",
                 "deep_drop_hits_t1": "⭐ 优先级 #5：深超卖+主力 T+1 死持（RSI≤25 + 20日累跌≤-15% + PE分位≤30 + 主力5日净流入>0，按主力流入降序）",
                 "short_hits": "短持全集（RSI14<40，仅供调试参考，入场不要用）",
@@ -546,7 +546,6 @@ class StrategyScanTool(BaseTool):
                 _seen_syms.add(sym)
 
         # #3 中持深值（1≤PE 分位<10 & 26≤RSI<35，不要求 PB）
-        # 2026-12-21 加 PE≥1 下限：信号回测 PE<1 占 53% 样本，T+5 WR 低于均值，剔后 WR 54.9%→57.6%（+2.7pct）
         for h in short_hits:
             snap = h.get("snapshot") or {}
             sym = h.get("symbol")
