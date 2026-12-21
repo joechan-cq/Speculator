@@ -601,7 +601,7 @@ def plot_equity(equity: pd.DataFrame, trades: pd.DataFrame, stats: dict, out_pat
 # ========== 每日操作数折线图 ==========
 
 def plot_daily_ops(trades: pd.DataFrame, equity: pd.DataFrame, out_path: Path):
-    """每日买入/卖出次数堆叠柱状图。"""
+    """每周买入/卖出次数堆叠柱状图（周=周一到周日）。"""
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
@@ -609,27 +609,28 @@ def plot_daily_ops(trades: pd.DataFrame, equity: pd.DataFrame, out_path: Path):
     if trades.empty or equity.empty:
         return
 
-    dates = pd.to_datetime(equity['date'].astype(str).sort_values(), format='%Y%m%d').reset_index(drop=True)
-    dt_index = pd.DatetimeIndex(dates)
-
     buys = trades['entry_date'].astype(str).value_counts().sort_index()
     sells = trades['exit_date'].astype(str).value_counts().sort_index()
 
-    def _to_daily(series):
-        s = pd.Series(series.values, index=pd.to_datetime(series.index, format='%Y%m%d'))
-        return s.reindex(dt_index, fill_value=0)
+    buy_daily = pd.Series(buys.values, index=pd.to_datetime(buys.index, format='%Y%m%d'))
+    sell_daily = pd.Series(sells.values, index=pd.to_datetime(sells.index, format='%Y%m%d'))
 
-    buy_s = _to_daily(buys)
-    sell_s = _to_daily(sells)
+    # 周一锚点（W-MON 用上周一作为该周标签）
+    buy_w = buy_daily.resample('W-MON').sum()
+    sell_w = sell_daily.resample('W-MON').sum()
+    weeks = buy_w.index.union(sell_w.index)
+    buy_w = buy_w.reindex(weeks, fill_value=0)
+    sell_w = sell_w.reindex(weeks, fill_value=0)
 
     fig, ax = plt.subplots(figsize=(12, 4))
-    ax.bar(dt_index, buy_s.values, color='#2ca02c', width=1.0, label='买入', align='center')
-    ax.bar(dt_index, sell_s.values, bottom=buy_s.values, color='#d62728', width=1.0, label='卖出', align='center')
-    ax.set_ylabel('每日操作数', fontsize=11)
+    width = 5  # 柱宽：5 天，给周留出清晰间隔
+    ax.bar(weeks, buy_w.values, color='#2ca02c', width=width, label='买入', align='center')
+    ax.bar(weeks, sell_w.values, bottom=buy_w.values, color='#d62728', width=width, label='卖出', align='center')
+    ax.set_ylabel('每周操作数', fontsize=11)
     ax.set_xlabel('日期', fontsize=10)
     ax.grid(True, axis='y', alpha=0.3)
     ax.legend(loc='upper left', fontsize=9)
-    ax.set_title(f'每日操作数（{equity["date"].iloc[0]} → {equity["date"].iloc[-1]}，共 {len(trades)} 笔往返）',
+    ax.set_title(f'每周操作数（{equity["date"].iloc[0]} → {equity["date"].iloc[-1]}，共 {len(trades)} 笔往返）',
                  fontsize=12, pad=10)
 
     plt.rcParams['font.sans-serif'] = ['PingFang SC', 'Heiti SC', 'Hiragino Sans GB',
