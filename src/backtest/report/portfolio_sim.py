@@ -8,7 +8,8 @@
 - 手续费：买入佣金 0.03%；卖出佣金 0.03% + 印花税 0.05%（共 0.08%）
 - A 股 100 股 round lot
 - 同一标的若已在持仓中，跳过
-- 五档命中按 #1>#2>#3>#4>#5 顺序扫，每档已命中的内部按生产排序取 top
+- 五档命中按**生产填充顺序** #1 深度 → #4 T+2 → #5 T+1 → #2 标准 → #3 中持 扫
+  （生产按 PL 降序 + 兑现速度排，深超卖档插在中间）
 - 每档每天至多建一仓（因为单仓 20%，连续扫 5 档正好填满空位）
 
 命中口径（严格对齐 strategy_scan_tool.py + rolling_report.py）：
@@ -127,6 +128,10 @@ def tier5_hits(df: pd.DataFrame) -> pd.DataFrame:
 
 
 TIER_FILTERS = {1: tier1_hits, 2: tier2_hits, 3: tier3_hits, 4: tier4_hits, 5: tier5_hits}
+
+# 生产填充顺序（和 strategy_scan_tool.py::473 / a_share_strategy.md::344 对齐）：
+# #1 深度 > #4 深超卖T+2 > #5 深超卖T+1 > #2 标准 > #3 中持深值（PL 降序 + 兑现速度）
+PRIORITY_ORDER = [1, 4, 5, 2, 3]
 
 
 # ========== 数据加载 ==========
@@ -308,7 +313,7 @@ def simulate(start: str, end: str, verbose: bool = False) -> dict:
         df = scores_map.get(D)
         if df is not None:
             held_syms = {p.symbol for p in positions}
-            for tier in [1, 2, 3, 4, 5]:
+            for tier in PRIORITY_ORDER:
                 if len(positions) >= MAX_POSITIONS:
                     break
                 hits = TIER_FILTERS[tier](df).copy()
