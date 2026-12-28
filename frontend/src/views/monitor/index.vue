@@ -70,105 +70,72 @@
       </Button>
     </div>
 
-    <!-- Resources + Tasks in 2-col on large screens -->
-    <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
-      <!-- Resources -->
-      <Card class="xl:col-span-1">
-        <div class="p-4 border-b border-border">
-          <h2 class="text-sm font-semibold">系统资源</h2>
-        </div>
-        <div class="p-4 space-y-4">
-          <div class="space-y-1.5">
-            <div class="flex justify-between text-xs">
-              <span class="text-muted-foreground">CPU</span>
-              <span class="font-medium tabular-nums">{{ cpuUsage }}%</span>
-            </div>
-            <Progress :value="cpuUsage" :color="cpuUsage > 80 ? 'destructive' : cpuUsage > 50 ? 'warning' : 'success'" />
-          </div>
-          <div class="space-y-1.5">
-            <div class="flex justify-between text-xs">
-              <span class="text-muted-foreground">内存</span>
-              <span class="font-medium tabular-nums">{{ memoryUsage }} <span class="text-muted-foreground">/ {{ memoryTotal }} MB</span></span>
-            </div>
-            <Progress :value="memoryPercentage" :color="memoryPercentage > 80 ? 'destructive' : memoryPercentage > 50 ? 'warning' : 'success'" />
-          </div>
-          <div class="space-y-1.5">
-            <div class="flex justify-between text-xs">
-              <span class="text-muted-foreground">磁盘</span>
-              <span class="font-medium tabular-nums">{{ diskUsage }}%</span>
-            </div>
-            <Progress :value="diskUsage" :color="diskUsage > 80 ? 'destructive' : diskUsage > 50 ? 'warning' : 'success'" />
-          </div>
-        </div>
-      </Card>
+    <!-- Tasks -->
+    <Card>
+      <div class="p-4 border-b border-border flex items-center justify-between">
+        <h2 class="text-sm font-semibold">任务队列</h2>
+        <Button size="sm" variant="ghost" @click="refreshTasks" :loading="tasksLoading" class="h-7 w-7 p-0">
+          <RefreshCw class="w-3.5 h-3.5" />
+        </Button>
+      </div>
 
-      <!-- Tasks -->
-      <Card class="xl:col-span-2">
-        <div class="p-4 border-b border-border flex items-center justify-between">
-          <h2 class="text-sm font-semibold">任务队列</h2>
-          <Button size="sm" variant="ghost" @click="refreshTasks" :loading="tasksLoading" class="h-7 w-7 p-0">
-            <RefreshCw class="w-3.5 h-3.5" />
-          </Button>
+      <!-- 4 stat boxes -->
+      <div class="grid grid-cols-4 divide-x divide-border border-b border-border">
+        <div class="p-3 text-center">
+          <div class="text-2xl font-bold tabular-nums">{{ taskStats.total_tasks || 0 }}</div>
+          <div class="text-xs text-muted-foreground mt-0.5">总任务</div>
         </div>
+        <div class="p-3 text-center">
+          <div class="text-2xl font-bold tabular-nums text-success">{{ taskStats.running_tasks || 0 }}</div>
+          <div class="text-xs text-muted-foreground mt-0.5">运行中</div>
+        </div>
+        <div class="p-3 text-center">
+          <div class="text-2xl font-bold tabular-nums text-warning">{{ taskStats.pending_tasks || 0 }}</div>
+          <div class="text-xs text-muted-foreground mt-0.5">待执行</div>
+        </div>
+        <div class="p-3 text-center">
+          <div :class="['text-2xl font-bold tabular-nums', (taskStats.success_rate||0) >= 90 ? 'text-success' : (taskStats.success_rate||0) >= 70 ? 'text-warning' : 'text-destructive']">
+            {{ taskStats.success_rate || 0 }}%
+          </div>
+          <div class="text-xs text-muted-foreground mt-0.5">成功率</div>
+        </div>
+      </div>
 
-        <!-- 4 stat boxes -->
-        <div class="grid grid-cols-4 divide-x divide-border border-b border-border">
-          <div class="p-3 text-center">
-            <div class="text-2xl font-bold tabular-nums">{{ taskStats.total_tasks || 0 }}</div>
-            <div class="text-xs text-muted-foreground mt-0.5">总任务</div>
-          </div>
-          <div class="p-3 text-center">
-            <div class="text-2xl font-bold tabular-nums text-success">{{ taskStats.running_tasks || 0 }}</div>
-            <div class="text-xs text-muted-foreground mt-0.5">运行中</div>
-          </div>
-          <div class="p-3 text-center">
-            <div class="text-2xl font-bold tabular-nums text-warning">{{ taskStats.pending_tasks || 0 }}</div>
-            <div class="text-xs text-muted-foreground mt-0.5">待执行</div>
-          </div>
-          <div class="p-3 text-center">
-            <div :class="['text-2xl font-bold tabular-nums', (taskStats.success_rate||0) >= 90 ? 'text-success' : (taskStats.success_rate||0) >= 70 ? 'text-warning' : 'text-destructive']">
-              {{ taskStats.success_rate || 0 }}%
-            </div>
-            <div class="text-xs text-muted-foreground mt-0.5">成功率</div>
-          </div>
-        </div>
-
-        <!-- Task table -->
-        <div class="overflow-auto max-h-64">
-          <table class="w-full text-sm">
-            <thead class="sticky top-0 bg-card">
-              <tr class="border-b border-border">
-                <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">任务名称</th>
-                <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-30">状态</th>
-                <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-50">下次执行</th>
-                <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-32">Cron</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="task in taskList" :key="task.name" class="border-b border-border/50 hover:bg-muted/30 transition-colors">
-                <td class="px-4 py-2.5 font-medium text-sm">{{ task.name }}</td>
-                <td class="px-4 py-2.5">
-                  <Badge :variant="getTaskStatusVariant(task.status)" class="text-xs">{{ getTaskStatusText(task.status) }}</Badge>
-                </td>
-                <td class="px-4 py-2.5 text-xs text-muted-foreground">
-                  <template v-if="task.status === 'running' && task.start_time">
-                    <span>开始: {{ formatDateTime(task.start_time) }}</span>
-                  </template>
-                  <template v-else-if="task.next_run">
-                    {{ formatDateTime(task.next_run) }}<span class="text-primary ml-1.5">{{ formatCountdown(task.next_run) }}</span>
-                  </template>
-                  <template v-else>-</template>
-                </td>
-                <td class="px-4 py-2.5 text-xs font-mono text-muted-foreground">{{ task.cron_expression || '手动' }}</td>
-              </tr>
-              <tr v-if="!taskList.length">
-                <td colspan="4" class="px-4 py-10 text-center text-sm text-muted-foreground">暂无任务数据</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </Card>
-    </div>
+      <!-- Task table -->
+      <div class="overflow-auto max-h-64">
+        <table class="w-full text-sm">
+          <thead class="sticky top-0 bg-card">
+            <tr class="border-b border-border">
+              <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground">任务名称</th>
+              <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-30">状态</th>
+              <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-50">下次执行</th>
+              <th class="px-4 py-2.5 text-left text-xs font-medium text-muted-foreground w-32">Cron</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="task in taskList" :key="task.name" class="border-b border-border/50 hover:bg-muted/30 transition-colors">
+              <td class="px-4 py-2.5 font-medium text-sm">{{ task.name }}</td>
+              <td class="px-4 py-2.5">
+                <Badge :variant="getTaskStatusVariant(task.status)" class="text-xs">{{ getTaskStatusText(task.status) }}</Badge>
+              </td>
+              <td class="px-4 py-2.5 text-xs text-muted-foreground">
+                <template v-if="task.status === 'running' && task.start_time">
+                  <span>开始: {{ formatDateTime(task.start_time) }}</span>
+                </template>
+                <template v-else-if="task.next_run">
+                  {{ formatDateTime(task.next_run) }}<span class="text-primary ml-1.5">{{ formatCountdown(task.next_run) }}</span>
+                </template>
+                <template v-else>-</template>
+              </td>
+              <td class="px-4 py-2.5 text-xs font-mono text-muted-foreground">{{ task.cron_expression || '手动' }}</td>
+            </tr>
+            <tr v-if="!taskList.length">
+              <td colspan="4" class="px-4 py-10 text-center text-sm text-muted-foreground">暂无任务数据</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Card>
 
     <!-- MCP Dialog -->
     <Dialog v-model="mcpDialogVisible">
@@ -215,14 +182,14 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useToast } from '@/components/ui/use-toast.js'
 import {
   RefreshCw, PlayCircle
 } from 'lucide-vue-next'
 import {
   Button, Badge, Card, Dialog, DialogContent, DialogHeader,
-  DialogTitle, DialogFooter, Progress
+  DialogTitle, DialogFooter
 } from '@/components/ui'
 import axios from 'axios'
 import wsService from '@/services/websocket'
@@ -248,13 +215,6 @@ const getMcpDotClass = () => {
   if (mcpStatus.value.running > 0) return 'bg-warning shadow-[0_0_6px] shadow-warning/50'
   return 'bg-destructive'
 }
-
-const cpuUsage = ref(25.5)
-const memoryUsage = ref(2048)
-const memoryTotal = ref(8192)
-const diskUsage = ref(45.2)
-
-const memoryPercentage = computed(() => Math.round((memoryUsage.value / memoryTotal.value) * 100))
 
 const taskList = ref([])
 const taskStats = ref({ total_tasks: 0, running_tasks: 0, pending_tasks: 0, success_rate: 0 })
@@ -414,9 +374,6 @@ onMounted(() => {
   updateInterval = setInterval(() => {
     getSystemStatus()
     getTaskList()
-    cpuUsage.value = Math.round((Math.random() * 40 + 20) * 10) / 10
-    memoryUsage.value = Math.round(Math.random() * 2000 + 1500)
-    diskUsage.value = Math.round((Math.random() * 20 + 40) * 10) / 10
   }, 5000)
 })
 

@@ -532,10 +532,10 @@ def screen_candidates(
 # 为单股生成网格参数
 # ============================================================
 # 佣金模型常量（A 股主流券商）
-COMMISSION_RATE = 0.000025   # 万 2.5
+COMMISSION_RATE = 0.00025    # 万 2.5
 MIN_COMMISSION = 5.0         # 最低 5 元
 STAMP_RATE_SELL = 0.0005     # 印花税 万 5（仅卖出）
-TRANSFER_RATE = 0.0001       # 过户费 万 1（买卖双边）
+TRANSFER_RATE = 0.00001      # 过户费 万 0.1（买卖双边）
 
 
 def _calc_fee(amount: float, direction: str) -> float:

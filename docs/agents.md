@@ -8,6 +8,7 @@ BaseAgent（抽象基类）
             └── BaseAnalystAgent（自动注册分析工具）
                     ├── DailyReportAgent     — 市场日报生成
                     ├── AIStockAnalystAgent  — 个股深度分析
+                    ├── StockRecommendAgent  — 多因子推荐选股
                     └── TradingAgent         — 自动化交易（扩展工具集）
 ```
 
@@ -106,7 +107,7 @@ MCP 配置在系统设置中管理，前端可查看各 MCP Server 状态。
 | `TradeHistoryTool` | 查询历史交易记录（`trading_agent.sqlite`） |
 | `LonghuTool` | 龙虎榜日榜 / 单股明细 / 机构席位 |
 | `CandidatePoolTool` | 候选池：龙虎榜 + 回购 + 连跌 |
-| `StrategyScanTool` | 一键选股（钻石 / 短持 / 超卖），候选 + 信号 + 一票否决 + 入场规则分类 |
+| `StrategyScanTool` | 一键选股（五档：短持深度 / 深超卖T+2 / 深超卖T+1 / 短持标准 / 中持深值），候选 + 信号 + 一票否决 + 入场规则分类 |
 | `DipbuyScanTool` | 7.3 抄底全主板本地扫描（cum20d<-15 + 大阳线 + PE<30，T-1 判定） |
 | `DailyMemoTool` | 日内备忘录读写（跨会话上下文） |
 | `SubmitDecisionTool` | 提交最终决策（BUY / SELL / CANCEL / WAKEUP） |
@@ -169,6 +170,24 @@ Trading Agent 使用独立的 SQLite 文件 `data/trading_agent.sqlite`：
 - 行业对比
 - 新闻情绪
 - 综合评级
+
+---
+
+## StockRecommendAgent
+
+多因子推荐选股，输出 Top 3 推荐和市场研判。支持指定行业或全市场，可选排除科创板。
+
+- 代码：`src/agents/stock_recommend_agent/`
+- 接口：`services/api/routes/stock_recommend.py`（`/stock-recommend/industries`、`/stock-recommend/stream` 流式输出）
+- 前端：`/stock-recommend` 页面
+
+调用链：
+1. 确定行业：
+   - 行业模式：用指定行业，先看它的资金流排名
+   - 全市场模式：先看大盘状态（下行趋势直接给观望建议），再取资金净流入排名第 1 的行业；过滤后没有候选才换排名第 2 的行业，**只分析这一个行业**
+2. 取成分股，排除 ST、股价 < 2 元，按当日成交额降序取前 5 只
+3. 每只候选股调用 K 线（近 5 日涨幅、均线回踩）、Kronos 预测、主力资金、融资融券、估值、新闻情绪
+4. 按多因子打分（板块资金、主力资金、Kronos、行业内涨幅排名、估值、新闻），输出 Top 3
 
 ---
 

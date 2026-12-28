@@ -1,11 +1,17 @@
-"""四策略统一回测报告：全时段 + 2 周滑动窗口。
+"""信号回测报告：五档 + 组合 + 抄底 + 避险，全时段 + 2 周滑动窗口。
 
 策略口径（与 strategy_scan_tool.py / a_share_strategy.md 严格一致）：
-- 短持深度：s_val>=1 & s_div>=1 & s_rsi>=1 & rsi14<26 & pb_pct_36m<=60，无 veto
-- 短持标准：s_val>=1 & s_div>=1 & s_rsi>=1 & 26<=rsi14<30 & pb_pct_36m<=60，无 veto
-- 组合 Top-3：按深度→标准优先级每日取前 3 只（深度 rsi14 升序，标准 PE 分位升序）
+- #1 短持深度：s_val>=1 & s_div>=1 & s_rsi>=1 & rsi14<26 & pb_pct_36m<=60 & 非大宗，无 veto
+- #2 短持标准：s_val>=1 & s_div>=1 & s_rsi>=1 & 26<=rsi14<30 & pb_pct_36m<=60 & 非大宗，无 veto
+- #3 中持深值：1<=pe_pct_36m<10 & s_div>=1 & s_rsi>=1 & 26<=rsi14<35，无 veto
+- #4 深超卖+累跌：rsi14<=25 & cum_pct_20d<=-20 & body_pct>8 & vol_ratio_20d>1.5 & 阴线 & pe_pct_36m<=30 & 非大宗，无 veto
+- #5 深超卖+主力：rsi14<=25 & cum_pct_20d<=-15 & pe_pct_36m<=30 & 主力 5 日净流入>0 & 非大宗，无 veto
+- 组合 Top-3：按 #1→#2→#3 每日取前 3 只（不含 #4/#5，五档合并见 portfolio_sim）
 - 抄底 B：(T-1 日) cum_pct_20d<-15 & body_pct>60 & is_bullish & pe_pct_36m<30；(T 日) 无 veto
-- 避险：白名单 601899，T+20 死持 or 期间 -8% 止损先触发为准
+- 避险：HEDGE_WHITELIST，T 日 close 买入，T+20 close 卖出 or 期间 low 触及 -8% 按 -8% 计
+
+收益：#1/#2/#3/组合/抄底 看 r_3d/r_5d/r_10d；#4/#5 看 r_1d/r_2d/r_3d（和生产死持窗口一致）。
+r_N = (D+N open − D open) / D open × 100%，避险除外。
 
 滑动窗口：10 交易日为一窗（≈2 周），步长 5 日。
 每窗口输出 n/WR/AVG/PL；汇总报告 WR 中位、WR>50% 占比、AVG 中位。
@@ -39,9 +45,11 @@ def _stat_full(sub: pd.DataFrame, col: str) -> dict:
     }
 
 
-def _rolling_stats(sub: pd.DataFrame, ret_col: str) -> pd.DataFrame:
-    """按 signal_date 分组，10 日窗口 5 日步长。"""
-    dates = sorted(sub['date'].unique())
+def _rolling_stats(sub: pd.DataFrame, ret_col: str, dates: list[str]) -> pd.DataFrame:
+    """按交易日历切窗：10 交易日窗口，5 日步长；窗口内样本 < 3 的跳过。
+
+    dates 必须是完整交易日历，不能用命中日期，否则稀疏策略的一个窗口会跨好几周。
+    """
     records = []
     for i in range(0, max(0, len(dates) - WINDOW + 1), STEP):
         win_dates = dates[i:i + WINDOW]
@@ -130,6 +138,32 @@ def middle_value_hits(df: pd.DataFrame) -> pd.DataFrame:
     ].copy()
 
 
+def deep_drop_t2_hits(df: pd.DataFrame) -> pd.DataFrame:
+    """#4 深超卖+累跌（T+2 死持）。"""
+    return df[
+        (df['rsi14'] <= 25)
+        & (df['cum_pct_20d'] <= -20)
+        & (df['body_pct'] > 8)
+        & (df['vol_ratio_20d'] > 1.5)
+        & (df['is_bullish'] == False)  # noqa: E712
+        & (df['pe_percentile_36m'] <= 30)
+        & (df['s_block'] != 1)
+        & df['veto'].isna()
+    ].copy()
+
+
+def deep_drop_t1_hits(df: pd.DataFrame) -> pd.DataFrame:
+    """#5 深超卖+主力（T+1 死持）。"""
+    return df[
+        (df['rsi14'] <= 25)
+        & (df['cum_pct_20d'] <= -15)
+        & (df['pe_percentile_36m'] <= 30)
+        & (df['main_fund_cum5d_yuan'] > 0)
+        & (df['s_block'] != 1)
+        & df['veto'].isna()
+    ].copy()
+
+
 def combined_top3(df: pd.DataFrame, limit: int = 3) -> pd.DataFrame:
     """三档优先级填充：每日按 深度→标准→中持深值 顺序取前 limit 只。
 
@@ -185,7 +219,7 @@ def dipbuy_hits(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def hedge_hits() -> pd.DataFrame:
-    """避险：白名单 3 只，每个 signal_date 一条，T+20 死持 or -8% 止损先触发。
+    """避险：白名单每只股票每个 signal_date 一条，T+20 死持 or -8% 止损先触发。
 
     返回字段：date / symbol / r_hedge （实际策略收益%）
     """
@@ -206,6 +240,7 @@ def hedge_hits() -> pd.DataFrame:
         k = pd.read_parquet(kf, columns=['trade_date', 'open', 'high', 'low', 'close']).sort_values('trade_date')
         k['trade_date'] = k['trade_date'].astype(str)
         k = k.set_index('trade_date')
+        last_kline = k.index[-1]
         # 遍历所有 signal_date，买入价 = T 日 close
         for d in [d for d in k.index if start <= d <= end]:
             try:
@@ -213,8 +248,10 @@ def hedge_hits() -> pd.DataFrame:
             except ValueError:
                 continue
             entry = float(k.at[d, 'close'])
-            # T+1 ~ T+20 窗口模拟
-            path_dates = [cal_list[i] for i in range(idx + 1, min(idx + 21, len(cal_list)))]
+            # T+1 ~ T+20 窗口模拟；T+20 还没到（超出 kline 末日）的样本跳过，不按截短窗口计
+            path_dates = cal_list[idx + 1:idx + 21]
+            if len(path_dates) < 20 or path_dates[-1] > last_kline:
+                continue
             path = [(dd, float(k.at[dd, 'close']), float(k.at[dd, 'low'])) for dd in path_dates if dd in k.index]
             if not path:
                 continue
@@ -269,36 +306,32 @@ def run():
     print('[1/5] 载入 scores...')
     df = _load_scores()
     print(f'  n={len(df)}, dates={df["date"].nunique()}, window={df["date"].min()}~{df["date"].max()}')
+    cal = sorted(df['date'].unique())
 
     report_sections = []
     detail_csv = {}
 
-    # 短持深度 / 短持标准 / 中持深值 / 组合 / 抄底：有 r_3d/5/10
+    long_h = {'T+3': 'r_3d', 'T+5': 'r_5d', 'T+10': 'r_10d'}
+    short_h = {'T+1': 'r_1d', 'T+2': 'r_2d', 'T+3': 'r_3d'}
     strategies = [
-        ('#1 短持深度 (RSI<26 & PB≤60)', short_deep_hits(df)),
-        ('#2 短持标准 (26≤RSI<30 & PB≤60)', short_standard_hits(df)),
-        ('#3 中持深值 (1≤PE<10 & 26≤RSI<35)', middle_value_hits(df)),
-        ('组合 Top-3 每日填充 (深度→标准→中持深值)', combined_top3(df, limit=3)),
-        ('抄底 B (T-1 cum20d<-15 & 大阳线 & PE<30)', dipbuy_hits(df)),
+        ('#1 短持深度 (RSI<26 & PB≤60)', short_deep_hits(df), long_h),
+        ('#2 短持标准 (26≤RSI<30 & PB≤60)', short_standard_hits(df), long_h),
+        ('#3 中持深值 (1≤PE<10 & 26≤RSI<35)', middle_value_hits(df), long_h),
+        ('#4 深超卖+累跌 T+2 (RSI≤25 & cum20d≤-20 & 阴线放量 & PE≤30)', deep_drop_t2_hits(df), short_h),
+        ('#5 深超卖+主力 T+1 (RSI≤25 & cum20d≤-15 & 主力流入 & PE≤30)', deep_drop_t1_hits(df), short_h),
+        ('组合 Top-3 每日填充 (深度→标准→中持深值)', combined_top3(df, limit=3), long_h),
+        ('抄底 B (T-1 cum20d<-15 & 大阳线 & PE<30)', dipbuy_hits(df), long_h),
     ]
-    for name, hits in strategies:
+    for name, hits, horizons in strategies:
         print(f'[2-4] {name}  n={len(hits)}')
-        full_rows = {
-            'T+3': _stat_full(hits, 'r_3d'),
-            'T+5': _stat_full(hits, 'r_5d'),
-            'T+10': _stat_full(hits, 'r_10d'),
-        }
-        stab_rows = {
-            'T+3': _stability_summary(_rolling_stats(hits, 'r_3d')),
-            'T+5': _stability_summary(_rolling_stats(hits, 'r_5d')),
-            'T+10': _stability_summary(_rolling_stats(hits, 'r_10d')),
-        }
+        full_rows = {lbl: _stat_full(hits, col) for lbl, col in horizons.items()}
+        stab_rows = {lbl: _stability_summary(_rolling_stats(hits, col, cal)) for lbl, col in horizons.items()}
         report_sections.append(_fmt_full(name, full_rows))
         report_sections.append(_fmt_stability(name, stab_rows))
         detail_csv[name] = hits
 
     # 避险：T+20 + 止损
-    print('[5/5] 避险：模拟白名单 3 只 T+20+止损...')
+    print(f'[5/5] 避险：模拟白名单 {len(HEDGE_WHITELIST)} 只 T+20+止损...')
     hedge = hedge_hits()
     print(f'  避险样本 n={len(hedge)}')
     if not hedge.empty:
@@ -306,7 +339,7 @@ def run():
         for sym in HEDGE_WHITELIST + ['_合计']:
             sub = hedge if sym == '_合计' else hedge[hedge['symbol'] == sym]
             full = {'T+20': _stat_full(sub, 'r_hedge')}
-            stab = {'T+20': _stability_summary(_rolling_stats(sub, 'r_hedge'))}
+            stab = {'T+20': _stability_summary(_rolling_stats(sub, 'r_hedge', cal))}
             report_sections.append(_fmt_full(f'避险 {sym}', full))
             report_sections.append(_fmt_stability(f'避险 {sym}', stab))
         detail_csv['避险'] = hedge

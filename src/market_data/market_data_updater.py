@@ -2,7 +2,7 @@
 
 串行跑三个 updater：**kline → valuation → block_trade**。
 
-- 串行保证不同数据源（sina / tushare / 东财）不叠加触发反爬
+- 串行保证不同数据源（新浪 / 东财）不叠加触发反爬
 - 每个 updater 内部仍有自己的文件锁（跨进程防并发）
 - 单一进度文件 `data/market_data/_combined_progress.json`
 - 任一步骤失败不中断，继续下一个（独立 try/except）

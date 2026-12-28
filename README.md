@@ -43,12 +43,12 @@ cd frontend && npm install && cd ..
 | 公告采集 | 定时采集沪深京 A 股交易所公告（东财），按关键词分 1/2/3 级重要性 |
 | 情绪分析 | 调用 LLM 对新闻打情绪标签（正面/中性/负面）和评分 |
 | 市场数据 | 统一封装 AKShare，支持 K 线/财报/行业/资金流等数据 |
-| 行情数据仓 | 本地 parquet 分层存储 kline/valuation/block_trade，盘后 Celery Beat 自动落地 |
+| 行情数据仓 | 本地 parquet 分层存储 kline/valuation/block_trade，盘后 Celery Beat 自动落地（回测数据仓另见下方"怎么复跑回测"） |
 | K 线预测 | 基于 Kronos 时序模型预测未来价格走势 |
-| AI 智能体 | ReAct 框架，支持日报生成、个股分析、自动交易三种 Agent |
+| AI 智能体 | ReAct 框架，支持日报生成、个股分析、推荐选股、自动交易四种 Agent |
 | **网格选股** | 全市场筛选适合网格交易的震荡股，9 层规则 + 公告反向过滤，一键生成参数 |
 | 自动交易 | 通过 ADB 控制 Android 设备实现可视化交易操作 |
-| 系统监控 | 实时监控服务状态、任务队列、CPU/内存/磁盘 |
+| 系统监控 | 实时监控 Redis/API/Celery/MCP 服务状态与任务队列 |
 | 定时任务 | Celery Beat 调度盘后行情更新，前端可配置时间/开关（热重启 Beat 生效）|
 | Web 管理 | Vue 3 前端，管理所有模块的启停、配置与数据查看 |
 
@@ -107,7 +107,7 @@ Top 30 → 批量拉实时价（东财 spot + 新浪 fallback）→ 算资金可
 - 每笔委托股数（低价股自动放大至单笔 ≥ 1000 元，科创板起买 200 股）
 - 最小底仓 / 最大持仓
 - 所有卖出/买入触发价清单
-- 预估单格净利润（真实 A 股费用模型：佣金 max(5, 万2.5) + 印花税千1 + 过户费万0.1）
+- 预估单格净利润（真实 A 股费用模型：佣金 max(5, 万2.5) + 卖出印花税万5 + 过户费万0.1）
 
 设计文档：[`docs/grid_trading_design.md`](docs/grid_trading_design.md)
 
@@ -195,7 +195,7 @@ Top 30 → 批量拉实时价（东财 spot + 新浪 fallback）→ 算资金可
 
 > 复跑：`python -m src.backtest.report.portfolio_sim --start 20250101 --end 20261214` 。每日 cash/持仓市值/总资金明细 → `backtest_data/results/portfolio_sim/run_equity.csv`；交易明细 → `run_trades.csv`。
 
-### 全时段表现（open→open，D-1 信号基）
+### 全时段表现（open→open，D-1 信号基；避险除外，见回测口径说明）
 
 | 策略 | n | T+3 WR / AVG | T+5 WR / AVG | T+10 WR / AVG | T+10 PL |
 |---|---|---|---|---|---|
@@ -203,7 +203,7 @@ Top 30 → 批量拉实时价（东财 spot + 新浪 fallback）→ 算资金可
 | **#2 短持标准** | 449 | 53.8% / +0.53% | 55.7% / +1.22% | **62.0%** / +3.13% | 1.81 |
 | **#3 中持深值** | 718 | 54.7% / +0.67% | 57.6% / +1.11% | 56.3% / +2.29% | **1.99** |
 | 抄底 B（兜底）| 1934 | 54.1% / +0.92% | 58.0% / +1.58% | 59.7% / +2.69% | 1.39 |
-| 避险（T+20，4 只合计）| 3196 | — | — | **64.2%** / +2.02% | **1.57** |
+| 避险（T+20 close→close，4 只合计）| 3172 | — | — | **63.8%** / +1.96% | **1.55** |
 
 ### 深超卖死持档表现（原生 T+1 / T+2 窗口）
 
@@ -212,7 +212,7 @@ Top 30 → 批量拉实时价（东财 spot + 新浪 fallback）→ 算资金可
 | **#4 深超卖+累跌（T+2 死持）** | 254 | 103 | 62.6% / +2.42% | **69.7%** / **+4.20%** | **2.01** | 69.3% / +6.19% |
 | **#5 深超卖+主力（T+1 死持）** | 254 | 128 | **57.7%** / **+1.55%** | 63.3% / +2.44% | — | 61.5% / +3.21% |
 
-> 口径：档4 看 T+2，档5 看 T+1（和生产死持窗口一致）；折价套现反指过滤（`discount_count≥20 & premium_ratio<-5% & premium_count==0`）已复刻 — 实测对深超卖股剔 0 只（深跌股本就极少触发机构大宗交易）。显著性：档4 T+2 p≈10⁻¹⁰，档5 T+1 p≈0.004（二项检验 vs WR=50%）。
+> 口径：档4 看 T+2，档5 看 T+1（和生产死持窗口一致）；大宗交易反指用 `s_block≠1` 过滤。生产的折价套现一票否决（`discount_count≥20 & premium_ratio<-5% & premium_count==0`）**回测未复刻**（`single_day.py` 跳过了这条 veto）。显著性：档4 T+2 p≈10⁻¹⁰，档5 T+1 p≈0.004（二项检验 vs WR=50%）。
 
 ### 2 周滑动窗口稳定性（**WR>50% 窗口占比**）
 
@@ -224,7 +224,7 @@ Top 30 → 批量拉实时价（东财 spot + 新浪 fallback）→ 算资金可
 | **#4 深超卖+累跌（T+2）** | — | **61.0%**（T+2 滑窗） | — |
 | **#5 深超卖+主力（T+1）** | **64.0%**（T+1 滑窗） | — | — |
 | 抄底 B | 38.2% | 43.5% | 37.5% |
-| 避险 4 只合计（T+20）| — | — | **65.2%** |
+| 避险 4 只合计（T+20）| — | — | **65.4%** |
 
 > 档4 看 T+2 滑窗、档5 看 T+1 滑窗（和生产死持窗口一致）。
 
@@ -238,7 +238,7 @@ Top 30 → 批量拉实时价（东财 spot + 新浪 fallback）→ 算资金可
 - **#4 深超卖+累跌**：T+2 WR **69.7%** / AVG **+4.20%** / PL **2.01**（兑现速度仅次于 #1）
 - **#5 深超卖+主力**：T+1 WR **57.7%** / AVG **+1.55%** / PL 1.75（最快兑现，1 日死持降低隔夜风险）
 - **s_block（大宗交易活跃）在 #1/#2/#4/#5 作为反指过滤**；#3 中持深值不剔（温和超卖+大宗=机构吸筹）
-- **避险白名单（农行/建行/工行/长电 4 只）**：T+20 WR **64.2%** / AVG +2.02% / PL 1.57
+- **避险白名单（农行/建行/工行/长电 4 只）**：T+20 WR **63.8%** / AVG +1.96% / PL 1.55
 - **熊市禁抄底**：rise_ratio_5d < 30% 或沪指 5 日跌 > 3% 时，7.3 抄底禁用
 - **A 股结构性限制**：普涨日次日基线 WR 45.6%（均值回归），追涨型技术信号 WR 均低于基线；当前 5 档全为"反转/价值"系，无"追涨"系
 
@@ -267,9 +267,24 @@ python -m src.backtest.data_warehouse.cli phase1
 # K 线 + 资金流（最慢，~2.5 小时，3195 只主板股）
 python -m src.backtest.data_warehouse.cli phase2
 
-# 龙虎榜 + 大宗 + 估值 + 板块资金流合成 + 行业映射
+# 行业映射 + 板块资金流合成 + 龙虎榜 + 大宗 + 估值 + 商品期货夜盘
 python -m src.backtest.data_warehouse.cli phase3
 ```
+
+回测数据仓目录（`backtest_data/`）：
+
+| 目录 | 来源 | 内容 |
+|---|---|---|
+| `meta/` | AKShare + Tushare `stock_basic` | 股票列表、交易日历、行业映射 |
+| `kline/` | AKShare 新浪 | 每股后复权日线 |
+| `fund_flow_tushare/` | Tushare `moneyflow` | 个股主力/超大/大/中/小单净额 |
+| `sector_fund_flow_syn/` | 由个股资金流按行业合成 | 板块资金流 + 排名 |
+| `lhb_list/` / `lhb_inst/` | Tushare `top_list` / `top_inst` | 龙虎榜上榜股 / 席位明细 |
+| `block_trade/` | AKShare 东财 | 大宗交易明细 |
+| `valuation/` | Tushare `daily_basic` | PE/PB/PS、市值、换手率 |
+| `futures/` | AKShare 新浪 | 商品期货具体合约 60 分钟线、连续合约日线、夜盘涨跌表 |
+
+字段明细见 `backtest_data/README.md`。
 
 ### 2. 扩窗口（前推 X 个月历史）
 
@@ -297,7 +312,7 @@ python -m src.backtest.scorer.full_window  # ~60 分钟
 ```bash
 python -m src.backtest.report.rolling_report
 # 产出:
-# - backtest_data/results/report/rolling_report.md  （四策略全时段 + 2 周滑窗汇总）
+# - backtest_data/results/report/rolling_report.md  （五档 + 组合 Top-3 + 抄底 B + 避险：全时段 + 2 周滑窗汇总）
 # - backtest_data/results/report/hits_*.csv         （每策略命中明细）
 ```
 
@@ -306,9 +321,10 @@ python -m src.backtest.report.rolling_report
 - **无前瞻偏差**：信号日 D 的所有信号/veto/估值/资金流/板块/大宗数据都取自 **D-1 收盘后**（生产 10:45 扫股与之对齐）
 - **撮合口径**：买入 = D 日 **open**，卖出 = D+N 日 **open**；`r_N = (D+N open − D open) / D open × 100%`
 - **全时段统计**：按每条命中 (symbol, signal_date) 算 T+N 收益，open→open 死持（不含止盈止损动态退出）
-- **2 周滑动窗口**：窗口 = 10 交易日，步长 5 日（半重叠）；每窗口算 WR/AVG/PL，看跨窗口稳定性
-- **短持 / 中持 / 抄底**：从 `scores/*.parquet` 筛，收益用 `r_3d / r_5d / r_10d` 字段
-- **避险**：独立逻辑，模拟白名单股每日 T 日 open 买入、T+20 open 卖出 OR 期间 low ≤ -8% 止损
+- **2 周滑动窗口**：窗口 = 10 个交易日（按交易日历切，不是按命中日期），步长 5 日（半重叠）；窗口内样本 < 3 的跳过；每窗口算 WR/AVG/PL，看跨窗口稳定性
+- **#1/#2/#3 / 组合 / 抄底**：从 `scores/*.parquet` 筛，收益用 `r_3d / r_5d / r_10d` 字段
+- **#4/#5 深超卖**：同样从 `scores/*.parquet` 筛，收益用 `r_1d / r_2d / r_3d` 字段（和生产 T+2 / T+1 死持窗口一致）
+- **避险**：独立逻辑，模拟白名单股每日 **T 日 close 买入、T+20 close 计算收益**；期间任一日 low ≤ 买入价 −8% 则按固定 −8% 计（简化，不模拟实际止损成交价）；T+20 尚未走完的末尾样本不计入
 - **复权**：kline 走后复权（hfq），因为前复权（qfq）的 close 随拉取终点动态调整，无法增量；hfq 和 qfq 的涨跌幅/振幅/MA 比值完全一致，对策略结论无影响
 
 **注意**：`backtest_data/` 目录被 `.gitignore`，不随代码分发。首次运行必须自己跑 phase1-3 建仓。
@@ -323,6 +339,10 @@ python -m src.backtest.report.rolling_report
 - [开发指南](docs/development.md) — 前后端开发环境配置
 - [配置参考](config/README.md) — config.yaml 所有配置项说明
 - [A 股策略](src/agents/trading_agent/skills/a_share_strategy.md) — 完整交易策略文档
+- [策略研究笔记](docs/strategy_notes.md) — 探索中、暂不启用的候选规则
+- [网格交易设计](docs/grid_trading_design.md) — 底仓网格策略设计
+- [AKShare API](AKShareApi.md) — AKShare 可用接口速查
+- [文档索引](docs/README.md) — docs 目录总索引
 
 ---
 
@@ -334,7 +354,9 @@ python -m src.backtest.report.rolling_report
 
 **AI/ML**：OpenAI-compatible LLM API · Kronos 时序模型 · AKShare
 
-**数据**：AKShare · Tushare（历史资金流）· 东财 `stock_value_em`（估值）
+**数据**：
+- 生产：AKShare（行情、公告、大宗等）· 东财 `stock_value_em`（估值）
+- 回测数据仓：AKShare（K 线、大宗、商品期货）· Tushare（资金流 `moneyflow`、估值 `daily_basic`、龙虎榜 `top_list`/`top_inst`、行业 `stock_basic`）
 
 ---
 
