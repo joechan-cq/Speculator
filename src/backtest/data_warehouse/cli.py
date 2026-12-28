@@ -15,6 +15,7 @@ from .fetchers import (
     block_trade,
     fund_flow_individual,
     fund_flow_tushare,
+    futures_night,
     kline,
     lhb,
     sector_fund_flow_syn,
@@ -41,6 +42,7 @@ _PHASE3 = {
     "lhb": lhb.fetch_and_save,
     "block_trade": block_trade.fetch_and_save,
     "valuation": valuation.fetch_and_save,
+    "futures_night": futures_night.fetch_and_save,
     # 其他 Phase 3 fetcher（财务）稍后加入
 }
 
